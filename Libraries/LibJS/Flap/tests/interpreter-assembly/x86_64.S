@@ -13735,34 +13735,81 @@ asm_handler_CallWithArgumentArray_cold_end:
 .p2align 4
 asm_handler_CallWithRestArguments:
     mov DWORD PTR [rbx + -72], r13d
-    lea r11, [r14 + r13]
-    movzx r10d, BYTE PTR [r11 + 4]
-    mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_CallWithRestArguments.scalar_value_ready_0:
-    mov rcx, rax
-    movzx r10d, BYTE PTR [r11 + 5]
-    mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_CallWithRestArguments.scalar_value_ready_1:
-    mov r8, rax
-    movzx r10d, BYTE PTR [r11 + 6]
-    mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_CallWithRestArguments.scalar_value_ready_2:
-    mov r9, rax
+    lea rcx, [r14 + r13]
+    mov r11, rsp
+    movzx r10d, BYTE PTR [rcx + 11]
+    shl r10, 3
+    add r10, 63
+    and r10, -16
+    mov rax, rsp
+    sub rax, r10
+    mov rdx, QWORD PTR [rbp - 48]
+    mov rdx, QWORD PTR [rdx + 40]
+    add rdx, 32768
+    cmp rax, rdx
+    jae .Lasm_CallWithRestArguments.values_allocate_1
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     lea rdx, [r14 + r13]
+    call CSYM(asm_slow_path_stack_overflow)
+    jmp .Lasm_CallWithRestArguments.values_call_done_0
+.Lasm_CallWithRestArguments.values_allocate_1:
+.Lasm_CallWithRestArguments.values_probe_2:
+    lea r10, [rsp - 4096]
+    cmp r10, rax
+    jbe .Lasm_CallWithRestArguments.values_allocated_3
+    mov rsp, r10
+    mov QWORD PTR [rsp], 0
+    jmp .Lasm_CallWithRestArguments.values_probe_2
+.Lasm_CallWithRestArguments.values_allocated_3:
+    mov rsp, rax
+    mov QWORD PTR [rsp], r11
+    movzx r10d, BYTE PTR [rcx + 4]
+    mov rax, QWORD PTR [rbx + r10 * 8]
+.Lasm_CallWithRestArguments.value_ready_4:
+    mov QWORD PTR [rsp + 24], rax
+    movzx r10d, BYTE PTR [rcx + 5]
+    mov rax, QWORD PTR [rbx + r10 * 8]
+.Lasm_CallWithRestArguments.value_ready_5:
+    mov QWORD PTR [rsp + 32], rax
+    movzx r10d, BYTE PTR [rcx + 6]
+    mov rax, QWORD PTR [rbx + r10 * 8]
+.Lasm_CallWithRestArguments.value_ready_6:
+    mov QWORD PTR [rsp + 40], rax
+    mov r11d, 0
+    movzx r10d, BYTE PTR [rcx + 11]
+.Lasm_CallWithRestArguments.array_value_next_7:
+    cmp r11, r10
+    jae .Lasm_CallWithRestArguments.array_values_end_9
+    movzx edx, BYTE PTR [rcx + r11 + 12]
+    mov rax, QWORD PTR [rbx + rdx * 8]
+.Lasm_CallWithRestArguments.array_value_ready_8:
+    mov QWORD PTR [rsp + r11 * 8 + 48], rax
+    add r11, 1
+    jmp .Lasm_CallWithRestArguments.array_value_next_7
+.Lasm_CallWithRestArguments.array_values_end_9:
+    mov rdi, QWORD PTR [rbp - 48]
+    mov esi, r13d
+    lea rdx, [r14 + r13]
+    lea rcx, [rsp + 16]
     call CSYM(asm_slow_path_call_with_rest_arguments)
     test rax, rax
-    js .Lasm_CallWithRestArguments.scalar_result_done_3
+    js .Lasm_CallWithRestArguments.values_exceptional_outputs_11
     bt rax, 32
-    jnc .Lasm_CallWithRestArguments.scalar_result_done_3
+    jnc .Lasm_CallWithRestArguments.values_exceptional_outputs_11
     lea rcx, [r14 + r13]
     movzx r10d, BYTE PTR [rcx + 3]
-    mov QWORD PTR [rbx + r10 * 8], rdx
+    mov r11, QWORD PTR [rsp + 16]
+    mov QWORD PTR [rbx + r10 * 8], r11
+.Lasm_CallWithRestArguments.skip_output_value_12:
+    mov rsp, QWORD PTR [rsp]
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_CallWithRestArguments.scalar_result_done_3:
+.Lasm_CallWithRestArguments.values_exceptional_outputs_11:
+.Lasm_CallWithRestArguments.values_restore_stack_10:
+    mov rsp, QWORD PTR [rsp]
+.Lasm_CallWithRestArguments.values_call_done_0:
     bt rax, 32
     jnc .Lslow_path_transfer
     mov r13d, eax

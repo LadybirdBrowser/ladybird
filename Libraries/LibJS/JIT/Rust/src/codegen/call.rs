@@ -510,11 +510,12 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     }
 
     /// A generic `CallWithRestArguments` of an executable that makes no array for its rest parameter (see
-    /// `ExecutableSnapshot::rest_parameter_is_only_forwarded`): through the call stub, with the arguments of the
-    /// running frame from the rest parameter on, which are what iterating that array gives while the realm's arrays
-    /// are iterated in fast array mode (see `try_build_get_iterator()`). Otherwise, and with more arguments than
-    /// `MAX_ARGUMENTS_ON_STACK`, through the runtime's call helper. Returns false, having emitted nothing, if
-    /// the realm held no valid watchpoint set for that iteration when the snapshot was taken.
+    /// `ExecutableSnapshot::rest_parameter_is_only_forwarded`): through the call stub, with any explicit arguments
+    /// followed by those of the running frame from the rest parameter on. The latter are what iterating the array
+    /// gives while the realm's arrays are iterated in fast array mode (see `try_build_get_iterator()`). Otherwise, and
+    /// with more arguments than `MAX_ARGUMENTS_ON_STACK`, through the runtime's call helper. Returns false, having
+    /// emitted nothing, if the realm held no valid watchpoint set for that iteration when the snapshot was taken, or
+    /// if the explicit arguments alone are too many.
     pub(super) fn emit_rest_arguments_call(&mut self, executable: u32, pc: u32) -> Result<bool, CompileFailure> {
         let runtime = self.runtime;
         if !self.may_iterate_arrays_in_fast_array_mode() {
@@ -526,6 +527,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             callee,
             this_value,
             rest_index,
+            arguments,
             ..
         } = decoded.instruction
         else {
@@ -534,6 +536,9 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 reason: "rest arguments call of another instruction",
             });
         };
+        if arguments.len() > MAX_ARGUMENTS_ON_STACK as usize {
+            return Ok(false);
+        }
         let arguments_base = self.snapshot.executables[executable as usize].layout.arguments_base();
         let first_argument = self.slot_address(arguments_base + rest_index)?;
         let registers = M::ARGUMENT_GPRS;
@@ -631,8 +636,20 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         }
     }
 
-    /// Calls `callee` with the values at `first_argument`. The count is in the call
-    /// stub's third argument register. Larger lists go through the runtime.
+    /// Stores the arguments of a call on the machine stack for the call stub.
+    fn store_stack_arguments(&mut self, arguments: &[Operand]) -> Result<(), CompileFailure> {
+        for (index, argument) in (0u32..).zip(arguments) {
+            let address = StoreAddress::outside_heap(Address::new(
+                M::STACK_POINTER,
+                super::checked_i32(8 * u64::from(index))?,
+            ));
+            self.store_call_operand(&address, CallOperand::Slot(*argument))?;
+        }
+        Ok(())
+    }
+
+    /// Calls `callee` with any explicit arguments followed by the values at `first_argument`.
+    /// The count of the latter is in the call stub's third argument register. Larger lists go through the runtime.
     fn emit_argument_list_call(
         &mut self,
         decoded: DecodedInstruction,
@@ -649,12 +666,22 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         let check = self.masm.new_label();
         let pc = decoded.pc;
         let next_pc = decoded.next_pc();
-        self.masm
-            .branch64_imm(Condition::GreaterThan, count, i64::from(MAX_ARGUMENTS_ON_STACK), slow);
+        let prefix = match decoded.instruction {
+            Instruction::CallWithRestArguments { arguments, .. } => arguments,
+            _ => &[],
+        };
+        let prefix_length = prefix.len() as u32;
+        self.masm.branch64_imm(
+            Condition::GreaterThan,
+            count,
+            i64::from(MAX_ARGUMENTS_ON_STACK - prefix_length),
+            slow,
+        );
 
         // The call stub takes the arguments on the machine stack.
         let argument_bytes = 8 * i64::from(MAX_ARGUMENTS_ON_STACK);
         self.masm.allocate_stack(argument_bytes);
+        self.store_stack_arguments(prefix)?;
         let (copy, copied) = (self.masm.new_label(), self.masm.new_label());
         self.masm.move_imm32(index, 0);
         self.masm.bind(copy);
@@ -664,12 +691,20 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             &Address::indexed(first_argument.base, index, Scale::Eight, first_argument.displacement),
         );
         self.masm.store64(
-            &StoreAddress::outside_heap(Address::indexed(M::STACK_POINTER, index, Scale::Eight, 0)),
+            &StoreAddress::outside_heap(Address::indexed(
+                M::STACK_POINTER,
+                index,
+                Scale::Eight,
+                8 * prefix_length as i32,
+            )),
             scratch,
         );
         self.masm.add64_imm(index, index, 1);
         self.masm.jump(copy);
         self.masm.bind(copied);
+        if prefix_length != 0 {
+            self.masm.add64_imm(count, count, i64::from(prefix_length));
+        }
 
         self.load_call_operand(scratch, CallOperand::Slot(this_value))?;
         self.load_call_operand(registers[0], CallOperand::Slot(callee))?;
@@ -1718,13 +1753,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         if argument_bytes != 0 {
             self.masm.allocate_stack(argument_bytes);
         }
-        for (index, argument) in (0u32..).zip(arguments) {
-            let address = StoreAddress::outside_heap(Address::new(
-                M::STACK_POINTER,
-                super::checked_i32(8 * u64::from(index))?,
-            ));
-            self.store_call_operand(&address, CallOperand::Slot(*argument))?;
-        }
+        self.store_stack_arguments(arguments)?;
         // NB: Operands may be in the argument registers, so the callee
         //     moves after `this` is safe in the scratch register.
         self.load_call_operand(scratch, this)?;

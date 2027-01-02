@@ -51,6 +51,26 @@ test("every number of arguments after the function ran often", () => {
     expect(forwardAfterTwo(1, 2)).toBe(0);
 });
 
+test("arguments before a spread of the rest parameter", () => {
+    const receiver = {
+        tag: "ok",
+        collect(...values) {
+            return [this.tag, ...values];
+        },
+    };
+    const forward = (a, ...rest) => receiver.collect("first", a, ...rest);
+    repeat(i => expect(forward(i, 2, 3)).toEqual(["ok", "first", i, 2, 3]));
+    expect(forward()).toEqual(["ok", "first", undefined]);
+    const values = [];
+    for (let length = 0; length < 20; ++length) {
+        expect(forward(1, ...values)).toEqual(["ok", "first", 1, ...values]);
+        values.push(length);
+    }
+
+    const replace = (...rest) => receiver.collect(rest[0], (rest = [3]), ...rest);
+    expect(replace(1, 2)).toEqual(["ok", 1, [3], 3]);
+});
+
 test("parameters before the rest parameter are not passed on", () => {
     const forward = (a, b, ...rest) => sum(...rest) * 1000 + a + b;
     expect(forward()).toBeNaN();
@@ -140,8 +160,8 @@ test("a rest parameter with other uses", () => {
     expect(changed(1, 2, 3)).toBe(106);
     const captured = (...rest) => (() => sum(...rest))();
     expect(captured(1, 2, 3)).toBe(6);
-    const withMore = (...rest) => sum(0, ...rest);
-    expect(withMore(1, 2, 3)).toBe(6);
+    const withMore = (...rest) => sum(rest.length, ...rest);
+    expect(withMore(1, 2, 3)).toBe(9);
     const returned = (...rest) => [sum(...rest), rest];
     expect(returned(1, 2)).toEqual([3, [1, 2]]);
     const unreachable = (...rest) => {
@@ -222,6 +242,9 @@ test("an iterator method of arrays that something replaced", () => {
     const forward = (...rest) => sum(...rest);
     repeat(i => expect(forward(i, 1, 2)).toBe(i + 3));
 
+    const withPrefix = (a, ...rest) => sum(10, a, ...rest);
+    repeat(i => expect(withPrefix(i, 1, 2)).toBe(i + 13));
+
     const originalIterator = Array.prototype[Symbol.iterator];
     const seen = [];
     Array.prototype[Symbol.iterator] = function () {
@@ -234,6 +257,11 @@ test("an iterator method of arrays that something replaced", () => {
         expect(seen).toHaveLength(1);
         expect(Array.isArray(seen[0])).toBeTrue();
         expect(seen[0]).toHaveLength(4);
+
+        expect(withPrefix(1, 2, 3)).toBe(1016);
+        expect(seen).toHaveLength(2);
+        expect(seen[1]).toHaveLength(3);
+        expect(seen[1][0]).toBe(2);
 
         const withLeading = (a, ...rest) => count(...rest);
         expect(withLeading(1, 2, 3)).toBe(3);

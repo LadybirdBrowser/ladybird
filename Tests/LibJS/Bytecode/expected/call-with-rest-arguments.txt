@@ -16,7 +16,7 @@ block0:
   [  31] End value:reg5
 
 
-forward$51988e03 call-with-rest-arguments.js:3:18
+forward$016c4ef2 call-with-rest-arguments.js:3:18
   Registers: 6
   Blocks:    1
   Constants:
@@ -27,7 +27,7 @@ block0:
   [   1] CreateRestParams dst:arg0, rest_index:0
   [   7] GetGlobal value_feedback:0, dst:reg5, `f`
   [   f] CallWithRestArguments call_feedback:0, dst:reg5, callee:reg5, this_value:Undefined, rest:arg0, rest_index:0
-  [  1a] Return value:reg5
+  [  1b] Return value:reg5
 
 
 f$0b87db58
@@ -41,7 +41,7 @@ block0:
   [   1] End value:Undefined
 
 
-forwardAndRead$a3ee02d0 call-with-rest-arguments.js:7:25
+forwardAndRead$9472c003 call-with-rest-arguments.js:7:25
   Registers: 7
   Blocks:    1
   Constants:
@@ -52,23 +52,22 @@ block0:
   [   1] CreateRestParams dst:arg0, rest_index:0
   [   7] GetGlobal value_feedback:0, dst:reg5, `f`
   [   f] CallWithRestArguments call_feedback:0, dst:reg5, callee:reg5, this_value:Undefined, rest:arg0, rest_index:0
-  [  1a] GetLength keyed_feedback:0, dst:reg6, base:arg0
-  [  21] Add arith_feedback:0, dst:reg5, lhs:reg5, rhs:reg6
-  [  27] Return value:reg5
+  [  1b] GetLength keyed_feedback:0, dst:reg6, base:arg0
+  [  22] Add arith_feedback:0, dst:reg5, lhs:reg5, rhs:reg6
+  [  28] Return value:reg5
 
 
-forwardWithMore$47eeb790 call-with-rest-arguments.js:11:26
-  Registers: 7
+forwardWithMore$fd4a5a9f call-with-rest-arguments.js:11:26
+  Registers: 6
   Blocks:    1
   Constants:
     [0] = Int32(1)
-    [1] = Undefined
+    [1] = Int32(2)
+    [2] = Undefined
 
 block0:
   [   0] Enter
   [   1] CreateRestParams dst:arg0, rest_index:0
   [   7] GetGlobal value_feedback:0, dst:reg5, `f`
-  [   f] NewArray dst:reg6, elements:[Int32(1)]
-  [  13] ArrayAppend dst:reg6, src:arg0, is_spread:true
-  [  17] CallWithArgumentArray call_feedback:0, dst:reg5, callee:reg5, this_value:Undefined, arguments:reg6
-  [  1e] Return value:reg5
+  [   f] CallWithRestArguments call_feedback:0, dst:reg5, callee:reg5, this_value:Undefined, rest:arg0, rest_index:0, arguments:[Int32(1), Int32(2)]
+  [  1d] Return value:reg5

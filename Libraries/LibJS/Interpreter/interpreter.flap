@@ -4353,7 +4353,9 @@ handler CallWithRestArguments(
     callee: Operand,
     this_value: Operand,
     rest: Operand,
-    rest_index: u32
+    rest_index: u32,
+    argument_count: u8,
+    arguments: Operand[]
 ) @cold = call_slow_path(call_with_rest_arguments);
 
 handler CallDirectEvalWithArgumentArray(

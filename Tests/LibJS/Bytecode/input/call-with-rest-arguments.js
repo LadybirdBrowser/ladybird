@@ -7,9 +7,9 @@ function forward(...rest) {
 function forwardAndRead(...rest) {
     return f(...rest) + rest.length;
 }
-// Other values go before the rest parameter, so the call takes an array.
+// The call takes the explicit arguments followed by the rest parameter.
 function forwardWithMore(...rest) {
-    return f(1, ...rest);
+    return f(1, 2, ...rest);
 }
 forward();
 forwardAndRead();
