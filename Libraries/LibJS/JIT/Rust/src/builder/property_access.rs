@@ -59,6 +59,7 @@ use crate::snapshot::HelperResult;
 use crate::snapshot::Intrinsic;
 use crate::snapshot::NativeCallTarget;
 use crate::snapshot::PrimitiveReceiver;
+use crate::snapshot::ProxyGetKind;
 use crate::snapshot::keyed_feedback_bits;
 use ak::ZoneVec;
 
@@ -660,9 +661,8 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         Ok(true)
     }
 
-    /// Builds `dst = base.property` for a cache that only saw proxies, as a direct call of the `get` trap that handlers
-    /// of one shape have or inherit: revoked proxies, those with other handlers and everything else exit. Returns
-    /// false, having built nothing, if it cannot speculate.
+    /// Builds `dst = base.property` for a site that saw only proxies. Guard the handler lookup before
+    /// either calling its trap or reading from the target.
     pub(super) fn try_build_proxy_get(
         &mut self,
         dst: Operand,
@@ -676,41 +676,42 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             return Ok(false);
         };
         let gates = [ExitKind::NotObject, ExitKind::BadShape, ExitKind::UnexpectedValue];
-        if get.trap.function.realm != self.runtime.realm || !gates.into_iter().all(|kind| self.may_speculate(kind)) {
+        if !gates.into_iter().all(|kind| self.may_speculate(kind)) {
+            return Ok(false);
+        }
+        if let ProxyGetKind::Trap { trap, .. } = get.kind
+            && trap.function.realm != self.runtime.realm
+        {
             return Ok(false);
         }
         let Some(inlined_frame_bytes) = self.accessor_inlined_frame_bytes(&[base]) else {
             return Ok(false);
         };
         let proxy = self.read(base)?;
-        let proxy = self.check_object(proxy);
-        let shape = ShapeCheck {
-            shape: get.shape,
-            dictionary_generation: None,
-        };
-        let proxy = self.check_shapes(proxy, &[shape]);
+        let proxy = self.check_object_with_shape(proxy, get.shape);
         let address = self.cell_address(proxy);
         let handler = self.emit_checked(Op::LoadProxyHandler, &[address], Some(Repr::Tagged));
-        let handler_shape = ShapeCheck {
-            shape: get.handler_shape,
-            dictionary_generation: get.handler_dictionary_generation,
-        };
-        let handler = self.check_shapes(handler, &[handler_shape]);
-        let trap_holder = match get.trap_holder {
-            None => handler,
-            Some((prototype, validity)) => {
-                self.check_prototype_chain(validity, true);
-                self.embed(prototype);
-                let prototype = self.boxed_object(prototype);
-                self.constant(prototype)
+        let lookup = CacheEntry::of(&get.handler).expect("a cached handler lookup");
+        let handler = self.check_shapes(handler, &[lookup.shape]);
+        let method = self.load_entry(handler, &lookup);
+        let target = self.emit(Op::LoadProxyTarget, &[address], Some(Repr::Tagged));
+        let result = match get.kind {
+            ProxyGetKind::Forward(entry) => {
+                let lookup = CacheEntry::of(&entry).expect("a cached target lookup");
+                let target = self.check_shapes(target, &[lookup.shape]);
+                self.load_entry(target, &lookup)
+            }
+            ProxyGetKind::Trap { trap, key, key_cell } => {
+                self.check_constant(
+                    method,
+                    self.boxed_object(trap.function.function),
+                    ExitKind::UnexpectedValue,
+                );
+                self.embed(key_cell);
+                let key = self.constant(key);
+                self.emit_direct_accessor_call(trap, handler, &[target, key, proxy], dst, inlined_frame_bytes, true)
             }
         };
-        self.load_constant_named(trap_holder, get.trap_offset, get.trap.function.function);
-        let target = self.emit(Op::LoadProxyTarget, &[address], Some(Repr::Tagged));
-        self.embed(get.key_cell);
-        let key = self.constant(get.key);
-        let result =
-            self.emit_direct_accessor_call(get.trap, handler, &[target, key, proxy], dst, inlined_frame_bytes, true);
         self.write(dst, result)?;
         Ok(true)
     }

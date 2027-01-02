@@ -12,6 +12,7 @@ use libgc_api::Trace;
 use libsnapshot_rust::{Loader, Refusal, Snapshot};
 
 use crate::bytecode::executable::StaticPropertyLookupCacheSite as Site;
+use crate::bytecode::property_access::get_by_value_with_keyed_cache;
 use crate::gc::class::{GcCell, cast_ref, define_cell};
 use crate::gc::gc_ref_cell::GcRefCell;
 use crate::gc::root::{MarkedVec, Root};
@@ -241,24 +242,6 @@ impl ProxyObject {
 
     pub fn revoke(&self) {
         self.is_revoked.set(true);
-    }
-
-    /// The object that has the `get` trap of `handler`, itself or a prototype it inherits from, and the trap's offset
-    /// there, if finding it runs no code and the handler's shape and prototype chain vouch for it.
-    pub(crate) fn find_get_trap(handler: Gc<Object>) -> Option<(Gc<Object>, u32)> {
-        let mut holder = handler;
-        loop {
-            if !holder.has_ordinary_get_own_property_for(&NAMES.get) {
-                return None;
-            }
-            if let Some(metadata) = holder.shape().lookup(&NAMES.get) {
-                return Some((holder, metadata.offset));
-            }
-            if !holder.is_cacheable_for_inherited_property() || !holder.has_ordinary_get_prototype_of() {
-                return None;
-            }
-            holder = holder.shape().prototype()?;
-        }
     }
 
     /// Whether steps 8 and 9 of [[Get]] have no effect for `target`, whatever the trap returned.
@@ -869,7 +852,7 @@ impl ProxyObject {
         // 6. If trap is undefined, then
         let Some(trap) = trap else {
             // a. Return ? target.[[Get]](P, Receiver).
-            return target.internal_get(vm, property_key, receiver, None, PropertyLookupPhase::OwnProperty);
+            return get_by_value_with_keyed_cache(vm, target, receiver, property_key);
         };
 
         // 7. Let trapResult be ? Call(trap, handler, « target, P, Receiver »).

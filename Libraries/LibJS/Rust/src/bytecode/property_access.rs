@@ -228,6 +228,19 @@ impl AccessorCalls for TakeAccessors {
     }
 }
 
+/// The slot for a read with an explicit receiver, before calling any getter. Array indices and
+/// an array's length live outside the shape, so the shared cache has no entries for them.
+#[inline(always)]
+pub(crate) fn keyed_property_slot(vm: &Vm, object: Gc<Object>, key: &PropertyKey) -> Option<Value> {
+    if key.is_number() {
+        return object.try_get_indexed_property(key.as_number());
+    }
+    if object.has_magical_length_property() && *key == NAMES.length {
+        return Some(Value::from_f64(f64::from(object.indexed_array_like_size())));
+    }
+    keyed_cache_property_value(vm, object, key).map(|(value, _)| value)
+}
+
 /// Gets a property through the shared cache without an inline cache at the call site.
 #[inline]
 pub fn get_by_value_with_keyed_cache(
@@ -236,11 +249,33 @@ pub fn get_by_value_with_keyed_cache(
     this_value: Value,
     property_key: &PropertyKey,
 ) -> ThrowCompletionOr<Value> {
-    get_with_property_lookup_cache::<CallAccessors>(vm, base_object, property_key, this_value, None, false)
+    if !base_object.is_cacheable_across_realms() {
+        return base_object.internal_get(vm, property_key, this_value, None, PropertyLookupPhase::OwnProperty);
+    }
+    if let Some(value) = keyed_property_slot(vm, base_object, property_key) {
+        return get_cached_property_value(vm, value, this_value);
+    }
+    get_after_property_cache_miss(vm, base_object, property_key, this_value, None, false)
+}
+
+/// Look up a named slot without calling its getter, returning the guards that made the lookup valid.
+/// At a megamorphic site the local entry can still describe a previous receiver.
+// NB: Most callers only need the value. Inlining avoids copying out the cache entry for them.
+#[inline(always)]
+pub(crate) fn named_cache_property_value(
+    vm: &Vm,
+    object: Gc<Object>,
+    property_key: &PropertyKey,
+    cache: &PropertyLookupCache,
+) -> Option<(Value, PropertyLookupCacheEntryData)> {
+    if cache.is_megamorphic() {
+        return keyed_cache_property_value(vm, object, property_key).map(|(value, entry)| (value, entry.site_entry(0)));
+    }
+    let entry = cache.entry_for_shape(object.shape(), 0)?;
+    Some((read_cached_slot(object, entry)?, entry))
 }
 
 /// Use the same cache for a named read and for checking which getter it would call.
-/// At a megamorphic site the local entry can still describe a previous receiver.
 #[inline]
 pub fn cached_named_property_slot(
     vm: &Vm,
@@ -248,10 +283,7 @@ pub fn cached_named_property_slot(
     property_key: &PropertyKey,
     cache: &PropertyLookupCache,
 ) -> Option<Value> {
-    if cache.is_megamorphic() {
-        return keyed_cache_property_value(vm, object, property_key).map(|(value, _)| value);
-    }
-    cached_property_slot(object, cache, 0)
+    named_cache_property_value(vm, object, property_key, cache).map(|(value, _)| value)
 }
 
 /// Keyed sites have already tried the local cache in the interpreter or JIT.
