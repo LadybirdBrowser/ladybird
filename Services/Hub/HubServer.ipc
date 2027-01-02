@@ -226,6 +226,8 @@ endpoint HubServer
     view_request_selected_text(u64 view_id) => async (ByteString text)
     view_request_close_preflight(u64 view_id) => async (bool may_close)
     view_request_page_dumps(u64 view_id) => async (String dumps)
+    view_add_page_to_snapshot_list(u64 view_id) => async (bool was_added)
+    list_page_snapshots() => async (String snapshots)
     request_platform_features_description() => async (ByteString description)
     view_prepare_for_immediate_close(u64 view_id) =|
     view_prepare_for_close_without_prompting(u64 view_id, u64 close_id) =|
@@ -333,6 +335,8 @@ endpoint HubServer
     view_dump_gc_graph(u64 view_id) =|
     view_unload_page_to_disk(u64 view_id) =|
     view_load_if_deferred(u64 view_id) =|
+    view_load_page_snapshot(u64 view_id, String name) =|
+    remove_all_page_snapshots() =|
     view_zoom_in(u64 view_id) =|
     view_zoom_out(u64 view_id) =|
     view_reset_zoom(u64 view_id) =|

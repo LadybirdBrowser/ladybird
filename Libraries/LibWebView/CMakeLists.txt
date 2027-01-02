@@ -86,6 +86,7 @@ set(SOURCES
     PageBackingStores.cpp
     PageHost.cpp
     PageKeeper.cpp
+    PageSnapshotList.cpp
     PageTranslation.cpp
     PartitionedRequestServerClient.cpp
     PictureInPictureManager.cpp

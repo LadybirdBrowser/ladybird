@@ -11,6 +11,7 @@
 #include <LibCore/StandardPaths.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
+#include <LibWebView/Application.h>
 #include <LibWebView/CanonicalBrowsingContext.h>
 #include <LibWebView/CanonicalBrowsingContextGroup.h>
 #include <LibWebView/CanonicalDocument.h>
@@ -18,6 +19,7 @@
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/PageKeeper.h>
+#include <LibWebView/PageSnapshotList.h>
 #include <LibWebView/SavedPage.h>
 #include <LibWebView/ServiceWorkerRegistry.h>
 #include <LibWebView/ViewImplementation.h>
@@ -101,6 +103,7 @@ static constexpr auto time_to_answer = time_to_come_to_rest + AK::Duration::from
 
 void PageKeeper::save(GiveWrongKeyForTesting give_wrong_key, Function<void(Optional<String> why_not_saved)> on_done)
 {
+    m_page_is_from_snapshot_list = false;
     m_is_saving = true;
     on_done = [this, on_done = move(on_done)](Optional<String> why_not_saved) {
         m_is_saving = false;
@@ -151,11 +154,39 @@ void PageKeeper::save(GiveWrongKeyForTesting give_wrong_key, Function<void(Optio
     });
 }
 
+void PageKeeper::add_page_to_snapshot_list(Function<void(Optional<String> why_not_added)> on_done)
+{
+    save(GiveWrongKeyForTesting::No, [this, on_done = move(on_done)](Optional<String> why_not_saved) {
+        if (why_not_saved.has_value())
+            return on_done(why_not_saved);
+        NonnullRefPtr page = exchange(m_page, nullptr).release_nonnull();
+        m_view.page().async_resume_saved_page();
+        if (auto result = PageSnapshotList::add(*page, m_view.traversable().active_session_history_entry()->url, m_view.title()); result.is_error())
+            return on_done(MUST(String::formatted("its file can't be kept: {}", result.error())));
+        on_done({});
+    });
+}
+
+void PageKeeper::load_snapshot(NonnullRefPtr<SavedPage> page)
+{
+    m_page = move(page);
+    m_page_is_from_snapshot_list = true;
+}
+
+void PageKeeper::could_not_load_page(String const& why)
+{
+    if (exchange(m_page_is_from_snapshot_list, false))
+        Application::the().display_error_dialog(MUST(String::formatted("The snapshot could not be loaded, so this is the page from its server:\n{}", why)));
+}
+
 RefPtr<SavedPage> PageKeeper::page_of(Web::HTML::PendingSessionHistoryEntryDescriptor const& entry) const
 {
-    if (m_page && m_page->file && m_page->history_entry_id == entry.navigation_api_id)
-        return m_page;
-    return {};
+    if (!m_page || !m_page->file)
+        return {};
+    auto is_of_entry = m_page->history_entry_id_or_url.visit(
+        [&](Utf16String const& history_entry_id) { return history_entry_id == entry.navigation_api_id; },
+        [&](URL::URL const& url) { return url == entry.url; });
+    return is_of_entry ? m_page : nullptr;
 }
 
 void PageKeeper::did_change_active_document()

@@ -31,6 +31,7 @@
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/GamepadManager.h>
 #include <LibWebView/PageHost.h>
+#include <LibWebView/PageSnapshotList.h>
 #include <LibWebView/PageTranslation.h>
 #include <LibWebView/ProcessSnapshot.h>
 #include <LibWebView/ReportSubmission.h>
@@ -596,6 +597,21 @@ void hub_view_request_close_preflight(View* view, PendingReply* reply)
 void hub_view_request_page_dumps(View* view, PendingReply* reply)
 {
     WebView::WebCompatReport::request_page_dumps(*view)->when_resolved([reply = Answer { reply }](String& dumps) mutable { reply(dumps); });
+}
+
+void hub_view_add_page_to_snapshot_list(View* view, PendingReply* reply)
+{
+    view->add_page_to_snapshot_list([reply = Answer { reply }](bool was_added) mutable { reply(was_added); });
+}
+
+void hub_list_page_snapshots(PendingReply* reply)
+{
+    Answer { reply }(WebView::PageSnapshotList::to_json());
+}
+
+void hub_remove_all_page_snapshots()
+{
+    WebView::PageSnapshotList::remove_all();
 }
 
 void hub_request_platform_features_description(PendingReply* reply)

@@ -60,6 +60,7 @@
 #include <LibWebView/HistoryDebug.h>
 #include <LibWebView/PageHost.h>
 #include <LibWebView/PageKeeper.h>
+#include <LibWebView/PageSnapshotList.h>
 #include <LibWebView/PageTranslation.h>
 #include <LibWebView/PermissionManager.h>
 #include <LibWebView/PictureInPictureManager.h>
@@ -6255,6 +6256,30 @@ void ViewImplementation::unload_page_to_disk()
         else
             discard_document();
     });
+}
+
+void ViewImplementation::add_page_to_snapshot_list(Function<void(bool was_added)> on_done)
+{
+    if (is_discarded() || m_page_keeper->is_saving())
+        return on_done(false);
+    m_page_keeper->add_page_to_snapshot_list([on_done = move(on_done)](Optional<String> why_not_added) {
+        if (why_not_added.has_value())
+            show_why_page_cannot_be_saved(*why_not_added);
+        on_done(!why_not_added.has_value());
+    });
+}
+
+void ViewImplementation::load_page_snapshot(String const& name)
+{
+    auto snapshot = is_private() == IsPrivate::Yes
+        ? ErrorOr<PageSnapshotList::SnapshotToLoad> { Error::from_string_literal("a private window shows no pages from files") }
+        : PageSnapshotList::open(name);
+    if (snapshot.is_error()) {
+        Application::the().display_error_dialog(MUST(String::formatted("The snapshot can't be loaded: {}", snapshot.error())));
+        return;
+    }
+    m_page_keeper->load_snapshot(move(snapshot.value().page));
+    load(traversable().prepare_navigation(snapshot.value().url, {}, Web::Bindings::NavigationHistoryBehavior::Auto), WebContentPage::BrowserUI {});
 }
 
 // The UI agrees to discard this tab. An extension discard leaves the view in place.
