@@ -17,7 +17,6 @@ use crate::dom::attributes::synchronize_attribute;
 use crate::dom::bindings::{
     OnMainThreadByContract, main_thread_and_node, may_run_script_and_node, wrappable_main_world_wrapper_is_preserved,
 };
-use crate::dom::element::inline_style_declarations;
 use crate::dom::element_core::*;
 use crate::dom::element_factory::{ElementRegistry, create_an_uncustomized_element, with_qualified_name};
 use crate::dom::element_interface::{html_element_interface, mathml_element_interface, svg_element_interface};
@@ -28,6 +27,7 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::*;
 use crate::dom::node_objects;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::page_snapshot::saved_inline_style::SavedInlineStyle;
 use crate::dom::page_snapshot::saved_script_element::SavedScriptElement;
 use crate::dom::page_snapshot::saved_style_element::SavedStyleSheet;
 use crate::dom::prefix::*;
@@ -66,6 +66,8 @@ pub enum NodeToMake {
 pub struct SavedElement {
     #[snapshot("attributes")]
     pub attributes: Vec<SavedAttribute>,
+    #[snapshot("inline style")]
+    pub inline_style: Option<SavedInlineStyle>,
     #[snapshot("script")]
     pub script: Option<SavedScriptElement>,
     #[snapshot("style sheet")]
@@ -123,7 +125,7 @@ const CLASSES_OF_SAVED_ELEMENTS: &[NodeClassId] = &[
 pub(super) unsafe fn refuse_elements_that_files_lack(element: NodeRef, writer: &mut Writer<'_>) {
     // SAFETY: Guaranteed by the caller.
     let cx = unsafe { OnMainThreadByContract::new() };
-    let main_thread = &MainThread::of(cx);
+    let main_thread = &mut MainThread::of(cx);
     let core = element.element_core().expect("the caller has an element");
     let class = element.class_id();
     if !CLASSES_OF_SAVED_ELEMENTS.contains(&class) || !can_have_element(cx, element.cell()) {
@@ -147,12 +149,14 @@ pub(super) unsafe fn refuse_elements_that_files_lack(element: NodeRef, writer: &
     if core.flags() & ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY == 0 {
         writer.refuse("an element with another custom element registry than its document");
     }
-    // NB: The user agent gives the elements of some documents such a style.
-    if !core.style_attribute_is_dirty()
-        && style_attribute_index(core).is_none()
-        && inline_style_declarations(main_thread, element).is_some_and(|style| !style.is_empty())
-    {
-        writer.refuse("an inline style that no attribute has");
+    if let Some(inline_style) = SavedInlineStyle::of(main_thread, element) {
+        // NB: The user agent gives the elements of some documents such a style.
+        if style_attribute_index(core).is_none() {
+            writer.refuse("an inline style that no attribute has");
+        }
+        if !inline_style.makes_inline_style_of(main_thread, element) {
+            writer.refuse("an inline style that its text does not make again");
+        }
     }
     // NB: The element makes its Attr nodes again, and one that script has refuses the page itself.
     for_each_attribute_node(element, |attribute| {
@@ -296,6 +300,7 @@ impl SavedElement {
         });
         Some(Self {
             attributes: attributes.collect(),
+            inline_style: SavedInlineStyle::of(&mut main_thread, element),
             script: SavedScriptElement::of(element),
             style_sheet: SavedStyleSheet::of(element),
         })

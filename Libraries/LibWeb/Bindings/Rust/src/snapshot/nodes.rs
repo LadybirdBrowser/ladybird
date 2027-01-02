@@ -122,6 +122,11 @@ impl SavedCell for SavedNode {
                     }
                 });
             }
+            if let Some(inline_style) = element.inline_style {
+                page.in_stage(Stage::Attributes, move |page| {
+                    inline_style.restore(on_main_thread(page.vm), node.cell())
+                });
+            }
             if let Some(script) = element.script {
                 page.in_stage(Stage::Elements, move |page| {
                     script.restore(on_main_thread(page.vm), node.cell())
