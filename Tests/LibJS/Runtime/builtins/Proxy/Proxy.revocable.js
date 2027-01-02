@@ -25,6 +25,23 @@ describe("errors", () => {
 });
 
 describe("normal behavior", () => {
+    test("each result has two ordinary data properties in order", () => {
+        const first = Proxy.revocable({}, {});
+        const second = Proxy.revocable({}, {});
+        expect(Reflect.ownKeys(second)).toEqual(["proxy", "revoke"]);
+        for (const key of ["proxy", "revoke"]) {
+            expect(second[key]).not.toBe(first[key]);
+            expect(Object.getOwnPropertyDescriptor(second, key)).toEqual({
+                value: second[key],
+                writable: true,
+                enumerable: true,
+                configurable: true,
+            });
+        }
+        first.revoke();
+        expect(second.proxy.x).toBeUndefined();
+    });
+
     test("returns object with 'proxy' and 'revoke' properties", () => {
         const revocable = Proxy.revocable(
             {},
