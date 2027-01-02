@@ -500,6 +500,7 @@ pub fn runtime_info(
         strictly_equals: addresses.strictly_equals,
         string_order: jit_function_address!(super::calls::libjs_jit_string_order),
         primitive_to_string: jit_function_address!(super::calls::libjs_jit_primitive_to_string),
+        try_await: jit_function_address!(super::calls::libjs_jit_try_await),
         short_string_cache_miss: jit_function_address!(super::intrinsics::libjs_jit_short_string_cache_miss),
         helper_calls: HelperCallAddresses(super::helper_calls::address),
         big_int_operations: BigIntOperationAddresses(super::big_int_operations::address),

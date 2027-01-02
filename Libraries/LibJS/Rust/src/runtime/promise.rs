@@ -136,7 +136,7 @@ impl FastPathCaller {
 /// Whether `promise` has the shape that `realm` gives new promises, while SpeciesConstructor(promise, %Promise%) gives
 /// %Promise% for promises of the realm without an own constructor. That shape has no own properties and
 /// %Promise.prototype% as its prototype, so Get of the promise's "constructor" and "then" run no code.
-#[inline]
+#[inline(always)]
 pub(crate) fn is_plain_promise(vm: &Vm, realm: Gc<Realm>, promise: &Promise, caller: FastPathCaller) -> bool {
     // NB: Cheapest test first.
     Some(promise.shape()) == realm.intrinsics().new_promise_shape_if_created()
@@ -159,7 +159,7 @@ pub(super) fn can_invoke_intrinsic_then(vm: &Vm, realm: Gc<Realm>, promise: &Pro
 }
 
 /// The promise `value` is, if it is one.
-#[inline]
+#[inline(always)]
 pub(crate) fn as_promise(value: Value) -> Option<Gc<Promise>> {
     if !value.is_object() {
         return None;
@@ -212,16 +212,17 @@ impl PromiseResolution {
     /// Once the async function has resumed, continuing synchronously preserves
     /// job order if its continuation would be the only job on the queue.
     #[inline(always)]
-    pub(super) fn try_resume(&self, vm: &Vm) -> Option<(Value, bool)> {
+    pub(crate) fn try_resume(&self, vm: &Vm, caller: FastPathCaller) -> Option<(Value, bool)> {
         let result = match self {
             Self::Fulfilled(value) => (*value, true),
             Self::Promise(promise) => match promise.state() {
                 PromiseState::Fulfilled => (promise.result(), true),
-                PromiseState::Rejected => (promise.result(), false),
+                // NB: Rejection tracking needs a suspended frame.
+                PromiseState::Rejected if caller == FastPathCaller::Builtin => (promise.result(), false),
                 _ => return None,
             },
         };
-        if !vm.host_promise_job_queue_is_empty()(vm) {
+        if !vm.host_promise_job_queue_is_empty()(vm, caller) {
             return None;
         }
         if let Self::Promise(promise) = self {

@@ -211,6 +211,7 @@ impl ExecutionContext {
                 caller_is_construct: Cell::new(false),
                 frame_initialized: Cell::new(false),
                 suspend_kind: Cell::new(SuspendKind::Yield),
+                is_resumed_async_function: Cell::new(false),
                 this_value: Cell::new(Value::EMPTY),
                 executable: Cell::new(None),
                 caller_frame: Cell::new(core::ptr::null_mut()),

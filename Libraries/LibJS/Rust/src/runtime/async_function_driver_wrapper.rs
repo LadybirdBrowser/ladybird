@@ -15,7 +15,7 @@ use crate::layout::execution_context::ScriptOrModule;
 use crate::layout::member::Member;
 use crate::layout::value::Value;
 use crate::runtime::completion::{Completion, CompletionType, ThrowCompletionOr};
-use crate::runtime::promise::{Promise, PromiseResolution};
+use crate::runtime::promise::{FastPathCaller, Promise, PromiseResolution};
 use crate::runtime::promise_jobs::run_as_job_callback;
 use crate::runtime::promise_reaction::PromiseReactionHandlers;
 use crate::runtime::realm::Realm;
@@ -62,11 +62,15 @@ impl AsyncFunctionDriverWrapper {
             ScriptOrModule::Empty => vm.get_active_script_or_module(),
             _ => ScriptOrModule::Empty,
         };
-        vm.heap().allocate(|_| Self {
-            header: CellHeader::for_class(Self::CLASS),
-            top_level_promise,
-            context: GcRefCell::new(Some(vm.running_execution_context_ref().copy_for_suspension())),
-            script_or_module_of_caller,
+        vm.heap().allocate(|_| {
+            let context = vm.running_execution_context_ref().copy_for_suspension();
+            context.is_resumed_async_function.set(true);
+            Self {
+                header: CellHeader::for_class(Self::CLASS),
+                top_level_promise,
+                context: GcRefCell::new(Some(context)),
+                script_or_module_of_caller,
+            }
         })
     }
 
@@ -108,7 +112,7 @@ impl AsyncFunctionDriverWrapper {
 
             // OPTIMIZATION: The initial call must always suspend.
             if driver.is_some()
-                && let Some((value, fulfilled)) = promise.try_resume(vm)
+                && let Some((value, fulfilled)) = promise.try_resume(vm, FastPathCaller::Builtin)
             {
                 result = Self::resume_bytecode(vm, value, fulfilled);
                 continue;

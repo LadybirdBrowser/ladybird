@@ -350,7 +350,7 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
             }
             info
         }
-        Op::PrimitiveToString | Op::ToObject | Op::ArrayCreate => LoweringInfo::runtime_call(node),
+        Op::TryAwait | Op::PrimitiveToString | Op::ToObject | Op::ArrayCreate => LoweringInfo::runtime_call(node),
         // NB: The inserted values go on the native stack from wherever they
         //     are.
         Op::CallArraySplice { .. } => {

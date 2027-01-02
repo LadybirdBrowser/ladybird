@@ -1,7 +1,6 @@
-// An async function runs from its start into its body, which has no initial suspension. It suspends at an await in
-// compiled code like the interpreter's Await: it writes the slots live at the continuation to its frame, records the
-// continuation and that the value is awaited, and returns the value. It resumes at an entry block of the continuation,
-// which loads the completion type from r0, the value from r3 and the other live slots from the frame.
+// After resuming an async function, compiled code can sometimes go straight to the next continuation. It merges
+// the completion type and value with the ones a normal resumption loads from the frame. Only the path that
+// suspends needs to save the live slots to the frame.
 
 async function sum(values) {
     let total = 0;
@@ -25,15 +24,23 @@ for (let i = 0; i < 10; ++i) warm_up.push(sum([1, 2, 3]));
 // CHECK-NEXT: Jump [[CONTINUATION:b[0-9]+]]
 // CHECK: InitializeFrame
 // CHECK-NOT: Suspend
-// CHECK: [[VALUE:v[0-9]+]] = EmptyToUndefined
+// CHECK: [[AWAITED:v[0-9]+]] = TryAwait ([[ARGUMENT:v[0-9]+]])
+// CHECK-NEXT: BranchTaggedEquals ([[AWAITED]], #empty) -> [[SUSPEND:b[0-9]+]], [[IMMEDIATE:b[0-9]+]]
+// CHECK-NEXT: [[SUSPEND]] <- {{b[0-9]+}}:
+// CHECK: StoreSlot l0
+// CHECK-NEXT: [[VALUE:v[0-9]+]] = EmptyToUndefined ([[ARGUMENT]])
 // CHECK-NEXT: Suspend pc [[NEXT:[0-9]+]] await
 // CHECK-NEXT: Return ([[VALUE]])
-// CHECK: [[CONTINUATION]] (pc [[NEXT]]) <- [[RESUME]]:
-// CHECK-NEXT: CheckInt32 ([[TYPE]])
+// CHECK-NEXT: [[IMMEDIATE]] <- {{b[0-9]+}}:
+// CHECK-NEXT: Jump [[CONTINUATION]]
+// CHECK-NEXT: [[CONTINUATION]] (pc [[NEXT]]) <- [[RESUME]], [[IMMEDIATE]]:
+// CHECK-NEXT: [[MERGEDTYPE:v[0-9]+]] = Phi ([[TYPE]], #1)
+// CHECK-NEXT: [[MERGEDVALUE:v[0-9]+]] = Phi ([[RECEIVED]], [[AWAITED]])
+// CHECK: CheckInt32 ([[MERGEDTYPE]])
 // CHECK-NEXT: Int32StrictlyEquals
 // CHECK-NEXT: BranchBool
-// CHECK: CallSlowPath Throw @{{[0-9]+}} ([[RECEIVED]])
-// CHECK: CheckInt32 ([[RECEIVED]])
+// CHECK: CallSlowPath Throw @{{[0-9]+}} ([[MERGEDVALUE]])
+// CHECK: CheckInt32 ([[MERGEDVALUE]])
 // CHECK-NOT: Exit NoFeedback
 // CHECK-NOT: Suspend
 // CHECK: Return

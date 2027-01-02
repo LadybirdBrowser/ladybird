@@ -50,6 +50,46 @@ describe("async functions in compiled code", () => {
         if (jit.enabled && !jit.forcesExits) expect(steps.every(([, , compiled]) => compiled)).toBeTrue();
     });
 
+    test("suspend at the first await and whenever another job is waiting", () => {
+        const run = prepared(
+            AsyncFunction,
+            "log",
+            "value",
+            `
+            log.push("start");
+            log.push(await value);
+            Promise.resolve().then(() => log.push("job"));
+            log.push(await 2);
+            log.push(await 3);
+        `
+        );
+        compile(run, () => run([], Promise.resolve(1)));
+        const log = [];
+        const promise = run(log, Promise.resolve(1));
+        log.push("caller");
+        expect(settle(promise)).toEqual({ value: undefined });
+        expect(log).toEqual(["start", "caller", 1, "job", 2, 3]);
+    });
+
+    test("observe a new inherited then getter after resuming", () => {
+        const read = prepared(AsyncFunction, "input", "await 0; return (await input).value;");
+        const prototype = {};
+        const input = Object.create(prototype);
+        input.value = 1;
+        compile(read, () => read(input));
+        expect(settle(read(input))).toEqual({ value: 1 });
+
+        let calls = 0;
+        Object.defineProperty(prototype, "then", {
+            get() {
+                ++calls;
+                return resolve => resolve({ value: 2 });
+            },
+        });
+        expect(settle(read(input))).toEqual({ value: 2 });
+        expect(calls).toBe(1);
+    });
+
     test("receive the values of the promises they await", () => {
         const sum = prepared(AsyncFunction, "x", "y", "return (await x) + (await y);");
         compile(sum, () => sum(2, 3));

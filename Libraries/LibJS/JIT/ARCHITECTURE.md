@@ -275,6 +275,7 @@ names every op.
 | **Frames and environments** | |
 | InitializeFrame, EnsureFrameInitialized | The `Enter` bytecode: publishes the frame, empties the registers and locals, copies the constants (the second only if the frame is not initialized yet). |
 | PublishFrame | Makes the frame the running execution context, which direct calls leave to their callee's code. |
+| TryAwait | Returns the fulfillment value if a resumed async function can continue immediately, or the empty value if it must suspend (section 4.1). |
 | Suspend | Records where the frame's generator or async function resumes and what the value it returns is (yielded, an iterator result, or awaited), right before the `Return` of a `Yield`, `YieldIteratorResult` or `Await` (section 4.1). |
 | LoadFrameField | A field of the running execution context (an environment, the realm, the executable) as a pointer. The builder loads each once per path, until an instruction may replace it. |
 | SetLexicalEnvironment | Makes a cell value the frame's lexical environment; its value is the environment's pointer. |
@@ -406,8 +407,8 @@ without such a node after them keep the objects among legacy arguments allocated
 ### 4.1 Generators and async functions
 
 Generators and async functions keep their frame while suspended. Each `Yield`, `YieldIteratorResult`
-or `Await` ends a block. Its continuation starts at the next instruction. Compiled code puts the
-slots live at the continuation in frame memory with `StoreSlot`s. `Suspend` records the next pc
+or `Await` ends a block. Its continuation starts at the next instruction. On the path that suspends,
+compiled code puts the live slots in frame memory with `StoreSlot`s. `Suspend` records the next pc
 and the kind of suspension in the frame, then `Return` returns the value to the runtime.
 
 Each continuation gets a resume entry (`builder/osr.rs`), like an on-stack replacement entry.
@@ -420,6 +421,11 @@ executable has code with one there, and interprets the continuation otherwise.
 Generators and async generators suspend at an initial `Yield` before the body runs. An async
 function runs in its call's frame until an await schedules a job. Its `AsyncFunctionDriverWrapper`
 keeps a copy of that frame for all subsequent resumptions.
+
+Only that copy can take the direct path from `Await` to its continuation. If `TryAwait` can get
+the fulfillment value without running script and no other job is waiting, the builder passes a
+normal completion and its value directly to the continuation. They merge there with the values
+from the resume entry. The first await always suspends so the caller gets the promise first.
 
 ### 4.2 Exception handlers
 

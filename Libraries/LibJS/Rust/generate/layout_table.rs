@@ -396,6 +396,7 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     field!(w, "EXECUTION_CONTEXT_CALLER_IS_CONSTRUCT", "ExecutionContext.caller_is_construct", "bool", ExecutionContext, caller_is_construct, 1, "nullable", "scalar");
     field!(w, "EXECUTION_CONTEXT_FRAME_INITIALIZED", "ExecutionContext.frame_initialized", "bool", ExecutionContext, frame_initialized, 1, "nullable", "scalar");
     field!(w, "EXECUTION_CONTEXT_SUSPEND_KIND", "ExecutionContext.suspend_kind", "u8", ExecutionContext, suspend_kind, 1, "nullable", "scalar");
+    field!(w, "EXECUTION_CONTEXT_IS_RESUMED_ASYNC_FUNCTION", "ExecutionContext.is_resumed_async_function", "bool", ExecutionContext, is_resumed_async_function, 1, "nullable", "scalar");
     field!(w, "EXECUTION_CONTEXT_THIS_VALUE", "ExecutionContext.this_value", "Value", ExecutionContext, this_value, 8, "nullable", "scalar", "this_and_executable");
     field!(w, "EXECUTION_CONTEXT_EXECUTABLE", "ExecutionContext.executable", "Executable", ExecutionContext, executable, 8, "nullable", "cell", "this_and_executable");
     field!(w, "EXECUTION_CONTEXT_CALLER_FRAME", "ExecutionContext.caller_frame", "ExecutionContext", ExecutionContext, caller_frame, 8, "nullable", "scalar");

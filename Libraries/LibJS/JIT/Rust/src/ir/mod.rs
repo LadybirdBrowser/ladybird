@@ -699,6 +699,8 @@ define_ops! {
         /// `String(value)` of the primitive input 0, through the runtime:
         /// ToString, but the descriptive string of a symbol, or the empty value on overflow.
         PrimitiveToString,
+        /// Value of a fulfilled await that may continue in this frame, or the empty value.
+        TryAwait,
         /// The builtin `intrinsic` of the `this` value input 0 and the
         /// arguments in the other inputs, of the kinds and representations its
         /// `HelperCall` says, through its runtime helper.

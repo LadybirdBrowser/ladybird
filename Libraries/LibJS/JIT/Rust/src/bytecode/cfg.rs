@@ -351,6 +351,15 @@ impl<'w> Cfg<'w> {
                     {
                         current_loop.assigned_slots.insert(slot);
                     }
+                    // NB: Await writes the type and value of its completion when it resumes.
+                    if instruction.instruction.opcode() == OpCode::Await {
+                        current_loop
+                            .assigned_slots
+                            .insert(libjs_abi::register::ACCUMULATOR as usize);
+                        current_loop
+                            .assigned_slots
+                            .insert(libjs_abi::register::RETURN_VALUE as usize);
+                    }
                     instruction.instruction.for_each_operand(|operand, role| {
                         if role.is_written()
                             && let Some(slot) = layout.tracked_index(operand)

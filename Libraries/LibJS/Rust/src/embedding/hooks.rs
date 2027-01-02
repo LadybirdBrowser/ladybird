@@ -42,7 +42,7 @@ use crate::runtime::job_callback::{self, JobCallback};
 use crate::runtime::module_loading::{ImportedModulePayload, ImportedModuleReferrer};
 use crate::runtime::module_request::ModuleRequest;
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::promise::{Promise, RejectionOperation};
+use crate::runtime::promise::{FastPathCaller, Promise, RejectionOperation};
 use crate::runtime::promise_jobs::PromiseJob;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::source_text_module::SourceTextModule;
@@ -490,8 +490,9 @@ fn enqueue_promise_job(vm: &Vm, job: PromiseJob, realm: Option<Gc<Realm>>) {
     );
 }
 
-fn promise_job_queue_is_empty(vm: &Vm) -> bool {
-    call_embedder_hook!(vm, promise_job_queue_is_empty)
+fn promise_job_queue_is_empty(vm: &Vm, caller: FastPathCaller) -> bool {
+    // NB: Calling the embedder can run JavaScript. Let the regular await path ask it.
+    caller == FastPathCaller::Builtin && call_embedder_hook!(vm, promise_job_queue_is_empty)
 }
 
 fn make_job_callback(vm: &Vm, callable: Gc<FunctionObject>) -> Gc<JobCallback> {
