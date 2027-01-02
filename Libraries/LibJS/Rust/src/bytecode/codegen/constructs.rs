@@ -975,12 +975,12 @@ impl Generator<'_> {
         self.sweep_rows(row, body.index())?;
         self.end_disposal();
         self.pop_control();
-        self.context
-            .scope
-            .note_block_range(tree.node_pos(body), tree.end_of_block(body.0));
+        let end = tree.end_of_block(body.0);
+        self.context.scope.note_block_range(tree.node_pos(body), end);
         self.end_scope(body_environment);
 
         self.pop_control();
+        self.context.scope.note_block_range(position, end);
         self.end_scope(environment);
         if let Some(held) = held {
             self.release_held_registers(held);
