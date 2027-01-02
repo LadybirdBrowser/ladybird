@@ -1594,6 +1594,8 @@ impl Object {
         let shape = self.shape();
         let methods = self.methods();
         if shape.is_dictionary()
+            || shape.property_count() > MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY
+            || shape.has_too_many_changes_for_a_transition()
             || shape.is_prototype_shape()
             || self.has_intrinsic_accessors()
             || !self.own_property_keys_are_those_of_its_shape()
@@ -3817,7 +3819,7 @@ impl Object {
             cast_ref::<Object, EcmascriptFunctionObject>(self).reify_length_and_name(vm);
         }
 
-        let Some(metadata) = self.shape().lookup(property_key) else {
+        let Some(mut metadata) = self.shape().lookup(property_key) else {
             return self.storage_add(vm, property_key, value_and_attributes);
         };
 
@@ -3826,6 +3828,12 @@ impl Object {
         }
 
         if attributes != metadata.attributes {
+            if self.shape().has_too_many_changes_for_a_transition() {
+                // NB: Making the lazy properties of a function moves its other properties.
+                self.reify_lazy_function_properties(vm);
+                self.shape.set(self.shape().create_dictionary_transition(vm));
+                metadata = self.shape().lookup(property_key).expect("the object has the property");
+            }
             let shape = self.shape();
             if shape.is_dictionary() {
                 self.dictionary_shape_to_change_in_place(vm)
@@ -3901,6 +3909,9 @@ impl Object {
             );
         }
 
+        if self.shape().has_too_many_changes_for_a_transition() {
+            self.shape.set(self.shape().create_dictionary_transition(vm));
+        }
         let shape = self.shape();
         if shape.is_dictionary() {
             self.dictionary_shape_to_change_in_place(vm)
