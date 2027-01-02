@@ -105,38 +105,39 @@ pub fn run(graph: &mut Graph, work: &Zone) {
     if phis.is_empty() {
         return;
     }
-    // Only the first input of a check or branch can make unboxing
-    // worthwhile. Find these uses of tagged phis once for all representations.
-    let uses_phi = |graph: &Graph, node: NodeId| {
-        graph
-            .node(node)
-            .inputs
-            .first()
-            .is_some_and(|&input| graph.node(input).op == Op::Phi)
-    };
-    let mut users = ZoneVec::new_in(work);
-    for block in &graph.blocks {
-        for &user in block.body.iter().chain(&block.control) {
-            if uses_phi(graph, user) {
-                users.push(user);
-            }
-        }
+    // Keep the users in block order. We need them both to decide
+    // which phis benefit from unboxing and to box their values.
+    let tagged = work.alloc_slice_fill(graph.nodes.len(), false);
+    for phi in &phis {
+        tagged[phi.index()] = true;
     }
+    let is_phi = |input: NodeId| input.index() < tagged.len() && tagged[input.index()];
+    let mut users = ZoneVec::new_in(work);
+    let mut collect_users = true;
     for unboxed in &UNBOXED {
+        if collect_users {
+            users.clear();
+            for user in graph.blocks.iter().flat_map(|block| block.nodes()) {
+                if graph.node(user).inputs.iter().copied().any(is_phi) {
+                    users.push(user);
+                }
+            }
+            collect_users = false;
+        }
         let start = graph.nodes.len();
         if unbox_phis(graph, unboxed, &phis, &users, work) {
             phis.retain(|phi| graph.node(*phi).repr == Some(Repr::Tagged));
             if phis.is_empty() {
                 return;
             }
-            // Existing nodes can only gain uses of phis we just unboxed,
-            // which aren't candidates anymore. A new check at the end of
-            // a predecessor can use a phi that's still tagged.
-            users.extend(
-                (start..graph.nodes.len())
-                    .map(NodeId::from_index)
-                    .filter(|&node| uses_phi(graph, node)),
-            );
+            // Existing nodes can only gain uses of phis we just unboxed.
+            // A new check at the end of a predecessor can use a phi that's
+            // still tagged. Collect again then to preserve the order.
+            collect_users = graph.nodes[start..].iter().any(|node| {
+                node.inputs
+                    .iter()
+                    .any(|&input| is_phi(input) && graph.node(input).repr == Some(Repr::Tagged))
+            });
         }
     }
 }
@@ -358,27 +359,25 @@ fn unbox_phis(graph: &mut Graph, unboxed: &Unboxed, phis: &[NodeId], users: &[No
     let mut replacements = Replacements::new(graph, work);
     let mut removed = ZoneBitSet::new_in(graph.nodes.len(), work);
     let mut uses = ZoneVec::new_in(work);
-    for block in &graph.blocks {
-        for &user in block.phis.iter().chain(&block.body).chain(&block.control) {
-            let user_node = graph.node(user);
-            for (index, &input) in user_node.inputs.iter().enumerate() {
-                if !is_candidate(&candidates, input) {
-                    continue;
-                }
-                if unboxed.check_op.as_ref() == Some(&user_node.op) {
-                    debug_assert_eq!(user_node.inputs.len(), 1);
-                    replacements.replace(user, input);
-                    removed.insert(user.index());
-                    break;
-                }
-                if (user_node.op == Op::Phi && is_candidate(&candidates, user))
-                    || user_node.op == unboxed.box_op
-                    || matches!(user_node.op, Op::StoreSlot { .. })
-                {
-                    break;
-                }
-                uses.push((user, index, input));
+    for &user in users {
+        let user_node = graph.node(user);
+        for (index, &input) in user_node.inputs.iter().enumerate() {
+            if !is_candidate(&candidates, input) {
+                continue;
             }
+            if unboxed.check_op.as_ref() == Some(&user_node.op) {
+                debug_assert_eq!(user_node.inputs.len(), 1);
+                replacements.replace(user, input);
+                removed.insert(user.index());
+                break;
+            }
+            if (user_node.op == Op::Phi && is_candidate(&candidates, user))
+                || user_node.op == unboxed.box_op
+                || matches!(user_node.op, Op::StoreSlot { .. })
+            {
+                break;
+            }
+            uses.push((user, index, input));
         }
     }
 
