@@ -352,8 +352,6 @@ unsafe extern "C" {
     fn web_internals_drag_image_rect(window: *mut c_void) -> usize;
     /// The color of the pixel of the drag image, an AK::Utf16String that the callee gives up, or 0 for none.
     fn web_internals_drag_image_pixel(window: *mut c_void, x: i32, y: i32) -> usize;
-    /// The text a copy would place on the clipboard, an AK::Utf16String that the callee gives up.
-    fn web_internals_selected_text_for_clipboard(window: *mut c_void) -> usize;
     fn web_internals_simulate_drag_start(window: *mut c_void, x: f64, y: f64, mime_type: usize, contents: usize);
     fn web_internals_simulate_drag_move(window: *mut c_void, x: f64, y: f64);
     fn web_internals_simulate_drop(window: *mut c_void, x: f64, y: f64);
@@ -2844,9 +2842,8 @@ impl Internals {
         Ok(render_state_testing::theme_color(cx, associated_document(cx)))
     }
 
-    pub(crate) fn selected_text_for_clipboard(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        // SAFETY: The window is live, and the callee gives up the text.
-        Ok(unsafe { Utf16String::from_raw_owned(web_internals_selected_text_for_clipboard(self.window.as_ptr())) })
+    pub(crate) fn selected_text_for_clipboard(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+        Ok(editing_commands::selected_text(page(cx)))
     }
 
     pub(crate) fn find_in_page(

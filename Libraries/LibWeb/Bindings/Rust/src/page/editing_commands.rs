@@ -12,20 +12,23 @@ use core::ptr;
 use ak::Utf16String;
 use libgfx_rust::IntRect;
 use libjs_rust::api::Vm;
+use libweb_rust::dom::node::NodeCell;
+use libweb_rust::editing::clipboard;
 use libweb_rust::editing::composition::{self, InputMethodState};
 use libweb_rust::editing::history::{self, HistoryAction};
 use libweb_rust::html::key_input::{self, ClipboardAction};
 use libwebcommon_rust::html::cross_process_id::CrossProcessId;
 
 use super::find_in_page::document_or_none;
-use super::state::PageStateRef;
+use super::state::{PageState, PageStateRef};
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::world::on_main_thread;
 use crate::clipboard::clipboard_actions::{self, ContentToPaste};
-use crate::dom::document::CppDocument;
+use crate::dom::document::{CppDocument, document_of};
 
 unsafe extern "C" {
     fn web_page_focused_document(page: *mut c_void, only_document: *const CrossProcessId) -> *mut c_void;
+    fn web_page_enables_primary_paste(page: *mut c_void) -> bool;
     /// Brings layout up to date, and answers whether there is a caret.
     fn web_page_caret_rect(page: *mut c_void, document: *mut c_void, rect: &mut IntRect) -> bool;
 }
@@ -43,6 +46,26 @@ pub(super) fn copy_or_cut(page: PageStateRef, only_document: Option<CrossProcess
         key_input::copy_or_cut_selection(on_main_thread(Vm::of_this_thread()), document.cell(), action);
     }
     page.client.did_run_clipboard_command();
+}
+
+/// The text selected in the document that keyboard input goes to, as it is copied.
+pub(crate) fn selected_text(page: PageStateRef) -> Utf16String {
+    focused_document(&page.page, None).map_or_else(Utf16String::default, |document| {
+        clipboard::selected_text_of_document(on_main_thread(Vm::of_this_thread()), document.cell())
+    })
+}
+
+/// Has the primary selection of the platform follow what the user selects in the page of `document`.
+pub(crate) fn update_primary_selection(document: &NodeCell) {
+    let page = PageState::of_document(&document_of(Vm::of_this_thread(), document));
+    // SAFETY: The page is live.
+    if !unsafe { web_page_enables_primary_paste(page.page()) } {
+        return;
+    }
+    let text = selected_text(page);
+    if !text.is_empty() {
+        page.client.did_update_primary_selection(&text);
+    }
 }
 
 pub(super) fn select_all(page: PageStateRef, only_document: Option<CrossProcessId>) {

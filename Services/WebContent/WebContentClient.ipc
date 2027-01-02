@@ -304,7 +304,7 @@ endpoint WebContentClient routed by Web::PageId page_id
     [RustSender] did_request_text_replacement(Web::PageId page_id, Utf16String text) => async (Optional<Web::TextReplacement> replacement)
     [RustSender] did_request_translation(Web::PageId page_id, Web::TranslationUnit unit) => async (Optional<Vector<Web::TranslationRun>> runs)
     did_request_primary_paste(Web::PageId page_id) =|
-    did_update_primary_selection(Web::PageId page_id, String text) =|
+    [RustSender] did_update_primary_selection(Web::PageId page_id, String text) =|
 
     did_update_session_history_entry_navigation_api_state(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::SessionHistoryEntryIdentity entry_identity, Web::HTML::StorageSerializationRecord navigation_api_state) =|
     did_update_session_history_entry_scroll_restoration_mode(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::SessionHistoryEntryIdentity entry_identity, Web::HTML::ScrollRestorationMode scroll_restoration_mode) =|

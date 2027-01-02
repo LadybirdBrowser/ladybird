@@ -13,6 +13,7 @@ use ak::Utf16String;
 use libcompositing_rust::css_pixels::FfiCssPixelPoint;
 use libjs_rust::api::Vm;
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::editing::clipboard;
 use libweb_rust::html::context_menu::{self, ContextMenuPosition};
 use libweb_rust::html::mouse_selection::{MouseSelectionInput, MouseSelectionStep};
 
@@ -55,8 +56,8 @@ pub(crate) struct ContextMenuText {
     misspelled_word: usize,
     /// A range of the selection where the menu opens, which a text fragment can be generated for, or null.
     range_for_text_fragment: *mut c_void,
-    /// Whether something is selected where the menu opens, which has no range where it spans shadow roots.
-    has_selection: bool,
+    /// The raw word of the selected text if the menu of a link opens in the selection, whose reference passes to C++, or 0.
+    selected_text: usize,
 }
 
 impl ContextMenu {
@@ -168,7 +169,7 @@ impl Pointers {
         let mut text = ContextMenuText {
             misspelled_word: 0,
             range_for_text_fragment: null_mut(),
-            has_selection: false,
+            selected_text: 0,
         };
         let Some(document) = self.active_document.get() else {
             return text;
@@ -203,8 +204,9 @@ impl Pointers {
         } else if !selection_contains_mouse {
             // NB: The rects of the selected range contain the mouse even where the link covers the selected text.
             return text;
+        } else if context_menu::has_selection(on_main_thread(vm), document.cell(), position) {
+            text.selected_text = clipboard::selected_text_of_document(on_main_thread(vm), document.cell()).into_raw();
         }
-        text.has_selection = context_menu::has_selection(on_main_thread(vm), document.cell(), position);
         let viewport_position = position.map(|position| position.in_layout_viewport);
         if let Some(range) =
             context_menu::range_for_text_fragment(on_main_thread(vm), document.cell(), viewport_position)

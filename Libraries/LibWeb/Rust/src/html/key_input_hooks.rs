@@ -60,6 +60,9 @@ pub struct ClipboardHooks {
     /// Starts the paste action in the navigable of `document`, which goes on once the system clipboard's contents arrive.
     /// https://w3c.github.io/clipboard-apis/#paste-action
     pub request_paste: fn(document: &NodeCell, PasteMode) -> EventResult,
+    /// Has the page of `document` update the primary selection to the text selected in its focused navigable. Can run
+    /// layout, and leaves the tree as it is.
+    pub update_primary_selection: ScriptHook<fn(document: &NodeCell)>,
 }
 
 /// Some of the hooks change the state of elements and scroll, so nothing borrowed from the tree may be held across a

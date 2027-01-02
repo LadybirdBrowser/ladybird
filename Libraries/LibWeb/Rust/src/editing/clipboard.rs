@@ -9,7 +9,6 @@
 
 use crate::dom::document::{UpdateLayoutReason, update_layout, update_layout_if_needed_for_node};
 use crate::dom::element_visibility::is_in_content_visibility_hidden_skipped_contents;
-use crate::dom::entry_node::EntryNode;
 use std::collections::HashSet;
 use std::ptr::NonNull;
 
@@ -21,11 +20,13 @@ use crate::css::property_metadata::{property_id, property_name};
 use crate::css::serialize::serialize_style_value_to_utf16;
 use crate::dom::adopt::adopt;
 use crate::dom::attributes::remove_an_attribute_by_name;
+use crate::dom::bindings::{OnMainThread, may_run_script_and_node};
 use crate::dom::editability::editing_host;
 use crate::dom::element_core::Attribute;
 use crate::dom::element_core::INPUT_TYPE_STATE_PASSWORD;
 use crate::dom::flat_tree::{BoundaryPlace, Document, FlatRange, FlatTree};
 use crate::dom::html_serialization::html_fragment_serialization;
+use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_objects::{create_document_fragment, create_text};
 use crate::dom::node_ref::NodeRef;
@@ -1642,11 +1643,10 @@ pub(crate) fn selected_html(main_thread: &mut MayRunScript<'_>, document: NodeRe
     Utf16String::from_utf16(&serialize_styled_markup_for_clipboard(main_thread, range))
 }
 
-/// The text that is selected in `document`, as it is copied, as the raw word of a string the caller takes, for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_editing_selected_text(document: EntryNode<'_>) -> usize {
-    let (mut main_thread, document) = document.enter_to_run_script();
-    selected_text(&mut main_thread, document).into_raw()
+/// The text that is selected in `document`, as it is copied. Updates the layout.
+pub fn selected_text_of_document(cx: impl OnMainThread, document: &NodeCell) -> Utf16String {
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
+    selected_text(&mut main_thread, document)
 }
 
 /// The sanitizer configuration for clipboard markup. It leaves out the elements that would load, run or apply something.
