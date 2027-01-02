@@ -295,7 +295,7 @@ impl Generator<'_> {
             self.end_class_scope(environment);
         }
         let element_keys_are_in_array = self.fit_operand_list(&mut element_keys);
-        self.put(op::NewClass {
+        self.put_with_destination(op::NewClass {
             dst,
             super_class,
             proto_parent,
@@ -1713,7 +1713,7 @@ impl Generator<'_> {
                 self.prepare_pattern_target(target, row, mode)?;
                 let excluded_names_are_in_array = self.fit_operand_list(&mut excluded_names);
                 let copy = self.temporary();
-                self.put(op::CopyObjectExcludingProperties {
+                self.put_with_destination(op::CopyObjectExcludingProperties {
                     dst: copy,
                     from_object: object,
                     excluded_names_are_in_array,
@@ -1875,7 +1875,7 @@ impl Generator<'_> {
             let element_value = self.temporary();
             if is_rest {
                 self.set_handler(outer_handler);
-                self.put(op::IteratorToArray {
+                self.put_with_destination(op::IteratorToArray {
                     dst: element_value,
                     iterator_object: object,
                     iterator_next_method: next,

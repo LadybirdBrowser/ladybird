@@ -27,7 +27,7 @@ pub(super) fn emit_get_with_this(generator: &mut Generator<'_>, dst: Operand, ba
     match key {
         PropertyKey::Named(property) => {
             let cache = generator.next_property_lookup_cache();
-            generator.put(op::GetByIdWithThis {
+            generator.put_with_destination(op::GetByIdWithThis {
                 dst,
                 base,
                 property,
@@ -37,7 +37,7 @@ pub(super) fn emit_get_with_this(generator: &mut Generator<'_>, dst: Operand, ba
         }
         PropertyKey::Computed(property) => {
             let value_feedback = generator.next_value_feedback();
-            generator.put(op::GetByValueWithThis {
+            generator.put_with_destination(op::GetByValueWithThis {
                 value_feedback,
                 dst,
                 base,
