@@ -81,6 +81,18 @@ pub(super) struct TextServices {
     last_shift_serial: Cell<u64>,
 }
 
+impl TextServices {
+    pub(super) fn has_requests_in_flight(&self) -> bool {
+        [&self.spell_checks, &self.writing_suggestions, &self.text_replacements]
+            .iter()
+            .any(|requests| requests.in_flight.get() != 0)
+    }
+
+    pub(super) fn has_accepted_spelling_words(&self) -> bool {
+        !self.accepted_spelling_words.borrow().is_empty()
+    }
+}
+
 /// What the answer to a request is for.
 #[derive(Trace)]
 enum Request {

@@ -11,6 +11,7 @@ use core::cell::Cell;
 use std::collections::HashMap;
 
 use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
+use libsnapshot_rust::field::AtRest;
 
 use super::state::PageState;
 use crate::bindings::interface::Ref;
@@ -21,6 +22,12 @@ use crate::notifications_api::notification::Notification;
 pub(super) struct Notifications {
     list: GcRefCell<HashMap<u64, Ref<Notification>>>,
     next_id: Cell<u64>,
+}
+
+impl AtRest for Notifications {
+    fn is_at_rest(&self) -> bool {
+        self.list.borrow().is_empty()
+    }
 }
 
 impl PageState {

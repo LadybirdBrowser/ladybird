@@ -11,6 +11,7 @@ use core::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
 use libjs_rust::api::{CellRoot, GcRefCell, MarkedVec, Trace, Vm};
+use libsnapshot_rust::field::AtRest;
 
 use super::page_client::RequestScope;
 use super::state::{PageState, PageStateRef};
@@ -58,6 +59,12 @@ pub(super) struct GeolocationRequests {
     /// The watches that wait for a change of the emulated position data, by their IDs, which are unique among all the
     /// Geolocation objects.
     emulated_position_data_observers: GcRefCell<BTreeMap<u32, Ref<Geolocation>>>,
+}
+
+impl AtRest for GeolocationRequests {
+    fn is_at_rest(&self) -> bool {
+        self.pending.borrow().is_empty() && self.emulated_position_data_observers.borrow().is_empty()
+    }
 }
 
 impl PageState {

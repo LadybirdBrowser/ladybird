@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="why-page-cannot-be-saved.js"></script>
+<script>
+    promiseTest(async () => {
+        if (document.readyState !== "complete")
+            await new Promise(resolve => addEventListener("load", () => resolve(), { once: true }));
+        const log = [];
+        for (const type of ["freeze", "resume"]) document.addEventListener(type, () => log.push(type));
+        const timer = new Promise(resolve => {
+            document.addEventListener("freeze", () => setTimeout(() => resolve(log.push("timer")), 0), { once: true });
+        });
+
+        // NB: A page that has made a name from random numbers can't be saved.
+        const server = httpTestServer().withEchoScope(`page-that-waits-${internals.webContentProcessId()}-${Date.now()}`);
+        const url = await server.createEcho("GET", "/slow", {
+            status: 200,
+            headers: { "Content-Type": "text/plain" },
+            body: "slow",
+            delay_ms: 2000,
+        });
+        const response = fetch(url)
+            .then(response => response.text())
+            .then(text => log.push(`response: ${text}`));
+
+        const isRequestInTheWay = (await whyPageCannotBeSaved(500)).includes("a request that is under way");
+        println(`Right away, the request is in the way: ${isRequestInTheWay}`);
+        await timer;
+        println(`The page went on: ${log.splice(0).join(", ")}`);
+
+        println(`After waiting: ${(await whyPageCannotBeSaved()).join(", ") || "can be saved"}`);
+        await response;
+        println(`The page went on: ${log.join(", ")}`);
+    });
+</script>

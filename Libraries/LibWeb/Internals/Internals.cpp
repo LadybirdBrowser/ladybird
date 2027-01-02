@@ -7,6 +7,7 @@
 
 #include <AK/JsonObject.h>
 #include <AK/JsonParser.h>
+#include <AK/NeverDestroyed.h>
 #include <AK/NumericLimits.h>
 #include <AK/Utf16String.h>
 #include <AK/Utf16StringBuilder.h>
@@ -63,6 +64,7 @@
 #include <LibWeb/MediaSession/MediaSession.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/Page/PageSnapshot.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
 #include <LibWeb/PermissionsAPI/Permissions.h>
 #include <LibWeb/Platform/ImageDecoder.h>
@@ -1245,6 +1247,26 @@ void web_internals_begin_freezing_page(HTML::Window& window)
 bool web_internals_has_page_settled(HTML::Window& window)
 {
     return window.page().has_settled();
+}
+
+static Optional<Utf16String>& why_page_could_not_be_saved()
+{
+    static NeverDestroyed<Optional<Utf16String>> why;
+    return *why;
+}
+
+void web_internals_try_to_save_page(HTML::Window& window, u32 limit_in_milliseconds)
+{
+    why_page_could_not_be_saved() = {};
+    try_to_save_page(window.page(), AK::Duration::from_milliseconds(limit_in_milliseconds), [](Optional<String> why_not) {
+        why_page_could_not_be_saved() = Utf16String::from_utf8(why_not.value_or({}));
+    });
+}
+
+FlatPtr web_internals_why_page_could_not_be_saved()
+{
+    auto why_not = why_page_could_not_be_saved();
+    return why_not.has_value() ? why_not.release_value().into_raw() : 0;
 }
 
 void web_internals_resume_page(HTML::Window& window)

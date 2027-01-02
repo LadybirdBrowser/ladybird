@@ -253,7 +253,7 @@ fn invoke_idle_callback_timeout(vm: &Vm, window: &CppWindow, handle: u32) {
 }
 
 /// Whether the Window has idle callbacks that an idle period is still to run.
-pub(super) fn has_idle_callbacks(vm: &Vm, window: &CppWindow) -> bool {
+pub(crate) fn has_idle_callbacks(vm: &Vm, window: &CppWindow) -> bool {
     idle_callbacks_if_any(vm, window).is_some_and(|idle_callbacks| {
         !idle_callbacks.idle_request_callbacks.borrow().is_empty()
             || !idle_callbacks.runnable_idle_callbacks.borrow().is_empty()

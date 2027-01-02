@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<body style="height: 100px">
+<script src="../include.js"></script>
+<script src="why-page-cannot-be-saved.js"></script>
+<script>
+    // NB: A page that has made a name from random numbers can't be saved.
+    const server = httpTestServer().withEchoScope(`unfinished-work-${internals.webContentProcessId()}-${Date.now()}`);
+
+    // Each starts something that no file has, under the name that the browser gives it, and returns how to end it.
+    const isOverSoon = {
+        "a request that is under way": async () => {
+            const url = await server.createEcho("GET", "/slow", { status: 200, headers: {}, delay_ms: 60000 });
+            const controller = new AbortController();
+            fetch(url, { signal: controller.signal }).catch(() => {});
+            return () => controller.abort();
+        },
+        "a navigation that is under way": async () => {
+            location = await server.createEcho("GET", "/slow-page", { status: 200, headers: {}, delay_ms: 60000 });
+            return () => stop();
+        },
+        "script or a task that does not come to an end": () => {
+            const channel = new MessageChannel();
+            channel.port1.onmessage = () => channel.port2.postMessage("");
+            channel.port2.postMessage("");
+            return () => channel.port1.close();
+        },
+    };
+    const staysForLong = {
+        "a worker": () => {
+            const worker = new Worker("data:text/javascript,");
+            return () => worker.terminate();
+        },
+        "a media element": () => {
+            let audio = new Audio();
+            return () => (audio = null);
+        },
+        "a view transition": async () => {
+            const { promise, resolve } = Promise.withResolvers();
+            const transition = document.startViewTransition(() => promise);
+            transition.ready.catch(() => {});
+            return async () => {
+                transition.skipTransition();
+                resolve();
+                await transition.finished;
+            };
+        },
+        "a rejected promise that script can still handle": async () => {
+            const isReported = eventOnce("unhandledrejection");
+            const promise = Promise.reject();
+            await isReported;
+            return async () => {
+                const isHandled = eventOnce("rejectionhandled");
+                promise.catch(() => {});
+                await isHandled;
+            };
+        },
+        "a request for the position of the device": async () => {
+            await internals.setPermission("geolocation", "granted");
+            internals.setGeolocationEmulatedPosition(1, 2);
+            const id = await new Promise(resolve => {
+                const id = navigator.geolocation.watchPosition(() => resolve(id));
+            });
+            return () => navigator.geolocation.clearWatch(id);
+        },
+    };
+    // The page would not hear of these while it is in its file.
+    const listeners = Object.fromEntries(
+        [
+            "deviceorientation",
+            "deviceorientationabsolute",
+            "devicemotion",
+            "gamepadconnected",
+            "gamepaddisconnected",
+            "languagechange",
+            "offline",
+            "online",
+            "orientationchange",
+            "storage",
+        ].map(type => [
+            `a listener for ${type} events`,
+            () => {
+                const listener = () => {};
+                addEventListener(type, listener);
+                return () => removeEventListener(type, listener);
+            },
+        ])
+    );
+    // A page that is not frozen gets to these before it is saved.
+    const startsAsPageIsFrozen = {
+        "an animation frame callback": () => {
+            const handle = requestAnimationFrame(() => {});
+            return () => cancelAnimationFrame(handle);
+        },
+        "an idle callback": () => {
+            const handle = requestIdleCallback(() => {});
+            return () => cancelIdleCallback(handle);
+        },
+        "input of the user that the page did not handle yet": () => {
+            internals.queueMouseMove(10, 10);
+            return () => {};
+        },
+    };
+    const neverEnds = {
+        "a search in the page": () => {
+            internals.findInPage("text");
+        },
+        "a refresh of the page that is still to come": () => {
+            document.head.append(
+                Object.assign(document.createElement("meta"), { httpEquiv: "refresh", content: "10000" })
+            );
+        },
+    };
+
+    function eventOnce(type) {
+        return new Promise(resolve => {
+            addEventListener(
+                type,
+                event => {
+                    event.preventDefault();
+                    resolve();
+                },
+                { once: true }
+            );
+        });
+    }
+
+    async function printWhetherPageCannotBeSavedFor(name, limit) {
+        const reasons = await whyPageCannotBeSaved(limit);
+        println(`${name}: ${reasons.includes(name) ? "keeps the page from being saved" : `FAIL, ${reasons.join(", ")}`}`);
+    }
+
+    promiseTest(async () => {
+        if (document.readyState !== "complete") await eventOnce("load");
+        for (const [name, start] of Object.entries(isOverSoon)) {
+            const end = await start();
+            await printWhetherPageCannotBeSavedFor(name, 500);
+            await end();
+        }
+        for (const [name, start] of Object.entries({ ...staysForLong, ...listeners })) {
+            const end = await start();
+            await printWhetherPageCannotBeSavedFor(name);
+            await end();
+        }
+        for (const [name, start] of Object.entries(startsAsPageIsFrozen)) {
+            let end;
+            document.addEventListener("freeze", () => (end = start()), { once: true });
+            await printWhetherPageCannotBeSavedFor(name);
+            end();
+        }
+        for (const [name, start] of Object.entries(neverEnds)) {
+            start();
+            await printWhetherPageCannotBeSavedFor(name);
+        }
+    });
+</script>
+</body>

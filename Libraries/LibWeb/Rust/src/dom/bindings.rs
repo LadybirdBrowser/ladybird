@@ -5732,6 +5732,11 @@ pub fn shared_declarative_refresh_steps(cx: impl OnMainThread, document: &NodeCe
     declarative_refresh::shared_declarative_refresh_steps(node(cx, document), input.as_units(), None);
 }
 
+/// Whether those steps are going to navigate the document.
+pub fn document_has_scheduled_refresh(cx: impl OnMainThread, document: &NodeCell) -> bool {
+    node(cx, document).document_core().active_refresh_timer.is_set()
+}
+
 /// The custom element definition of `element`, if it has one.
 pub fn custom_element_definition_of_element(
     cx: impl OnMainThread,

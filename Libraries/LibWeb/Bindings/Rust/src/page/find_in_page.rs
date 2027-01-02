@@ -17,6 +17,7 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use ak::time::{Duration, MonotonicTime};
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Trace, Vm};
+use libsnapshot_rust::field::AtRest;
 use liburl_rust::url::ExcludeFragment;
 use libweb_rust::dom::bindings::OnMainThreadByContract;
 use libweb_rust::dom::cssom_view::{self, ScrollLayoutUpdate};
@@ -161,6 +162,12 @@ pub(crate) struct FindInPage {
     #[gc(untraced)]
     current_match_bounce_request_time: Cell<Option<MonotonicTime>>,
     deferred_current_match_bounce_timer: GcRefCell<Option<CppTimer>>,
+}
+
+impl AtRest for FindInPage {
+    fn is_at_rest(&self) -> bool {
+        self.last_query.borrow().is_none() && !self.dim_fade.is_running()
+    }
 }
 
 static FIND_IN_PAGE_CLASS: EmbedderClass<FindInPage> = EmbedderClass::new("FindInPage");

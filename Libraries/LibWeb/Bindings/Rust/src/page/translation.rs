@@ -14,6 +14,7 @@ use core::ffi::c_void;
 use ak::Utf16String;
 use libipc_rust::wire::{Decode, Encode, Utf8String};
 use libjs_rust::api::{CellRoot, EmbedderClass, EmbedderValue, GcRefCell, Trace, Vm};
+use libsnapshot_rust::field::AtRest;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::translation::{self, Run};
 
@@ -46,6 +47,12 @@ pub(super) struct Translation {
     units_in_flight: Cell<usize>,
     /// For tests: What runs once no document of the page has text waiting to be translated or in flight.
     on_settled: GcRefCell<Vec<OnceSteps>>,
+}
+
+impl AtRest for Translation {
+    fn is_at_rest(&self) -> bool {
+        self.languages.borrow().is_none() && self.units_in_flight.get() == 0
+    }
 }
 
 #[derive(Trace)]

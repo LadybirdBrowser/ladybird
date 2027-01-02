@@ -8,6 +8,7 @@
 //! language's part of this, see libjs_rust::snapshot, and LibWeb is its embedder: it adds the nodes of the page, its window
 //! and what else the two hold.
 //!
+//! - `page_file` is the way of a page to its file and back.
 //! - `nodes` has all nodes but the document, and the trees that they are in.
 //! - `wrappers` has the objects that scripts know a node by, and those that attributes of a node return.
 //! - `listeners` has the event listeners of whatever can have some, and `abort_signals` what removes them.
@@ -36,6 +37,7 @@ pub(crate) mod job_callbacks;
 mod leftovers;
 mod listeners;
 mod nodes;
+mod page_file;
 pub(crate) mod scripts;
 pub(crate) mod timers;
 mod window;
@@ -391,7 +393,6 @@ fn refuse_what_loading_made_happen(vm: &Vm, was_under_way: &UnderWay) -> Result<
 }
 
 /// Writes the page with the document. The caller has frozen it, and knows from Page::has_settled() that no task waits.
-#[expect(dead_code, reason = "no page is saved yet")]
 fn write_page(vm: &Vm, document: &CppDocument) -> Result<Vec<u8>, Vec<Refusal>> {
     let refuse = |what: &str| Err(vec![Refusal::new(what)]);
     let refuse_for_now = |what: &str| {
@@ -453,7 +454,7 @@ fn write_page(vm: &Vm, document: &CppDocument) -> Result<Vec<u8>, Vec<Refusal>> 
 /// Loads the page into the document that a navigation has made for it, which is completely loaded without any nodes,
 /// and whose window has run no script. After an error, cells of the page may be incomplete, and the process has to end
 /// without running a script or allocating a cell.
-#[expect(dead_code, reason = "no page is saved yet")]
+#[expect(dead_code, reason = "no page is loaded yet")]
 fn load_page(vm: &Vm, document: &CppDocument, file: &[u8]) -> Result<(), Refusal> {
     if !document.is_completely_loaded() {
         return Err(Refusal::new("the document to load the page into is not done loading"));

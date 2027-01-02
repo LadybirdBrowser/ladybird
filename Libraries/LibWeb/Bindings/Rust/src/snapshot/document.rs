@@ -30,6 +30,7 @@ use crate::html::preload_entry::refuse_preloaded_resources;
 use crate::html::shared_responses::refuse_responses_that_requests_wait_for;
 use crate::html::timers::unsafe_shared_current_time;
 use crate::navigation_timing::performance_timing::estimated_monotonic_time_of_the_unix_epoch;
+use crate::page::unfinished_work::refuse_unfinished_work;
 
 unsafe extern "C" {
     fn web_dom_document_what_no_file_has(document: *mut c_void) -> *const c_char;
@@ -66,6 +67,7 @@ impl SavedCell for SavedDocument {
 
     fn refuse_what_files_lack(document: NodeRef, page: &PageWriter<'_>, writer: &mut Writer<'_>) {
         let cx = on_main_thread(page.vm);
+        refuse_unfinished_work(page.vm, writer, &page.document);
         refuse_what_files_lack_of_node(document, writer);
         // SAFETY: The document is live, and the answer is a literal.
         unsafe {

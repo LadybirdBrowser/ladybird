@@ -125,6 +125,13 @@ impl NodeTimerField {
         self.0.set(Some(Box::new(timer)));
     }
 
+    pub(crate) fn is_set(&self) -> bool {
+        let timer = self.0.take();
+        let is_set = timer.is_some();
+        self.0.set(timer);
+        is_set
+    }
+
     pub(crate) fn start(&self) {
         if let Some(timer) = self.0.take() {
             timer.timer.start();

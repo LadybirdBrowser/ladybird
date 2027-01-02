@@ -9,6 +9,7 @@
 use core::cell::RefCell;
 
 use libjs_rust::api::{MarkedVec, Trace, Vm};
+use libsnapshot_rust::field::AtRest;
 use libweb_rust::dom::bindings::{self as dom_bindings, MediaFlag};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
@@ -25,6 +26,12 @@ use crate::media_session::active_media_session;
 /// The unique IDs of the elements, which this does not keep alive.
 #[derive(Default, Trace)]
 pub(super) struct MediaElements(#[gc(untraced)] RefCell<Vec<i64>>);
+
+impl AtRest for MediaElements {
+    fn is_at_rest(&self) -> bool {
+        self.0.borrow().is_empty()
+    }
+}
 
 impl PageState {
     /// The media elements of the documents of the page that the predicate holds for.

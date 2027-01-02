@@ -13,6 +13,7 @@ use std::rc::Rc;
 use ak::{Span, Utf16String};
 use libcompositing_rust::css_pixels::CssPixelPoint;
 use libjs_rust::api::{GcRefCell, Trace, Utf16View, Vm};
+use libsnapshot_rust::field::AtRest;
 use libweb_rust::crypto::crypto::generate_random_uuid;
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
@@ -52,6 +53,14 @@ pub(crate) struct WebDriverInput {
     bidi_commands: GcRefCell<VecDeque<BidiInputCommand>>,
     /// The script that a command waits for.
     pub(super) running_script: GcRefCell<Option<ScriptExecutionRef>>,
+}
+
+impl AtRest for WebDriverInput {
+    fn is_at_rest(&self) -> bool {
+        self.running_actions.borrow().is_empty()
+            && self.bidi_commands.borrow().is_empty()
+            && self.running_script.borrow().is_none()
+    }
 }
 
 impl WebDriverInput {

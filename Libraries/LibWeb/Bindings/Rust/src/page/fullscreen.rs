@@ -14,6 +14,7 @@ use core::ptr::NonNull;
 use std::collections::VecDeque;
 
 use libjs_rust::api::{GcRefCell, Trace, Value, Vm};
+use libsnapshot_rust::field::AtRest;
 use libweb_rust::dom::fullscreen::{self, FullscreenRequestType};
 use libweb_rust::dom::node::NodeCell;
 use libwebcommon_rust::html::cross_process_id::CrossProcessId;
@@ -121,6 +122,12 @@ pub(super) struct Fullscreen {
     /// Whether the UI process was asked to make the window fullscreen, or the other way around, and has not yet.
     is_window_changing: Cell<bool>,
     is_processing: Cell<bool>,
+}
+
+impl AtRest for Fullscreen {
+    fn is_at_rest(&self) -> bool {
+        self.operations.borrow().is_empty() && !self.viewport_is_fullscreen.get() && !self.is_window_changing.get()
+    }
 }
 
 fn hosted_root_of(document: &CppDocument) -> Option<CrossProcessId> {

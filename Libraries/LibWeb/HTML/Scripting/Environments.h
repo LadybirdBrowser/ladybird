@@ -119,6 +119,7 @@ public:
     void add_owned_worker_agent(WorkerAgentParent&);
     void remove_owned_worker_agent(WorkerAgentParent&);
     void release_owned_worker_agents();
+    bool owns_workers() const { return !m_owned_worker_agents.is_empty(); }
 
 protected:
     // NB: The settings object takes ownership of the state.
