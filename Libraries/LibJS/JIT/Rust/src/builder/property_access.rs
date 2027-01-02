@@ -59,6 +59,7 @@ use crate::snapshot::HelperResult;
 use crate::snapshot::Intrinsic;
 use crate::snapshot::NativeCallTarget;
 use crate::snapshot::PrimitiveReceiver;
+use crate::snapshot::PropertyCacheEntrySnapshot;
 use crate::snapshot::ProxyGetKind;
 use crate::snapshot::keyed_feedback_bits;
 use ak::ZoneVec;
@@ -661,6 +662,14 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         Ok(true)
     }
 
+    /// Check for revocation, then look up a trap on the handler.
+    pub(super) fn load_proxy_trap(&mut self, address: NodeId, entry: &PropertyCacheEntrySnapshot) -> (NodeId, NodeId) {
+        let handler = self.emit_checked(Op::LoadProxyHandler, &[address], Some(Repr::Tagged));
+        let lookup = CacheEntry::of(entry).expect("a cached handler lookup");
+        let handler = self.check_shapes(handler, &[lookup.shape]);
+        (handler, self.load_entry(handler, &lookup))
+    }
+
     /// Builds `dst = base.property` for a site that saw only proxies. Guard the handler lookup before
     /// either calling its trap or reading from the target.
     pub(super) fn try_build_proxy_get(
@@ -690,10 +699,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let proxy = self.read(base)?;
         let proxy = self.check_object_with_shape(proxy, get.shape);
         let address = self.cell_address(proxy);
-        let handler = self.emit_checked(Op::LoadProxyHandler, &[address], Some(Repr::Tagged));
-        let lookup = CacheEntry::of(&get.handler).expect("a cached handler lookup");
-        let handler = self.check_shapes(handler, &[lookup.shape]);
-        let method = self.load_entry(handler, &lookup);
+        let (handler, method) = self.load_proxy_trap(address, &get.handler);
         let target = self.emit(Op::LoadProxyTarget, &[address], Some(Repr::Tagged));
         let result = match get.kind {
             ProxyGetKind::Forward(entry) => {

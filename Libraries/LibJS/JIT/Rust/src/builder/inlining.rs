@@ -64,6 +64,7 @@ use crate::snapshot::ConstructTarget;
 use crate::snapshot::Forwarding;
 use crate::snapshot::Intrinsic;
 use crate::snapshot::NativeCallTarget;
+use crate::snapshot::PropertyCacheEntryType;
 use crate::snapshot::Snapshot;
 use crate::snapshot::SuperConstructTarget;
 use crate::snapshot::call_feedback_flags;
@@ -1370,7 +1371,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     /// or a single function its callee forwarded every call to: through
     /// `Function.prototype.call` (`f.call(this_arg, ...)`), through
     /// `Function.prototype.apply` with virtual arguments or a fresh array
-    /// literal, or as a bound function.
+    /// literal, through a proxy, or as a bound function.
     /// Returns `None`, having built nothing that matters, if it does not.
     pub(super) fn try_inline_call(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
         let Instruction::Call {
@@ -1489,6 +1490,50 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                     return Ok(None);
                 }
                 self.checked_call_target(call, function, forwarded_closures)?
+            }
+            Forwarding::Proxy(lookup) => {
+                let (Some(proxy), Some(lookup)) = (feedback.target, self.snapshot.optional(lookup)) else {
+                    return Ok(None);
+                };
+                let forward = lookup.entry_type == PropertyCacheEntryType::GetMissingProperty;
+                if !self.may_inline_calls_of(&self.snapshot.executables[index as usize])
+                    || !self.may_speculate(ExitKind::BadShape)
+                    || !self.may_speculate(ExitKind::UnexpectedValue)
+                    || (!forward && !self.can_allocate_array(arguments.len()))
+                    || !self.call_operands_are_values(arguments)
+                {
+                    return Ok(None);
+                }
+                self.embed(proxy);
+                self.check_callee(*callee, proxy)?;
+                let proxy = self.constant(self.boxed_object(proxy));
+                let address = self.cell_address(proxy);
+                let (handler, trap) = self.load_proxy_trap(address, &lookup);
+                if forward {
+                    call_site(self, index, None)
+                } else {
+                    // The apply trap receives the target, the original this value and a fresh argument array.
+                    self.check_constant(trap, self.boxed_object(forwarded.target), ExitKind::BadCallTarget);
+                    let target = self.emit(Op::LoadProxyTarget, &[address], Some(Repr::Tagged));
+                    let mut values = self.node_list();
+                    for &argument in *arguments {
+                        values.push(self.read(argument)?);
+                    }
+                    let array = self.allocate_array(&values);
+                    self.release_node_list(values);
+                    let arguments = [
+                        InlineValue::Node(target),
+                        InlineValue::Operand(*this_value),
+                        InlineValue::Node(array),
+                    ];
+                    InlinedCallSite::forwarded(
+                        index,
+                        InlineValue::Node(handler),
+                        ZoneVec::from_slice_in(&arguments, self.work),
+                        3,
+                        *dst,
+                    )
+                }
             }
             Forwarding::Bound => {
                 let Some(bound_function) = feedback.target else {
