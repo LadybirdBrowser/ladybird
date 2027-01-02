@@ -38,6 +38,8 @@ public:
     // then on. It is not called if the process of the page ends before.
     void save(GiveWrongKeyForTesting, Function<void(Optional<String> why_not_saved)> on_done);
 
+    bool is_saving() const { return m_is_saving; }
+
     RefPtr<SavedPage> page_of(Web::HTML::PendingSessionHistoryEntryDescriptor const&) const;
     void did_change_active_document();
 
@@ -47,6 +49,7 @@ private:
 
     ViewImplementation& m_view;
     RefPtr<SavedPage> m_page;
+    bool m_is_saving { false };
     IPC::ReplyScope m_requests;
 };
 

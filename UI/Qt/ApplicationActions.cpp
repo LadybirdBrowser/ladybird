@@ -780,6 +780,14 @@ void Application::create_debug_actions(PageOptions const& options)
     add_menu_action(*m_debug_menu, "Crash Compositor Process"sv, []() { HubConnection::the().async_crash_compositor_process(); });
     m_debug_menu->addSeparator();
 
+    add_menu_action(*m_debug_menu, "Unload Page to Disk"sv, on_active_view([](auto& view) {
+        HubConnection::the().async_view_unload_page_to_disk(view.view_id());
+    }));
+    add_menu_action(*m_debug_menu, "Load Unloaded Page"sv, on_active_view([](auto& view) {
+        HubConnection::the().async_view_load_if_deferred(view.view_id());
+    }));
+    m_debug_menu->addSeparator();
+
     auto* spoof_user_agent_menu = m_debug_menu->addMenu("Spoof User Agent");
     auto* user_agent_group = new QActionGroup(spoof_user_agent_menu);
 

@@ -331,6 +331,8 @@ endpoint HubServer
     view_get_source(u64 view_id) =|
     view_debug_request(u64 view_id, ByteString request, ByteString argument) =|
     view_dump_gc_graph(u64 view_id) =|
+    view_unload_page_to_disk(u64 view_id) =|
+    view_load_if_deferred(u64 view_id) =|
     view_zoom_in(u64 view_id) =|
     view_zoom_out(u64 view_id) =|
     view_reset_zoom(u64 view_id) =|

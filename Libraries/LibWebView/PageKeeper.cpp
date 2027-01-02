@@ -35,6 +35,9 @@ PageKeeper::~PageKeeper() = default;
 
 Optional<String> PageKeeper::why_page_cannot_be_saved() const
 {
+    if (m_view.is_private() == IsPrivate::Yes)
+        return "nothing of a private window is written to a file"_string;
+
     // NB: The tab of a test is the one that the user would be looking at.
     constexpr auto blockers_in_every_test = DiscardBlockers::Visible | DiscardBlockers::CurrentTabOfWindow;
     if (auto blockers = m_view.discard_blockers(ViewImplementation::DiscardReason::Extension, MonotonicTime::now()) & ~blockers_in_every_test; blockers != DiscardBlockers::None)
@@ -98,6 +101,11 @@ static constexpr auto time_to_answer = time_to_come_to_rest + AK::Duration::from
 
 void PageKeeper::save(GiveWrongKeyForTesting give_wrong_key, Function<void(Optional<String> why_not_saved)> on_done)
 {
+    m_is_saving = true;
+    on_done = [this, on_done = move(on_done)](Optional<String> why_not_saved) {
+        m_is_saving = false;
+        on_done(move(why_not_saved));
+    };
     m_view.run_after_queued_history_steps([this, give_wrong_key, on_done = move(on_done)] mutable {
         if (auto why = why_page_cannot_be_saved(); why.has_value())
             return on_done(why);
@@ -110,8 +118,10 @@ void PageKeeper::save(GiveWrongKeyForTesting give_wrong_key, Function<void(Optio
         NonnullRefPtr page = m_view.page();
         auto on_answer = [this, page, file = move(file.value().reader), key, give_wrong_key, document_ids = m_view.traversable().active_document_ids(), on_done = move(on_done)](IPC::ReplyOr<Optional<String>> why_not_saved) mutable {
             if (why_not_saved.is_error()) {
-                if (why_not_saved.error() != IPC::ReplyError::TimedOut)
+                if (why_not_saved.error() != IPC::ReplyError::TimedOut) {
+                    m_is_saving = false;
                     return;
+                }
                 page->async_resume_saved_page();
                 return on_done("the process of the page did not answer in time"_string);
             }
