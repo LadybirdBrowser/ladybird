@@ -62,6 +62,7 @@
 #include <LibWebView/BrowserProcess.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/CompositorContextNesting.h>
+#include <LibWebView/CompositorCrashTally.h>
 #include <LibWebView/DownloadStore.h>
 #include <LibWebView/ExtensionButton.h>
 #include <LibWebView/ExternalURLHandler.h>
@@ -462,6 +463,7 @@ public:
     // Counts the Compositor processes that were launched, so that a client can tell which one it is connected to.
     u64 compositor_generation() const { return m_compositor_generation; }
     size_t compositor_restart_count() const { return m_compositor_restart_count; }
+    CompositorCrashTally const& compositor_crash_tally() const { return m_compositor_crash_tally; }
     void set_compositor_stable_uptime_for_testing(AK::Duration uptime) { m_compositor_stable_uptime = uptime; }
     void register_compositor_context(WebContentClient&, Web::CompositorContextId, Optional<Web::PageId> page_id);
     ErrorOr<void> try_register_compositor_context(WebContentClient&, Web::CompositorContextId, Optional<Web::PageId> page_id);
@@ -721,6 +723,8 @@ private:
     ErrorOr<void> launch_compositor_process();
     void retry_compositor_launch_later(Error const&);
     void bring_up_compositor_process();
+    Optional<u64> process_that_dead_compositor_worked_for() const;
+    void end_process_named_by_compositor_crashes(u64 child_id);
 #if defined(AK_OS_WINDOWS)
     bool is_window_of_compositor_process(u64 window_handle);
 #endif
@@ -1053,6 +1057,11 @@ private:
     RefPtr<Core::Timer> m_video_decoder_capabilities_startup_timer;
 
     size_t m_compositor_restart_count { 0 };
+    Core::AnonymousBuffer m_compositor_crash_note;
+    // The child ID of each process that connected to the running Compositor, by connection ID.
+    HashMap<u64, u64> m_processes_connected_to_compositor;
+    Optional<u64> m_process_named_by_last_compositor_crash;
+    CompositorCrashTally m_compositor_crash_tally;
     MonotonicTime m_compositor_launch_time { MonotonicTime::now() };
     AK::Duration m_compositor_stable_uptime { AK::Duration::from_seconds(60) };
     // Set when the Browser ends a Compositor to relaunch it with other features, which does not count as a crash.

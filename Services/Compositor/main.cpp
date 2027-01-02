@@ -5,6 +5,7 @@
  */
 
 #include <Compositor/BackingStoreFactory.h>
+#include <Compositor/CompositorCoreRustFFI.h>
 #include <Compositor/CompositorState.h>
 #include <Compositor/FontSkia.h>
 #include <Compositor/OpenGLContext.h>
@@ -111,6 +112,8 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
             warnln("Could not install crash report handler: {}", result.error());
     }
 #endif
+
+    Core::CrashHandler::set_callback_on_crash(Compositor::RustFFI::compositor_note_client_of_crash);
 
     if (wait_for_debugger)
         Core::Process::wait_for_debugger_and_break();

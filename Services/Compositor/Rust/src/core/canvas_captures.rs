@@ -8,6 +8,7 @@
 
 use super::CompositorCore;
 use crate::canvas_capture::{CanvasFrame, CapturedContent, DueFrame};
+use crate::crash_note::WorkForClient;
 use crate::host::{Timer, WebContentClientId};
 use crate::webgl::host::MappedMemory;
 use ak::time::MonotonicTime;
@@ -41,6 +42,7 @@ impl CompositorCore {
             .borrow_mut()
             .take_due_frames(now, |client, content| self.drawing_count_of(client, content));
         for frame in due_frames {
+            let _work = WorkForClient::begin(frame.client);
             self.capture_canvas_frame(&frame, now);
         }
         if let Some(due_at) = self.canvas_captures.borrow().next_frame_is_due_after(now) {

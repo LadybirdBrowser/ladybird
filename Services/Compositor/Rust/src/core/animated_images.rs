@@ -11,6 +11,7 @@ use super::CompositorCore;
 use super::animated_image::AnimatedImage;
 use super::image_decoders::reduced_size;
 use super::still_images::reduction_denominator_for_draws_at;
+use crate::crash_note::WorkForClient;
 use crate::host::{Timer, WebContentClientId};
 use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::display_list::image_draw_scales::largest_draw_scales_of_images;
@@ -187,6 +188,7 @@ impl CompositorCore {
         let mut update_at = |time: MonotonicTime| next_update = Some(next_update.map_or(time, |next| next.min(time)));
         let mut frames_to_show = Vec::new();
         for (&client, images) in self.animated_images.images_by_client.borrow_mut().iter_mut() {
+            let _work = WorkForClient::begin(client);
             for (&id, registered) in images {
                 let RegisteredAnimatedImage {
                     encoded_data, image, ..
@@ -241,6 +243,7 @@ impl CompositorCore {
             self.host.schedule(Timer::AnimatedImagesAreDue, next_update - now);
         }
         for (client, id, frame) in frames_to_show {
+            let _work = WorkForClient::begin(client);
             self.show_pixels_of_image(client, id, &frame, false, now);
         }
     }
@@ -303,6 +306,7 @@ impl CompositorCore {
             return;
         };
         let (context, presenting) = (context.borrow(), presenting.borrow());
+        let _work = WorkForClient::begin(context.web_content_client_id());
         let mut content_in_view = self.animated_images.content_in_view.borrow_mut();
         let (Some(list), Some(tree), Some(area)) = (
             context.display_list(),

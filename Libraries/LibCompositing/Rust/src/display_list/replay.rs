@@ -547,6 +547,11 @@ pub trait CompositedContexts {
         canvas_matrix: &FloatMatrix4x4,
         visible_device_rect: IntRect,
     ) -> Option<ResolvedCompositedContext>;
+
+    /// Calls `draw`, which draws a frame that `resolve` answered.
+    fn while_drawing_resolved_context(&self, draw: &mut dyn FnMut()) {
+        draw();
+    }
 }
 
 /// The contexts of a replay that draws no other context.
@@ -1721,9 +1726,14 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 ..Default::default()
             };
             let source = ImageSource::Surface(resolved_context.surface);
-            canvas
-                .painter
-                .with_image(&source, &mut |painter, image| painter.draw_image(image, &draw));
+            context
+                .frame
+                .composited_contexts
+                .while_drawing_resolved_context(&mut || {
+                    canvas
+                        .painter
+                        .with_image(&source, &mut |painter, image| painter.draw_image(image, &draw));
+                });
         }
         DisplayListCommandType::DrawScaledDecodedImageFrame => {
             let command = read_command::<DrawScaledDecodedImageFrame>(payload);

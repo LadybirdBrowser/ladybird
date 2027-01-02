@@ -1,6 +1,7 @@
 #include <AK/Optional.h>
 #include <LibCompositing/Types.h>
 #include <LibCompositing/UIOverlays.h>
+#include <LibCore/AnonymousBuffer.h>
 #include <LibGfx/Point.h>
 #include <LibGfx/ShareableBitmap.h>
 #include <LibGfx/Size.h>
@@ -55,5 +56,8 @@ endpoint CompositorControlServer
     wait_for_earlier_messages() => ()
     set_context_presents_from_cpu_memory(Web::CompositorContextId context_id, bool presents_from_cpu_memory) =|
     set_context_scales_frames_to_fit(Web::CompositorContextId context_id, bool scales_frames_to_fit) =|
+    // The memory holds a u64. If the Compositor crashes while it works for a WebContent connection, it leaves the ID of
+    // that connection plus one in there.
+    set_crash_note(Core::AnonymousBuffer note) =|
     crash() =|
 }

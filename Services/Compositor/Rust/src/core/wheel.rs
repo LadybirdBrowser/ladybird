@@ -527,6 +527,7 @@ impl CompositorCore {
     ) {
         // Send each fling step on the same route as a wheel event from the UI.
         let Some(mut event) = event else { return };
+        let _work = WorkForClient::begin_for_nobody();
         let result = self.scroll_for_wheel_step(
             context_id,
             context,
@@ -575,6 +576,7 @@ impl CompositorCore {
         now: MonotonicTime,
     ) -> WheelEventAnswer {
         let _entered = self.enter();
+        let _work = WorkForClient::begin_for_nobody();
         self.sample_visual_animations_for_input(context_id, now);
 
         let context = self.context_if_present(context_id).expect("context exists");
@@ -611,6 +613,7 @@ impl CompositorCore {
         now: MonotonicTime,
     ) -> WheelEventAnswer {
         let _entered = self.enter();
+        let _work = WorkForClient::begin_for_nobody();
         self.sample_visual_animations_for_input(listener_context_id, now);
 
         let listener_context = self.context_if_present(listener_context_id).expect("context exists");

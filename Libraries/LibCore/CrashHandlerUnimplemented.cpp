@@ -26,4 +26,8 @@ void set_main_error_detail(StringView)
 {
 }
 
+void set_callback_on_crash(void (*)())
+{
+}
+
 }

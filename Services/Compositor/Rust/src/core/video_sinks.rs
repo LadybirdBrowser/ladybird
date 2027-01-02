@@ -9,6 +9,7 @@
 
 use super::CompositorCore;
 use crate::context_state::ContextState;
+use crate::crash_note::WorkForClient;
 use crate::host::{Timer, WebContentClientId};
 use crate::video_frame_holds::VideoFrameHolds;
 use crate::video_presentation::{EffectReceiver, HostedClient};
@@ -368,6 +369,7 @@ impl CompositorCore {
             .collect();
         let mut some_unpainted_sink_requires_updates = false;
         for (client, handle, sink) in sinks {
+            let _work = WorkForClient::begin(client);
             let is_painted = self.some_context_draws_video_sink(client, handle);
             // The sink's owner decides on ticking, and the sink hears of it across its edge.
             let requires_updates = sink.is_ticking() && {

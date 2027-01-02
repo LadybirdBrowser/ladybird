@@ -9,6 +9,7 @@
 use super::CompositorCore;
 use crate::backing_stores::{StorePublication, StoreResizeOutcome};
 use crate::context_state::{ContextState, ParentLinkMaker};
+use crate::crash_note::WorkForClient;
 use crate::host::{ContextTimer, PendingFrame, PresentScheduling, PresentationId, WebContentClientId};
 use crate::layer_plan::StackPreparationTask;
 use crate::presenting::pacing::PacedTickRequest;
@@ -114,6 +115,12 @@ impl CompositedContexts for ContextsNestedIn<'_> {
             visible_device_rect,
             self.now,
         )
+    }
+
+    // What is drawn is the work of one client, and how it is drawn that of another.
+    fn while_drawing_resolved_context(&self, draw: &mut dyn FnMut()) {
+        let _work = WorkForClient::begin_for_nobody();
+        draw();
     }
 }
 
@@ -223,6 +230,7 @@ impl CompositorCore {
 
     /// Schedules the frames and display ticks that the call that is ending asked for.
     pub(super) fn finish_entry(&self, now: MonotonicTime) {
+        let _work = WorkForClient::begin_for_nobody();
         self.update_images_of_painted_contexts();
         loop {
             let requests = std::mem::take(&mut *self.present_requests.borrow_mut());
@@ -372,6 +380,7 @@ impl CompositorCore {
         now: MonotonicTime,
     ) {
         let _entered = self.enter();
+        let _work = WorkForClient::begin(client);
         if !self
             .context_if_present(context_id)
             .is_some_and(|context| context.borrow().is_owned_by(client))
@@ -460,6 +469,7 @@ impl CompositorCore {
         if child_state.try_borrow().ok()?.parent_context_id() != Some(parent_context_id) {
             return None;
         }
+        let _work = WorkForClient::begin(child_state.try_borrow().ok()?.web_content_client_id());
         // A context nested in itself, through others, is already being painted.
         let mut child_presenting = self.presenting_of(child_context_id)?.try_borrow_mut().ok()?;
         child_presenting.update_composited_raster_transform(destination_rect, canvas_matrix, visible_device_rect);
@@ -485,8 +495,16 @@ impl CompositorCore {
             };
             let environment = self.environment(child_context_id, &child_presenting, now, &nested_contexts);
             child_presenting.paint_frame_drawn_by_parent(&environment, display_list.as_ref(), frame_inputs);
+            self.crash_over_frame_if_asked_to(child_context_id);
         }
         child_presenting.composited_surface()
+    }
+
+    fn crash_over_frame_if_asked_to(&self, context_id: CompositorContextId) {
+        assert!(
+            self.context_whose_frame_crashes_for_testing.get() != Some(context_id),
+            "WebContent asked for a crash while its frame is painted"
+        );
     }
 
     pub(super) fn request_layer_plan(&self, context_id: CompositorContextId) {
@@ -531,6 +549,7 @@ impl CompositorCore {
         let Some(presenting) = self.presenting_of(context_id) else {
             return;
         };
+        let _work = WorkForClient::begin(context.borrow().web_content_client_id());
         let mut presenting = presenting.borrow_mut();
         let (display_list, frame_inputs, bound_presentation, client) = {
             let mut context = context.borrow_mut();
@@ -569,6 +588,9 @@ impl CompositorCore {
             frame_inputs,
             &|task| self.submit_stack_work(client, context_id, task),
         );
+        if prepared_frame.is_some() {
+            self.crash_over_frame_if_asked_to(context_id);
+        }
         self.still_images.context_was_painted(context_id);
         if let Some(presentation_id) = bound_presentation
             && let Some(layers) = presenting.take_description_of_layers_to_publish(now)
@@ -689,6 +711,7 @@ impl CompositorCore {
         else {
             return;
         };
+        let _work = WorkForClient::begin(context.borrow().web_content_client_id());
         let viewport_size = IntSize {
             width: delivery.viewport_rect.width,
             height: delivery.viewport_rect.height,
@@ -893,6 +916,7 @@ impl CompositorCore {
         else {
             return StoreResizeOutcome::Unchanged;
         };
+        let _work = WorkForClient::begin(context.borrow().web_content_client_id());
         // The stores are made for the first frame that a shown context paints, and fitted to it for as long as it is
         // shown.
         if !self.context_is_effectively_visible_inner(context_id)
@@ -947,6 +971,7 @@ impl CompositorCore {
         else {
             return;
         };
+        let _work = WorkForClient::begin(context.borrow().web_content_client_id());
         let (bound_presentation, display_list) = {
             let context = context.borrow();
             (context.bound_presentation(), context.display_list())
@@ -1049,6 +1074,7 @@ impl CompositorCore {
             if id != context_id && !self.is_nested_in(context_id, context) {
                 continue;
             }
+            let _work = WorkForClient::begin(context.borrow().web_content_client_id());
             self.cancel_pending_async_presents_for_context(id);
             let mut presenting = presenting.borrow_mut();
             let publishing_presentation = Self::presentation_given_stores_of(context, &presenting);
@@ -1076,6 +1102,7 @@ impl CompositorCore {
     // its root context does. A platform that reports the momentum of a flick reports when the fingers lift for it.
     pub(super) fn update_scroll_capabilities(&self, now: MonotonicTime) {
         for (&context_id, context) in &self.contexts {
+            let _work = WorkForClient::begin(context.borrow().web_content_client_id());
             let root = self.root_context_id_of(context_id);
             let capabilities = self
                 .context_if_present(root)
@@ -1144,6 +1171,13 @@ impl CompositorCore {
             .map(|(id, _)| *id)
             .collect();
         for id in context_ids {
+            let Some(client) = self
+                .context_if_present(id)
+                .map(|context| context.borrow().web_content_client_id())
+            else {
+                continue;
+            };
+            let _work = WorkForClient::begin(client);
             self.schedule_animation_frames_if_needed(id, now);
             let wants_ticks = self.context_if_present(id).is_some_and(|context| {
                 let context = context.borrow();
@@ -1400,6 +1434,7 @@ impl CompositorCore {
             else {
                 continue;
             };
+            let _work = WorkForClient::begin(context.borrow().web_content_client_id());
             if !self.context_is_effectively_visible_inner(context_id) {
                 presenting.borrow_mut().unschedule_pending_present_frame();
                 continue;
@@ -1492,6 +1527,7 @@ impl CompositorCore {
         else {
             return false;
         };
+        let _work = WorkForClient::begin(context.borrow().web_content_client_id());
         let Some(display_list) = context.borrow().display_list() else {
             return false;
         };

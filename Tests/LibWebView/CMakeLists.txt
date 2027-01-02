@@ -201,6 +201,7 @@ if (NOT WIN32)
         TestBrowserPageNavigation.cpp
         TestChildFrameReports.cpp
         TestColorPicker.cpp
+        TestCompositorCrashesOverPage.cpp
         TestCompositorRelaunchFailure.cpp
         TestCompositorStartup.cpp
         TestCrashOverlay.cpp

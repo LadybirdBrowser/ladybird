@@ -11,6 +11,7 @@ use super::CompositorCore;
 use super::animated_image::AnimatedImage;
 use super::image_decoders::{ImageDecoders, reduced_size, reduction_denominator_giving};
 use super::messages::receive_image_frame;
+use crate::crash_note::WorkForClient;
 use crate::host::{Host, Timer, WebContentClientId};
 use crate::presenting::PurgeableTiles;
 use crate::raster_host::RasterHost;
@@ -419,6 +420,7 @@ impl CompositorCore {
         self.still_images.timer_deadline.set(None);
         let now = MonotonicTime::now();
         for (&client, images) in self.still_images.clients.borrow_mut().iter_mut() {
+            let _work = WorkForClient::begin(client);
             for image in images.images.values_mut() {
                 if image.hold.is_some_and(|(_, until)| until <= now) {
                     image.hold = None;
@@ -476,6 +478,7 @@ impl CompositorCore {
         };
         let (context, presenting) = (context.borrow(), presenting.borrow());
         let client = context.web_content_client_id();
+        let _work = WorkForClient::begin(client);
         let mut clients = self.still_images.clients.borrow_mut();
         let Some(images) = clients.get_mut(&client) else {
             return;

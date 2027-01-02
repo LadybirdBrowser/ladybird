@@ -9,6 +9,7 @@
 
 use super::CompositorCore;
 use super::messages::MessagesFromWebContent;
+use crate::crash_note::WorkForClient;
 use crate::host::WebContentClientId;
 use crate::prepared_web_content::PreparedWebContentMessage;
 use ak::time::MonotonicTime;
@@ -76,6 +77,7 @@ impl CompositorCore {
                         messages.leave_messages();
                         return false;
                     }
+                    let _work = WorkForClient::begin(client_id);
                     messages.dispatch_next(&mut MessagesFromWebContent { core, client_id, now })
                 });
             }

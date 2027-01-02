@@ -2517,6 +2517,7 @@ ErrorOr<void> Application::connect_web_content_to_compositor(WebContentClient& w
     m_compositor_client->async_connect_web_content(web_content_connection_id, channel.first);
     m_compositor_client->async_connect_render_clock(web_content_connection_id, render_clock_channel.first);
     web_content_client.set_compositor_connection_id({}, web_content_connection_id);
+    m_processes_connected_to_compositor.set(web_content_connection_id, web_content_client.child_id());
     // The process can name the frames of its screenshots to the Compositor once it is handed its end of the connection,
     // so the Compositor is asked for them first.
     for (auto const& [request_id, screenshot] : m_pending_screenshots) {
@@ -2539,7 +2540,9 @@ bool Application::connect_video_presentation_to_compositor(WebContentClient& web
 void Application::connect_worker_to_compositor(WebWorkerClient& worker, IPC::ChannelEnd<CompositorWebContentServerEndpoint> client, IPC::Reply<u64> reply)
 {
     if (can_send_compositor_process_ipc(m_compositor_client)) {
-        m_compositor_client->async_connect_web_content(m_next_web_content_connection_id++, client);
+        auto connection_id = m_next_web_content_connection_id++;
+        m_processes_connected_to_compositor.set(connection_id, worker.child_id());
+        m_compositor_client->async_connect_web_content(connection_id, client);
         reply(m_compositor_generation);
         return;
     }
@@ -3559,6 +3562,12 @@ ErrorOr<void> Application::launch_compositor_process()
         compositor_reported_gpu_device({ move(identity), render_node });
     };
 
+    m_compositor_crash_note = {};
+    if (auto crash_note = Core::AnonymousBuffer::create_with_size(sizeof(u64)); !crash_note.is_error()) {
+        m_compositor_crash_note = crash_note.release_value();
+        m_compositor_client->async_set_crash_note(m_compositor_crash_note);
+    }
+
     update_compositor_high_dynamic_range_surfaces();
 
     auto presentation_channel = TRY(IPC::open_channel<CompositorPresentationClient>());
@@ -3720,8 +3729,21 @@ void Application::discard_input_events_routed_through_lost_compositor(WebContent
     });
 }
 
+// None where the Compositor crashed outside its work for any process, or was killed.
+Optional<u64> Application::process_that_dead_compositor_worked_for() const
+{
+    if (!m_compositor_crash_note.is_valid())
+        return {};
+    auto note = AK::atomic_load(m_compositor_crash_note.data<u64>());
+    if (note == 0)
+        return {};
+    return m_processes_connected_to_compositor.get(note - 1).copy();
+}
+
 void Application::handle_compositor_process_death()
 {
+    m_process_named_by_last_compositor_crash = process_that_dead_compositor_worked_for();
+    m_processes_connected_to_compositor.clear();
     m_compositor_client = nullptr;
     if (m_compositor_presentation_client)
         m_compositor_presentation_client->on_death = nullptr;
@@ -3765,8 +3787,10 @@ void Application::recover_compositor_process()
 
     // A Compositor that ran for a while before it crashed starts the count over, so that only crashes in quick
     // succession add up to the restart limit.
-    if (counts_as_crash && MonotonicTime::now() - m_compositor_launch_time >= m_compositor_stable_uptime)
+    if (counts_as_crash && MonotonicTime::now() - m_compositor_launch_time >= m_compositor_stable_uptime) {
         m_compositor_restart_count = 0;
+        m_compositor_crash_tally.clear();
+    }
 
     if (counts_as_crash)
         relaunch_compositor_process_after_failure();
@@ -3789,17 +3813,26 @@ void Application::relaunch_compositor_process(bool counts_as_crash)
     if (Core::EventLoop::current().was_exit_requested())
         return;
 
+    auto process_named_by_crash = exchange(m_process_named_by_last_compositor_crash, {});
     if (counts_as_crash) {
+        m_compositor_crash_tally.add_crash(process_named_by_crash);
+
         constexpr size_t max_compositor_restart_count = 3;
         if (m_compositor_restart_count >= max_compositor_restart_count) {
-            if (!m_platform_feature_decisions->is_enabled(PlatformFeatures::Feature::GpuPainting)) {
+            if (m_platform_feature_decisions->is_enabled(PlatformFeatures::Feature::GpuPainting)) {
+                // The GPU may be at fault rather than the process that the Compositor worked for.
+                warnln("Compositor process crashed repeatedly while painting on the GPU, painting on the CPU instead");
+                m_feature_runtime_failures.set(PlatformFeatures::Feature::GpuPainting, "The Compositor crashed repeatedly while painting on the GPU"_string);
+                reevaluate_platform_features();
+            } else if (auto child_id = m_compositor_crash_tally.process_named_by_every_crash(); child_id.has_value()) {
+                warnln("Compositor process crashed repeatedly while working for the same process, ending that process");
+                end_process_named_by_compositor_crashes(*child_id);
+            } else {
                 warnln("Compositor process crashed repeatedly, crashing Browser");
                 VERIFY_NOT_REACHED();
             }
-            warnln("Compositor process crashed repeatedly while painting on the GPU, painting on the CPU instead");
-            m_feature_runtime_failures.set(PlatformFeatures::Feature::GpuPainting, "The Compositor crashed repeatedly while painting on the GPU"_string);
-            reevaluate_platform_features();
             m_compositor_restart_count = 0;
+            m_compositor_crash_tally.clear();
         }
 
         ++m_compositor_restart_count;
@@ -3812,6 +3845,21 @@ void Application::relaunch_compositor_process(bool counts_as_crash)
         m_compositor_recovery_state = CompositorRecoveryState::Idle;
     };
     bring_up_compositor_process();
+}
+
+void Application::end_process_named_by_compositor_crashes(u64 child_id)
+{
+    RefPtr<WebContentClient> named_client;
+    WebContentClient::for_each_client([&](WebContentClient& client) {
+        if (client.child_id() != child_id)
+            return IterationDecision::Continue;
+        named_client = client;
+        return IterationDecision::Break;
+    });
+    if (named_client)
+        end_process_that_cannot_show_anything(*named_client);
+    else
+        (void)process_manager().terminate_child(child_id, Core::Process::TerminationMode::Forceful);
 }
 
 void Application::retry_compositor_launch_later(Error const& error)
