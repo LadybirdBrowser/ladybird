@@ -73,11 +73,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     pub(super) fn branch_unless_elements_kind(&mut self, object: Gpr, kind: ElementsKind, fail: Label) {
         let layout = self.runtime.layout;
         if let ElementsKind::TypedArray(element) = kind {
-            self.branch_unless_typed_array(object, fail);
             self.masm.branch8_memory_imm(
                 Condition::NotEqual,
-                &Address::new(object, layout.typed_array_kind as i32),
-                self.typed_array_kind_value(element),
+                &Address::new(object, self.runtime.offsets.object_class_bits as i32),
+                layout.typed_array_kind_tag | self.typed_array_kind_value(element),
                 fail,
             );
             return;

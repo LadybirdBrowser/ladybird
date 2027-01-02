@@ -297,6 +297,7 @@ fn set_marker_runtime(snapshot: &mut Snapshot) {
     // Fake objects have the capacity of their inline storage at byte 40,
     // their shape at word 6, their named properties at word 7 and inline
     // storage from word 8 on; shapes their dictionary generation at byte 84.
+    runtime.offsets.object_class_bits = 15;
     runtime.offsets.object_shape = 48;
     runtime.offsets.object_named_properties = 56;
     runtime.object_allocation.inline_storage_offset = 64;
@@ -1269,9 +1270,10 @@ fn conditional_jumps() {
 }
 
 // Keyed access, on fake objects laid out like this, in words: 0 the storage kind
-// (byte 7), 1 the flags, 2 the indexed elements, 3 the array-like
-// size (bytes 4-7), 4 the typed array data offset, 5 the typed array length
-// (bytes 0-3) and kind (byte 4). Strings have their length at byte 16.
+// (byte 7), 1 the flags and class bits (byte 7), 2 the indexed elements,
+// 3 the array-like size (bytes 4-7), 4 the typed array data offset,
+// 5 the typed array length, 6 its kind (byte 0) and indexable length (bytes 4-7).
+// Strings have their length at byte 16.
 
 const FLAG_HAS_MAGICAL_LENGTH: u16 = 1 << 2;
 const FLAG_IS_TYPED_ARRAY: u16 = 1 << 3;
@@ -1331,6 +1333,7 @@ fn fake_object_layout() -> RuntimeLayout {
         typed_array_viewed_array_buffer: 64,
         array_buffer_shared_store_data_offset: 72,
         typed_array_kind: 48,
+        typed_array_kind_tag: 0xc0,
         typed_array_kind_uint8: 0,
         typed_array_kind_uint8_clamped: 1,
         typed_array_kind_uint16: 2,
@@ -1501,7 +1504,7 @@ fn compressed(cell: &[u64]) -> u64 {
 /// A typed array of `kind` over `data`.
 fn fake_typed_array(kind: u8, data: &[u8], length: u32) -> Vec<u64> {
     let mut object = vec![0; 8];
-    object[1] = u64::from(FLAG_IS_TYPED_ARRAY);
+    object[1] = u64::from(FLAG_IS_TYPED_ARRAY) | u64::from(fake_object_layout().typed_array_kind_tag | kind) << 56;
     object[4] = data.as_ptr() as u64 - PRIMITIVE_STORAGE_CAGE_BASE;
     object[5] = u64::from(length);
     object[6] = u64::from(kind) | u64::from(length) << 32;
@@ -1697,6 +1700,36 @@ fn get_by_value_on_typed_arrays() {
     detached[4] = u64::MAX;
     detached[6] = 0;
     assert_eq!(get_by_value(object_value(&detached), value::int32(0)), MARKER);
+}
+
+#[test]
+fn typed_array_checks_require_both_the_tag_and_the_kind() {
+    use crate::code::SiteKind;
+
+    let program = assemble_returning_r5(get_element_of_argument(0));
+    for kind in 0..=8u8 {
+        let (snapshot, compiled) = compile_program(&program, |snapshot| {
+            snapshot.executables[0].feedback.keyed = snapshot.add(&[KeyedFeedbackSnapshot {
+                bits: keyed_feedback_bits::INT32_INDEX
+                    | 1 << (keyed_feedback_bits::TYPED_ARRAY_SHIFT + u32::from(kind)),
+            }]);
+        });
+        let exit = |array: &[u64]| {
+            let (_, machine) =
+                run_compiled_program(&snapshot, &compiled, &[object_value(array), value::int32(0)], |_| {});
+            let site = machine.state.borrow().exits_taken[0];
+            compiled.artifact().site(site).kind()
+        };
+        let data = [0; 8];
+        let mut array = fake_typed_array(kind, &data, 1);
+        // An ordinary object, a builtin or an ECMAScript function can have the same low bits.
+        for bits in [kind, 0x40 | kind, 0x80 | kind] {
+            array[1] = u64::from(bits) << 56;
+            assert_eq!(exit(&array), SiteKind::Exit(ExitKind::BadElements));
+        }
+        let other = fake_typed_array((kind + 1) % 9, &data, 1);
+        assert_eq!(exit(&other), SiteKind::Exit(ExitKind::BadElements));
+    }
 }
 
 #[test]

@@ -3270,6 +3270,8 @@ pub struct RuntimeLayout {
     pub array_buffer_shared_store_data_offset: u32,
     /// `TypedArrayBase::kind` (u8).
     pub typed_array_kind: u32,
+    /// The bits in `Object::class_bits` that distinguish a typed array.
+    pub typed_array_kind_tag: u8,
     /// `TypedArrayBase::Kind` values.
     pub typed_array_kind_uint8: u8,
     pub typed_array_kind_uint8_clamped: u8,
