@@ -14,6 +14,7 @@
 //! - `document` has the document.
 //! - `window` has the window, and `timers` its timers.
 //! - `scripts` has the scripts whose code runs on, and `job_callbacks` what LibWeb keeps with the callbacks of jobs.
+//! - `leftovers` finds what is alive, but that nothing in the file leads to.
 //! - `callbacks` has the functions that scripts have given to the page to call them.
 //!
 //! A page is only saved if its file has all of it. So every field of a node, of the document and of the window says what
@@ -32,6 +33,7 @@ mod abort_signals;
 mod callbacks;
 mod document;
 pub(crate) mod job_callbacks;
+mod leftovers;
 mod listeners;
 mod nodes;
 pub(crate) mod scripts;
@@ -42,6 +44,7 @@ mod wrappers;
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use std::collections::HashSet;
 
 use libgc_api::capi;
 use libjs_rust::api::snapshot::{
@@ -71,6 +74,11 @@ struct PageWriter<'a> {
     /// The document, and then those of the NODE kind.
     nodes: NumberedCells,
     abort_signals: NumberedCells,
+    /// What attributes of nodes return, and that no script has seen an object of. To find the attribute that an object
+    /// comes from, the writer calls others, and the nodes keep what those make until the page is written again.
+    kept_by_nodes_without_an_object: RefCell<HashSet<Gc<CellHeader>>>,
+    /// Without what the writer itself makes, such as the realm above and objects of nodes.
+    cells_when_writing_began: Vec<Gc<CellHeader>>,
 }
 
 impl<'a> PageWriter<'a> {
@@ -184,6 +192,7 @@ static EMBEDDER: Embedder = Embedder {
     hidden_objects: HIDDEN_OBJECTS,
     has_no_class: |cell| nodes::as_node(cell).is_some() || is_cpp_cell(cell),
     rule_of,
+    refuse_what_was_not_met: leftovers::refuse_what_was_not_met,
     finish_loading: |loader| PageLoader::of_realm_loader(loader).run_stages(),
 };
 
@@ -408,6 +417,7 @@ fn write_page(vm: &Vm, document: &CppDocument) -> Result<Vec<u8>, Vec<Refusal>> 
         return refuse("a script of an extension");
     }
     DeferGc::scope(vm, |_| {
+        let cells_when_writing_began = leftovers::live_cells(vm);
         let world = world_to_compare_with_main_world(vm);
         // SAFETY: The window is live.
         let new_realm = unsafe { realm_of_world_for_window(vm, world, window.non_null()) };
@@ -419,6 +429,8 @@ fn write_page(vm: &Vm, document: &CppDocument) -> Result<Vec<u8>, Vec<Refusal>> 
             document: document.clone(),
             nodes: NumberedCells::starting_with(nodes::cell_of(document.cell())),
             abort_signals: NumberedCells::default(),
+            kept_by_nodes_without_an_object: RefCell::default(),
+            cells_when_writing_began,
         };
         let embedder = EmbedderWithPage {
             embedder: &EMBEDDER,

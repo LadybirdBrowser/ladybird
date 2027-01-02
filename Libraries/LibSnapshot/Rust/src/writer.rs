@@ -42,6 +42,9 @@ pub unsafe trait Cells {
     ///
     /// The cell has to be one of the crate's, and there has to be something in it.
     unsafe fn rule_of(&self, cell: AnyCell) -> Rule;
+
+    /// Called once every cell that the writer met has its record, to refuse the page for others that it would lose.
+    fn refuse_what_was_not_met(&self, _: &mut Writer<'_>) {}
 }
 
 /// A cell that the writer met.
@@ -141,6 +144,10 @@ impl<'a> Writer<'a> {
             self.write_records_of_kinds(false);
         }
         self.write_records_of_kinds(true);
+        self.writing = None;
+        self.current_field.clear();
+        let cells = self.cells;
+        cells.refuse_what_was_not_met(&mut self);
         let fields: Vec<_> = self.sections.iter().map(|section| (section.kind.fields)()).collect();
         for (section, fields) in self.sections.iter().zip(&fields) {
             if let Some(field) = fields.iter().find(|field| field.wire.is_too_deep_to_read()) {

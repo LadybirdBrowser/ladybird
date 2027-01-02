@@ -9,6 +9,7 @@
 //! has changed about them. The one of the document is an object that every realm has, see HIDDEN_OBJECTS.
 
 use core::cell::RefCell;
+use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::collections::HashMap;
 
@@ -55,7 +56,7 @@ static WRAPPER_OF_SOMETHING_ELSE: Kind = kind_to_be_written("WrapperOfSomethingE
 });
 
 /// What LibWeb has behind the object.
-fn implementation_of(object: Gc<Object>) -> Option<Gc<CellHeader>> {
+pub(super) fn implementation_of(object: Gc<Object>) -> Option<Gc<CellHeader>> {
     let cell = host_data_of(&object).or_else(|| wrappable_of(&object))?;
     Some(header(cell))
 }
@@ -273,11 +274,16 @@ impl ReferenceToWrapper {
     /// The objects that attributes of the node have returned to script, and return again each time.
     pub(super) fn of_attributes_of_node(page: &PageWriter<'_>, node: NodeRef) -> Vec<Self> {
         let objects = objects_of_attributes(on_main_thread(page.vm), node.cell());
-        // SAFETY: The node keeps the objects, and the bindings implement their interfaces.
-        let cells = objects
-            .iter()
-            .map(|object| unsafe { InterfaceCell::from_raw(object.as_ptr()) });
-        cells.filter_map(Self::of_interface_cell).collect()
+        let wrapper_of = |object: &NonNull<c_void>| {
+            // SAFETY: The node keeps the object, and the bindings implement its interface.
+            let wrapper = Self::of_interface_cell(unsafe { InterfaceCell::from_raw(object.as_ptr()) });
+            if wrapper.is_none() {
+                let mut without_an_object = page.kept_by_nodes_without_an_object.borrow_mut();
+                without_an_object.insert(header(object.cast()));
+            }
+            wrapper
+        };
+        objects.iter().filter_map(wrapper_of).collect()
     }
 
     pub(super) fn cell(self) -> Gc<CellHeader> {
