@@ -20,6 +20,7 @@ use ak::base64;
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Object, Realm, RecordedCell, Trace, Value, Vm,
 };
+use libsnapshot_rust::SnapshotInParts;
 use liburl_rust::origin::Origin;
 use libweb_rust::dom::bindings as dom_bindings;
 
@@ -101,66 +102,94 @@ pub(crate) fn trusted_types(global_object: Gc<Object>) -> Ref<TrustedTypePolicyF
 
 /// The objects that a Window or a worker global scope creates on first use, which the data of its relevant realm keeps
 /// once it created one.
-#[derive(Default, Trace)]
+#[derive(Default, Trace, SnapshotInParts)]
 pub(crate) struct GlobalScopeObjects {
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location
+    #[snapshot(made_again = "as a hidden object of the realm")]
     pub(crate) location: RecordedCell<Option<Ref<Location>>>,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-locationbar
+    #[snapshot(refused = "the locationbar object of the window")]
     pub(crate) locationbar: RecordedCell<Option<Ref<BarProp>>>,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-menubar
+    #[snapshot(refused = "the menubar object of the window")]
     pub(crate) menubar: RecordedCell<Option<Ref<BarProp>>>,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-personalbar
+    #[snapshot(refused = "the personalbar object of the window")]
     pub(crate) personalbar: RecordedCell<Option<Ref<BarProp>>>,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-scrollbars
+    #[snapshot(refused = "the scrollbars object of the window")]
     pub(crate) scrollbars: RecordedCell<Option<Ref<BarProp>>>,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-statusbar
+    #[snapshot(refused = "the statusbar object of the window")]
     pub(crate) statusbar: RecordedCell<Option<Ref<BarProp>>>,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-toolbar
+    #[snapshot(refused = "the toolbar object of the window")]
     pub(crate) toolbar: RecordedCell<Option<Ref<BarProp>>>,
     /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-external
+    #[snapshot(refused = "the external object of the window")]
     pub(crate) external: RecordedCell<Option<Ref<External>>>,
     /// https://wicg.github.io/speech-api/#dom-window-speechsynthesis
+    #[snapshot(refused = "the speechSynthesis object of the window")]
     pub(crate) speech_synthesis: RecordedCell<Option<Ref<SpeechSynthesis>>>,
     /// https://drafts.csswg.org/cssom-view/#dom-window-screen
+    #[snapshot(refused = "the screen object of the window")]
     pub(crate) screen: RecordedCell<Option<Ref<Screen>>>,
+    #[snapshot(refused = "the crypto object of the window")]
     crypto: RecordedCell<Option<Ref<Crypto>>>,
+    #[snapshot(refused = "the caches object of the window")]
     caches: RecordedCell<Option<Ref<CacheStorage>>>,
+    #[snapshot(refused = "the indexedDB object of the window")]
     indexed_db: RecordedCell<Option<Ref<IDBFactory>>>,
+    #[snapshot(refused = "the trustedTypes object of the window")]
     trusted_types: RecordedCell<Option<Ref<TrustedTypePolicyFactory>>>,
     /// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator
+    #[snapshot(refused = "the navigator object of the window")]
     pub(crate) navigator: RecordedCell<Option<Ref<Navigator>>>,
     /// https://html.spec.whatwg.org/multipage/workers.html#dom-workerglobalscope-location
     // NOTE: While the WorkerLocation object is created after the WorkerGlobalScope object, this is not problematic as it
     //       cannot be observed from script.
+    #[snapshot(refused = "a worker")]
     pub(crate) worker_location: RecordedCell<Option<Ref<WorkerLocation>>>,
     /// https://html.spec.whatwg.org/multipage/workers.html#dom-worker-navigator
+    #[snapshot(refused = "a worker")]
     pub(crate) worker_navigator: RecordedCell<Option<Ref<WorkerNavigator>>>,
     // https://storage.spec.whatwg.org/#api
     // Each environment settings object has an associated StorageManager object.
+    #[snapshot(refused = "navigator.storage")]
     pub(crate) storage_manager: RecordedCell<Option<Ref<StorageManager>>>,
     // https://w3c.github.io/web-locks/#navigator-mixins
     // Each environment settings object has a LockManager object.
+    #[snapshot(refused = "navigator.locks")]
     pub(crate) lock_manager: RecordedCell<Option<Ref<LockManager>>>,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-status
     #[gc(untraced)]
+    #[snapshot(refused = "window.status")]
     pub(crate) status: RefCell<Utf16String>,
     /// https://html.spec.whatwg.org/multipage/webappapis.html#in-error-reporting-mode
+    #[snapshot(waits_for = "an error that is reported")]
     pub(crate) in_error_reporting_mode: Cell<bool>,
     // https://html.spec.whatwg.org/multipage/web-messaging.html#broadcasting-to-other-browsing-contexts
     // The open BroadcastChannel objects with a message or messageerror listener, which this global keeps alive. They're
     // held here rather than rooted — so a channel that's never closed can't keep its global alive.
+    #[snapshot(refused = "a BroadcastChannel")]
     pub(crate) strongly_referenced_broadcast_channels: GcRefCell<Vec<CppEventTarget>>,
     /// https://w3c.github.io/permissions/#garbage-collection
+    #[snapshot(refused = "a PermissionStatus")]
     pub(crate) strongly_referenced_permission_statuses: GcRefCell<Vec<Ref<PermissionStatus>>>,
     /// The objects that this global keeps alive while they have pending activity, by address.
+    #[snapshot(refused = "an object that waits for something")]
     pub(crate) objects_with_pending_activity: GcRefCell<HashMap<usize, CppEventTarget>>,
     /// The associated CookieStore of a Window or a ServiceWorkerGlobalScope, https://cookiestore.spec.whatwg.org/#globals
+    #[snapshot(refused = "the cookieStore object of the window")]
     pub(crate) cookie_store: RecordedCell<Option<Ref<CookieStore>>>,
     /// https://w3c.github.io/ServiceWorker/#service-worker-global-scope-clients
+    #[snapshot(refused = "a worker")]
     pub(crate) service_worker_clients: RecordedCell<Option<Ref<Clients>>>,
     /// The font computer of a WorkerGlobalScope, once something asks for its fonts. That of a Window is its document's.
+    #[snapshot(refused = "a worker")]
     pub(crate) worker_font_computer: RecordedCell<Option<FontComputerRef>>,
     /// The state of an AudioWorkletGlobalScope, which the AudioWorklet that created it makes with it.
+    #[snapshot(refused = "a worklet")]
     pub(crate) audio_worklet_global_scope: RecordedCell<Option<Gc<EmbedderCell<AudioWorkletGlobalScope>>>>,
 }
 

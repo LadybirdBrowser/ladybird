@@ -29,6 +29,7 @@ use libjs_rust::api::{
     RawNativeFunction, RawNativeFunctionPointer, Realm, RecordedCell, ThrowCompletionOr, Trace, Value, Vm,
     WrapperOffsets, get_function_realm, host_class_of, host_data_of, is_host_instance_of,
 };
+use libsnapshot_rust::{SnapshotInParts, Writer};
 use libweb_rust::dom::bindings::InterfaceObjectRef;
 
 use libweb_rust::dom::direct_getters::{self, Field, node_class_id_range};
@@ -239,6 +240,16 @@ pub(crate) trait Interface: Wrappable + Trace + Sized + 'static {
 
     /// The class of the wrappers of the objects of the interface.
     fn wrapper_class() -> &'static JSHostClass;
+}
+
+/// For an object that is made again with the page, which no script may have seen.
+impl<T: Interface + SnapshotInParts> SnapshotInParts for Wrapped<T> {
+    fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
+        if self.main_world_wrapper.get().is_some() {
+            writer.refuse(format!("a {} object", T::NAME));
+        }
+        self.implementation.refuse_what_files_lack(writer);
+    }
 }
 
 impl<T: Interface> EmbedderValue for Wrapped<T> {

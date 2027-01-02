@@ -13,12 +13,14 @@ use core::ptr::NonNull;
 
 use ak::Utf16FlyString;
 use libjs_rust::api::{FunctionObject, Gc, Realm, Trace, Value, Vm};
+use libsnapshot_rust::{SnapshotInParts, Writer};
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::event_handlers;
 use libweb_rust::dom::event_target::{
     EVENT_TARGET_IS_RUST_EVENT_TARGET, EventTargetCell, EventTargetOwnerSteps, RustEventTargetCore,
 };
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::dom::prefix::EventTargetPrefix;
 
 use crate::bindings::callback::{CallbackInterface, event_handler_value};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class};
@@ -37,6 +39,14 @@ unsafe extern "C" {
 /// The EventTarget that an object owns.
 #[derive(Clone, Trace)]
 pub(crate) struct CppEventTarget(CppCell);
+
+impl SnapshotInParts for CppEventTarget {
+    fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
+        let target = self.as_cpp_parent().expect("an EventTarget is live");
+        // SAFETY: The EventTarget is live.
+        unsafe { EventTargetPrefix::of(target) }.refuse_what_files_lack(writer);
+    }
+}
 
 /// The steps that run whenever an event listener is added to or removed from the EventTarget of an owner.
 pub(crate) trait EventListenerListChanged: Interface {

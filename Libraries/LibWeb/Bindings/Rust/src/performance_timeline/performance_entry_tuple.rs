@@ -7,6 +7,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{DeferGc, Trace};
+use libsnapshot_rust::{SnapshotInParts, Writer};
 
 use crate::performance_timeline::entry_types::SupportedEntryType;
 use crate::performance_timeline::performance_entry::AnyPerformanceEntry;
@@ -66,5 +67,18 @@ impl PerformanceEntryTuple {
 
         // 4. Return true.
         true
+    }
+}
+
+impl SnapshotInParts for PerformanceEntryTuple {
+    fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
+        // NB: The load of the saved page has entries of these types again, and no script has seen the ones of the page, or
+        //     its performance object would refuse it.
+        let is_made_again = ["largest-contentful-paint", "navigation", "paint", "visibility-state"]
+            .iter()
+            .any(|name| self.entry_type == *name);
+        if !is_made_again && !self.performance_entry_buffer.is_empty() {
+            writer.refuse(format!("a performance entry of the type {}", self.entry_type.to_utf8()));
+        }
     }
 }

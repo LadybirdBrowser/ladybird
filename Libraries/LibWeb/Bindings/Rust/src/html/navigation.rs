@@ -20,6 +20,7 @@ use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Object, Realm, RecordedCell, Throw, Trace,
     Value, Visitor, Vm,
 };
+use libsnapshot_rust::SnapshotInParts;
 use liburl_rust::url::ExcludeFragment;
 use liburl_rust::{RustUrl, Url};
 use libweb_rust::dom::bindings::{self as dom_bindings, OnMainThreadByContract};
@@ -207,48 +208,60 @@ pub(crate) unsafe fn tracker_from_abi(tracker: *mut c_void) -> Option<TrackerRef
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigation-interface
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 pub(crate) struct Navigation {
+    #[snapshot(in_parts)]
     event_target: CppEventTarget,
 
+    #[snapshot(made_again = "with the window")]
     window: CppWindow,
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigation-entry-list
     // Each Navigation has an associated entry list, a list of NavigationHistoryEntry objects, initially empty.
+    #[snapshot(in_parts)]
     entry_list: GcRefCell<Vec<Ref<NavigationHistoryEntry>>>,
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigation-current-entry-index
     // Each Navigation has an associated current entry index, an integer, initially −1.
     #[gc(untraced)]
+    #[snapshot(made_again = "by the navigation to the loaded page")]
     current_entry_index: Cell<i64>,
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-navigation-transition
     // Each Navigation has a transition, which is a NavigationTransition or null, initially null.
+    #[snapshot(refused = "a navigation that a script handles")]
     transition: RecordedCell<Option<Ref<NavigationTransition>>>,
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigation-activation
     // Each Navigation has an associated activation, which is null or a NavigationActivation object, initially null.
+    #[snapshot(in_parts)]
     activation: RecordedCell<Option<Ref<NavigationActivation>>>,
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#ongoing-navigate-event
+    #[snapshot(waits_for = "a navigation")]
     ongoing_navigate_event: RecordedCell<Option<Ref<NavigateEvent>>>,
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#focus-changed-during-ongoing-navigation
     #[gc(untraced)]
+    #[snapshot(made_again = "by the next navigation")]
     focus_changed_during_ongoing_navigation: Cell<bool>,
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#suppress-normal-scroll-restoration-during-ongoing-navigation
     #[gc(untraced)]
+    #[snapshot(made_again = "by the next navigation")]
     suppress_normal_scroll_restoration_during_ongoing_navigation: Cell<bool>,
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#ongoing-api-method-tracker
+    #[snapshot(waits_for = "a navigation")]
     ongoing_api_method_tracker: RecordedCell<Option<TrackerRef>>,
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#upcoming-traverse-api-method-trackers
+    #[snapshot(waits_for = "a navigation")]
     upcoming_traverse_api_method_trackers: GcRefCell<HashMap<NavigationApiKey, TrackerRef>>,
 
     // AD-HOC: Set when document.open() is called on an initial about:blank document.
     #[gc(untraced)]
+    #[snapshot(refused = "a document that document.open() has written to")]
     was_initial_about_blank_opened: Cell<bool>,
 }
 

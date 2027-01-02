@@ -99,6 +99,12 @@ pub(crate) struct ImportMap {
     pub(crate) integrity: HashMap<Url, Utf16String>,
 }
 
+impl libsnapshot_rust::field::AtRest for ImportMap {
+    fn is_at_rest(&self) -> bool {
+        self.imports.is_empty() && self.scopes.is_empty() && self.integrity.is_empty()
+    }
+}
+
 /// The exception that parsing an import map string threw.
 #[derive(Trace)]
 pub(crate) enum ParseError {
