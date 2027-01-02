@@ -1583,20 +1583,6 @@ void PageClient::page_did_lose_request_server_connection(Optional<Utf16String> c
         client().on_request_server_connection(*end, response->client_id(), top_level_site);
 }
 
-void PageClient::page_did_store_hsts_policy_for_testing(String const& domain, HTTP::HSTS::ParsedHSTSPolicy const& policy)
-{
-    if (auto* test_connection = client().test_connection())
-        test_connection->did_store_hsts_policy_for_testing(domain, policy);
-}
-
-void PageClient::page_did_request_clear_storage_for_testing(Web::StorageAPI::StorageEndpointType storage_endpoint, Web::HTML::EnvironmentSettingsObject const& environment)
-{
-    // Synchronous, so the browser has relayed the change before the page reads again; the mirror applies it once this
-    // task yields, like any other change made elsewhere.
-    if (auto* test_connection = client().test_connection())
-        test_connection->did_request_clear_storage_for_testing(m_id, storage_endpoint, environment.id());
-}
-
 ByteString PageClient::page_did_request_media_device_salt(Web::HTML::EnvironmentId const& environment_id)
 {
     auto response = client().send_sync_but_allow_failure<Messages::WebContentClient::DidRequestMediaDeviceSalt>(m_id, environment_id);

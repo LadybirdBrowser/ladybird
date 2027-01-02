@@ -240,9 +240,9 @@ void WebContentTestClient::did_request_clear_storage_for_testing(Web::PageId pag
         page->clear_storage_for_testing(storage_endpoint, environment_id);
 }
 
-void WebContentTestClient::did_store_hsts_policy_for_testing(String domain, HTTP::HSTS::ParsedHSTSPolicy policy)
+void WebContentTestClient::did_store_hsts_policy_for_testing(String domain, AK::Duration max_age, bool include_sub_domains)
 {
-    m_client.session().hsts_store->store_policy(domain, policy);
+    m_client.session().hsts_store->store_policy(domain, { max_age, include_sub_domains });
 }
 
 Messages::WebContentTestClient::DidRequestEchoServerHostnameResponse WebContentTestClient::did_request_echo_server_hostname(Web::PageId page_id)
