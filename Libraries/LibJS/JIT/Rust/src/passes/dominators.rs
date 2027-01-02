@@ -327,9 +327,9 @@ impl<'w> Dominators<'w> {
         self.reachable[block.index()]
     }
 
-    /// Discover the loops once for both loop invariant code motion
-    /// and interrupt check elimination. The blocks and edges stay the
-    /// same as long as we can keep the dominator tree.
+    /// Discover the loops once for the passes that need them.
+    /// The blocks and edges stay the same as long as we can keep the
+    /// dominator tree.
     pub(super) fn loops(&self, graph: &Graph) -> &[Loop<'w>] {
         self.loops.get_or_init(|| {
             let work = self.idom.zone();
