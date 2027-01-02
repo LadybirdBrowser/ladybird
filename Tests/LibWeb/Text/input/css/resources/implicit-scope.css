@@ -1,0 +1,8 @@
+@scope {
+    :scope {
+        z-index: 1;
+    }
+    .child {
+        z-index: 2;
+    }
+}

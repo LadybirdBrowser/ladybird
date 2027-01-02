@@ -1,0 +1,40 @@
+<!doctype html>
+<script src="../include.js"></script>
+<div id="container"></div>
+<div id="outside" class="child" style="position: relative"></div>
+<script>
+    const stylesheets = {
+        "a style element that imports the scope": '<style>@import "resources/implicit-scope.css";</style>',
+        "a style element with a nested import": '<style>@import "resources/import-of-implicit-scope.css";</style>',
+        "a link element": '<link rel="stylesheet" href="resources/implicit-scope.css" />',
+        "a link element that imports the scope":
+            '<link rel="stylesheet" href="resources/import-of-implicit-scope.css" />',
+    };
+
+    asyncTest(async done => {
+        // A rendering update before an import loads would give its scope's root an identity in the style engine.
+        internals.setManualRenderingOpportunities(true);
+        for (const [name, stylesheet] of Object.entries(stylesheets)) {
+            const results = new Set();
+            for (let i = 0; i < 5; ++i) {
+                const root = document.createElement("div");
+                root.style.position = "relative";
+                root.innerHTML = `${stylesheet}<div class="child" style="position: relative"></div>`;
+                const loaded = new Promise(resolve => {
+                    root.firstChild.onload = resolve;
+                    root.firstChild.onerror = resolve;
+                });
+                container.append(root);
+                await loaded;
+                results.add(
+                    [root, root.lastChild, outside].map(element => getComputedStyle(element).zIndex).join(", ")
+                );
+                root.remove();
+                await timeout(1);
+            }
+            println(`${name}: ${[...results].join(" | ")}`);
+        }
+        internals.setManualRenderingOpportunities(false);
+        done();
+    });
+</script>
