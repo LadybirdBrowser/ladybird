@@ -59,6 +59,7 @@ vcpkg_from_github(
         007-struct-samplers-with-index-side-effects.patch
         008-struct-samplers-with-a-field-as-the-index.patch
         009-struct-samplers-with-a-comma-before-the-index.patch
+        010-metal-texture-size-of-a-missing-level.patch
 )
 
 # Generate angle_commit.h
