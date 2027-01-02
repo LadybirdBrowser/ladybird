@@ -9,6 +9,7 @@
 
 use super::placeholder_canvases::PlaceholderCanvasCommit;
 use super::presenting::PresentationCapabilities;
+use super::registrations::Source;
 use super::{CompositorCore, ContextOwnerCheckResult};
 use crate::async_scroll_update_outbox::FIRST_OPERATION_ID_THE_MAIN_THREAD_REQUESTS;
 use crate::canvas_2d_contexts::ContextCreation;
@@ -33,17 +34,18 @@ use libcompositing_rust::display_list::replay::{
     OpaqueSurface, OpaqueVideoFrame, ReplayCanvas, ReplayFrame, ReplayPainter, ReplaySelection, replay_display_list,
 };
 use libcompositing_rust::ipc_types::compositor_control_server::messages::{
-    AwaitSynchronizedResizeFrame, AwaitSynchronizedResizeFrameResponse, BeginSynchronizedResize, BindPresentation,
-    BindPresentationResponse, CommitSynchronizedResize, CommitSynchronizedResizeResponse, ConnectRenderClock,
-    ConnectVideoPresentation, ConnectWebContent, Crash, CreateContext, CreateContextResponse,
-    CreatePresentationConnection, CreatePresentationConnectionResponse, CreateRemoteLayer, CreateRemoteLayerResponse,
-    DestroyRemoteLayer, DidRefreshDisplay, DisconnectWebContent, NestContext, ParentContextForTesting,
-    ParentContextForTestingResponse, SetContextPresentsFromCpuMemory, SetContextScalesFramesToFit,
-    SetContextVisibility, SetDisplayMetadata, SetFontService, SetRemoteLayerFit, SetRemoteLayerOfContext,
-    SetUiOverlays, SetWindowServerMayShowHighDynamicRange, ShowContextInRemoteLayer, TakeScreenshot,
-    TakeScreenshotResponse, WaitForEarlierMessages, WaitForEarlierMessagesResponse,
+    AwaitSynchronizedResizeFrame, AwaitSynchronizedResizeFrameResponse, BeginSynchronizedResize,
+    CommitSynchronizedResize, CommitSynchronizedResizeResponse, ConnectRenderClock, ConnectVideoPresentation,
+    ConnectWebContent, Crash, CreateContext, CreatePresentationConnection, CreatePresentationConnectionResponse,
+    CreateRemoteLayer, DestroyRemoteLayer, DidRefreshDisplay, DisconnectWebContent, FinishReconnecting, NestContext,
+    ParentContextForTesting, ParentContextForTestingResponse, SetContextPresentsFromCpuMemory,
+    SetContextScalesFramesToFit, SetContextVisibility, SetDisplayMetadata, SetFontService, SetRemoteLayerFit,
+    SetRemoteLayerOfContext, SetUiOverlays, SetWindowServerMayShowHighDynamicRange, ShowContextInRemoteLayer,
+    TakeScreenshot, TakeScreenshotResponse, WaitForEarlierMessages, WaitForEarlierMessagesResponse,
 };
-use libcompositing_rust::ipc_types::compositor_presentation_client::messages::DidNotDispatchInputEvent;
+use libcompositing_rust::ipc_types::compositor_presentation_client::messages::{
+    DidCreateRemoteLayer, DidNotDispatchInputEvent,
+};
 use libcompositing_rust::ipc_types::compositor_presentation_server::messages::{
     HandleAndDispatchKeyEvent, HandleAndDispatchMouseEvent, HandleAndDispatchPinchEvent, PresentedBitmapReadyToPaint,
     SetReducesMotion, SetScrollbarTrackPressJumps, SetScrollbarsAlwaysShown, TakeFrameSnapshot,
@@ -498,7 +500,12 @@ impl MessagesFromWebContent<'_> {
             }
             // A context may have been destroyed since a worker took in the chunks. Receipt of the shared buffer
             // still precedes this check, as it would if the message were prepared and dispatched together.
-            _ if core.display_list_chunk_stores.context_was_destroyed(context_id) => return Ok(()),
+            _ if core
+                .display_list_chunk_stores
+                .context_was_destroyed(self.client_id, context_id) =>
+            {
+                return Ok(());
+            }
             Err(DisplayListReceptionFailure::Chunks(error)) => return Err(Misbehavior(error)),
             Err(DisplayListReceptionFailure::Storage(error)) => {
                 let _ = writeln!(
@@ -612,6 +619,16 @@ impl MessagesFromWebContent<'_> {
 }
 
 impl compositor_web_content_server::Handler for MessagesFromWebContent<'_> {
+    fn after_context_registration(
+        &mut self,
+        message: compositor_web_content_server::messages::AfterContextRegistration,
+    ) -> Result<(), Misbehavior> {
+        self.core
+            .registrations
+            .after(Source::WebContent(self.client_id), message.registration);
+        Ok(())
+    }
+
     fn add_video_sink(&mut self, message: AddVideoSink) -> Result<(), Misbehavior> {
         if message.video_sink_handle == libcompositing_rust::video_frame_hold::COPIED_FRAME_SINK {
             return Err(Misbehavior("WebContent used the reserved video sink handle"));
@@ -1542,6 +1559,16 @@ impl compositor_web_content_server::Handler for MessagesFromWebContent<'_> {
 }
 
 impl render_clock_server::Handler for MessagesFromWebContent<'_> {
+    fn after_context_registration(
+        &mut self,
+        message: render_clock_server::messages::AfterContextRegistration,
+    ) -> Result<(), Misbehavior> {
+        self.core
+            .registrations
+            .after(Source::RenderClock(self.client_id), message.registration);
+        Ok(())
+    }
+
     fn request_clock_tick(&mut self, message: RequestClockTick) -> Result<(), Misbehavior> {
         if !self.context_is_owned_by_sender(message.context_id)? {
             return Ok(());
@@ -1586,6 +1613,16 @@ impl MessagesFromPresentation<'_> {
 }
 
 impl compositor_presentation_server::Handler for MessagesFromPresentation<'_> {
+    fn after_context_registration(
+        &mut self,
+        message: compositor_presentation_server::messages::AfterContextRegistration,
+    ) -> Result<(), Misbehavior> {
+        self.core
+            .registrations
+            .after(Source::Presentation(self.presentation_id), message.registration);
+        Ok(())
+    }
+
     fn peer_disconnected(&mut self) {
         self.core.unregister_presentation(self.presentation_id, self.now);
     }
@@ -1709,12 +1746,16 @@ impl compositor_control_server::Handler for MessagesFromControl<'_> {
         Ok(())
     }
 
-    fn create_context(&mut self, message: CreateContext) -> Result<CreateContextResponse, Misbehavior> {
+    fn create_context(&mut self, message: CreateContext) -> Result<(), Misbehavior> {
         let client = client_of_connection(message.web_content_connection_id);
         if self.core.display_list_chunk_stores.has_client(client) {
             self.core.raster().create_targets_of_context(message.context_id);
             self.core
                 .create_context(message.context_id, message.page_id, client, self.now);
+            if let Some(id) = message.presentation_id {
+                self.core
+                    .bind_presentation(message.context_id, PresentationId(id), self.now);
+            }
         } else {
             ak::dbgln!(
                 "Compositor: Ignoring context {} for WebContent connection {}, which is already gone",
@@ -1722,7 +1763,10 @@ impl compositor_control_server::Handler for MessagesFromControl<'_> {
                 message.web_content_connection_id
             );
         }
-        Ok(CreateContextResponse)
+        if message.registration != 0 {
+            self.core.complete_registration(message.registration);
+        }
+        Ok(())
     }
 
     fn did_refresh_display(&mut self, message: DidRefreshDisplay) -> Result<(), Misbehavior> {
@@ -1819,7 +1863,7 @@ impl compositor_control_server::Handler for MessagesFromControl<'_> {
         Ok(())
     }
 
-    fn create_remote_layer(&mut self, message: CreateRemoteLayer) -> Result<CreateRemoteLayerResponse, Misbehavior> {
+    fn create_remote_layer(&mut self, message: CreateRemoteLayer) -> Result<(), Misbehavior> {
         let host_handle = self
             .core
             .create_remote_layer(PresentationId(message.presentation_id), message.remote_layer_id)
@@ -1835,7 +1879,14 @@ impl compositor_control_server::Handler for MessagesFromControl<'_> {
                     id: 0,
                 }
             });
-        Ok(CreateRemoteLayerResponse { host_handle })
+        self.core.host.post_to_presentation(
+            PresentationId(message.presentation_id),
+            DidCreateRemoteLayer {
+                remote_layer_id: message.remote_layer_id,
+                host_handle,
+            },
+        );
+        Ok(())
     }
 
     fn destroy_remote_layer(&mut self, message: DestroyRemoteLayer) -> Result<(), Misbehavior> {
@@ -1907,10 +1958,9 @@ impl compositor_control_server::Handler for MessagesFromControl<'_> {
         Ok(())
     }
 
-    fn bind_presentation(&mut self, message: BindPresentation) -> Result<BindPresentationResponse, Misbehavior> {
-        self.core
-            .bind_presentation(message.context_id, PresentationId(message.presentation_id), self.now);
-        Ok(BindPresentationResponse)
+    fn finish_reconnecting(&mut self, message: FinishReconnecting) -> Result<(), Misbehavior> {
+        self.core.complete_registration(message.registration);
+        Ok(())
     }
 
     fn viewport_size_updated(

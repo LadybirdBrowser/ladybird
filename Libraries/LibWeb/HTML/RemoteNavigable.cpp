@@ -50,6 +50,7 @@ RemoteNavigable::RemoteNavigable(GC::Ref<Page> page, CrossProcessId id, GC::Ptr<
 {
     set_id(id);
     set_parent(parent);
+    page->client().after_context_registration(m_replicated_state.compositor_registration);
     all_remote_navigables().set(*this);
 }
 
@@ -156,6 +157,7 @@ void RemoteNavigable::set_replicated_state(ReplicatedNavigableState state)
     auto was_delaying_the_load_event_of_its_container = m_replicated_state.delays_the_load_event_of_its_container;
     auto previous_compositor_context_id = m_replicated_state.compositor_context_id;
     auto previous_natural_size = m_replicated_state.natural_size_of_active_document;
+    page().client().after_context_registration(state.compositor_registration);
     m_replicated_state = move(state);
     DOM::Document::invalidate_full_activity();
 

@@ -218,3 +218,19 @@ TEST_CASE(commands_for_document)
     EXPECT(Test::spin_until([&] { return title == "page 2"sv && !view->is_loading(); }));
     EXPECT_EQ(loads, 2u);
 }
+
+TEST_CASE(key_sent_while_reconnecting_to_the_compositor)
+{
+    Test::HeadlessTestEnvironment environment { "TestKeyEventDocuments"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    Test::PageServer server { [](StringView) {
+        return Test::PageResponse { .body = page_that_shows_its_keys };
+    } };
+    auto view = Test::create_view();
+    view->load_from_browser_ui(server.url("127.0.0.1"sv, "/"sv));
+    VERIFY(Test::spin_until([application = app.ptr(), view = view.ptr()] { return application->has_compositor_process() && view->title() == "second"sv; }));
+
+    app->reconnect_after_compositor_connection_loss(view->page().client());
+    press(*view, Web::UIEvents::Key_X, 'x');
+    EXPECT(Test::spin_until([view = view.ptr()] { return view->title() == "second x"sv; }));
+}

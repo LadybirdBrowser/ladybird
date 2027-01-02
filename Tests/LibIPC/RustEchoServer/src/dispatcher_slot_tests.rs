@@ -271,6 +271,25 @@ fn a_closed_slot_hands_out_nothing_that_arrived_before() {
 }
 
 #[test]
+fn a_disconnect_is_visible_before_the_messages_left_for_later_are_dispatched() {
+    let (server, client) = ends();
+    post_notes(&client, [1]);
+    server.wait_until_arrived(1);
+    let mut arrived = server.slot.take_arrived();
+    assert!(!arrived.peer_is_gone());
+    arrived.leave_messages();
+    drop(arrived);
+    client.close_after_sending_all_pending_messages();
+    server.wait_until_peer_is_gone();
+
+    let mut arrived = server.slot.take_arrived();
+    assert!(arrived.peer_is_gone());
+    let mut handler = ScriptedServer::new(|_| {});
+    assert!(arrived.dispatch_next(&mut handler));
+    assert_eq!(handler.events, [Event::Note(1), Event::PeerDisconnected]);
+}
+
+#[test]
 fn a_caller_acts_after_each_message() {
     let (server, client) = ends();
     post_notes(&client, [1, 2]);

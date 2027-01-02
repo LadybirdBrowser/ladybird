@@ -9,6 +9,7 @@
 
 use super::CompositorCore;
 use super::messages::MessagesFromWebContent;
+use super::registrations::Source;
 use crate::host::WebContentClientId;
 use crate::prepared_web_content::PreparedWebContentMessage;
 use ak::time::MonotonicTime;
@@ -69,6 +70,13 @@ impl CompositorCore {
             // SAFETY: The core keeps the connection, whose messages are taken on turns of the event loop of their own.
             unsafe {
                 Self::take_messages(core, |core, now| {
+                    if core
+                        .registrations
+                        .waiting(Source::WebContent(client_id), messages.peer_is_gone())
+                    {
+                        messages.leave_messages();
+                        return false;
+                    }
                     if messages.next_header().is_some_and(is_prepared_by_worker)
                         && !core.client_work_queues.has_completed(client_id)
                     {

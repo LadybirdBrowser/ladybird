@@ -61,14 +61,20 @@ void PageHost::create_remote_layer()
 {
     m_resize_requests.cancel_all();
     m_compositor_generation_of_remote_layer = Application::the().compositor_generation();
-    auto remote_layer = Application::the().create_remote_layer();
-    if (!remote_layer.has_value()) {
-        m_remote_layer_id = {};
+    // Assign the layer before the viewport goes out, even if its handle hasn't arrived yet.
+    m_remote_layer_id = Application::the().create_remote_layer(m_id);
+    if (!m_remote_layer_id.has_value())
         m_on_remote_layer_change({});
-        return;
+}
+
+void PageHost::did_create_remote_layer(Badge<Application>, Compositing::RemoteLayerHostHandle host_handle)
+{
+    if (host_handle.kind == Compositing::RemoteLayerHostKind::None) {
+        m_remote_layer_id.clear();
+        if (m_shown_view)
+            m_shown_view->did_change_how_page_host_shows_view();
     }
-    m_remote_layer_id = remote_layer->id;
-    m_on_remote_layer_change(remote_layer->host_handle);
+    m_on_remote_layer_change(host_handle);
 }
 
 void PageHost::add_view(ViewImplementation& view)

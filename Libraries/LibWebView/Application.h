@@ -452,7 +452,7 @@ public:
     Compositing::ScreenshotRequestId begin_webdriver_screenshot_command(u64 command_id, String name, WebContentPage&);
 
     Web::CompositorContextId allocate_compositor_context_id();
-    ErrorOr<void> connect_web_content_to_compositor(WebContentClient&);
+    ErrorOr<void> connect_web_content_to_compositor(WebContentClient&, u64 registration = 0);
     // For a process whose connection ended while the Compositor lives on.
     void reconnect_after_compositor_connection_loss(WebContentClient&);
     // Hands the Compositor its end of a video presentation channel for the renderer. False if the renderer has no
@@ -463,8 +463,9 @@ public:
     u64 compositor_generation() const { return m_compositor_generation; }
     size_t compositor_restart_count() const { return m_compositor_restart_count; }
     void set_compositor_stable_uptime_for_testing(AK::Duration uptime) { m_compositor_stable_uptime = uptime; }
+    u64 last_compositor_registration() const { return m_last_compositor_registration; }
     void register_compositor_context(WebContentClient&, Web::CompositorContextId, Optional<Web::PageId> page_id);
-    ErrorOr<void> try_register_compositor_context(WebContentClient&, Web::CompositorContextId, Optional<Web::PageId> page_id);
+    ErrorOr<void> try_register_compositor_context(WebContentClient&, Web::CompositorContextId, Optional<Web::PageId> page_id, bool replay = false);
     void update_compositor_viewport(Web::CompositorContextId, Gfx::IntSize viewport_size, double device_pixel_ratio, Compositing::WindowResizingInProgress = Compositing::WindowResizingInProgress::No);
     void update_compositor_ui_overlays(Web::CompositorContextId, Compositing::UIOverlays const&);
     void update_compositor_high_dynamic_range_surfaces();
@@ -477,12 +478,8 @@ public:
     void update_compositor_context_presents_from_cpu_memory(Web::CompositorContextId, bool);
     void update_compositor_context_scales_frames_to_fit(Web::CompositorContextId, bool);
 
-    struct RemoteLayer {
-        u64 id { 0 };
-        Compositing::RemoteLayerHostHandle host_handle;
-    };
-    // None where the Compositor offers no remote layers, or is gone.
-    Optional<RemoteLayer> create_remote_layer();
+    Optional<u64> create_remote_layer(u64 page_host_id);
+    void did_create_remote_layer(u64 remote_layer_id, Compositing::RemoteLayerHostHandle);
     void destroy_remote_layer(u64 remote_layer_id);
     // A remote layer shows one of the contexts that belong to it, and keeps the frame it shows until that context
     // presents one.
@@ -1023,11 +1020,13 @@ private:
     };
     void complete_webdriver_screenshot_command_if_answered(u64 command_id);
     HashMap<u64, WebDriverScreenshotCommand> m_webdriver_screenshot_commands;
+    u64 m_last_compositor_registration { 0 };
     u64 m_compositor_generation { 0 };
     RefPtr<CompositorPresentationClient> m_compositor_presentation_client;
     u64 m_compositor_presentation_id { 0 };
     // IDs are never reused, so one from before a Compositor restart names no layer of the new process.
     u64 m_next_remote_layer_id { 1 };
+    HashMap<u64, u64> m_page_host_for_pending_remote_layer;
     // The last GPU a Compositor reported, which outlives that Compositor until its replacement reports.
     Optional<CompositorGpuDevice> m_compositor_gpu_device;
     Vector<CompositorGpuDeviceCallback> m_callbacks_awaiting_compositor_gpu_device;

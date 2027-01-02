@@ -601,9 +601,16 @@ void PageClient::forward_pinch_event_to_remote_navigable(Web::PageId page_id, We
     client().async_did_forward_pinch_event_to_child_frame(page_id, navigable_id, event);
 }
 
+void PageClient::after_context_registration(u64 registration)
+{
+    client().after_context_registration(registration);
+}
+
 Web::CompositorContextId PageClient::allocate_compositor_context_id(Web::PagePresentationRegistration page_presentation_registration)
 {
-    return client().allocate_compositor_context_id(m_id, page_presentation_registration);
+    auto response = client().send_sync<Messages::WebContentClient::AllocateCompositorContextId>(m_id, page_presentation_registration);
+    after_context_registration(response->registration());
+    return response->context_id();
 }
 
 void PageClient::set_viewport(Web::DevicePixelSize const& size, double device_pixel_ratio)

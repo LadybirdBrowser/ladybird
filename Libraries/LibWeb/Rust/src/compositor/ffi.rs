@@ -107,10 +107,11 @@ pub(super) unsafe fn hand_over(value: impl Encode, receiver: *mut c_void, receiv
 pub unsafe extern "C" fn compositor_connection_create(
     end: FfiTransportHandle,
     host: FfiCompositorConnectionHost,
+    registration: u64,
 ) -> *const CompositorConnection {
     // SAFETY: Guaranteed by the caller.
     let end = unsafe { transport_handle_from_ffi(end) };
-    match CompositorConnection::new(end.into(), host) {
+    match CompositorConnection::new(end.into(), host, registration) {
         Ok(connection) => Rc::into_raw(connection),
         Err(error) => {
             ak::dbgln!("Could not take up a connection to the compositor: {error}");
@@ -156,6 +157,14 @@ pub extern "C" fn compositor_connection_can_reach_compositor(connection: &Compos
 #[unsafe(no_mangle)]
 pub extern "C" fn compositor_connection_stop_telling_host(connection: &CompositorConnection) {
     connection.stop_telling_host();
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn compositor_connection_after_context_registration(
+    connection: &CompositorConnection,
+    registration: u64,
+) {
+    connection.post_or_lose_compositor(AfterContextRegistration { registration });
 }
 
 #[unsafe(no_mangle)]

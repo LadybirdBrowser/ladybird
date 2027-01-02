@@ -93,6 +93,7 @@
 #include <LibWebView/NoOpDefaultBrowser.h>
 #include <LibWebView/NoOpNotificationBackend.h>
 #include <LibWebView/NotificationManager.h>
+#include <LibWebView/PageHost.h>
 #include <LibWebView/PageTranslation.h>
 #include <LibWebView/PermissionManager.h>
 #include <LibWebView/PictureInPictureManager.h>
@@ -2502,7 +2503,7 @@ static bool can_send_compositor_process_ipc(RefPtr<Client> const& compositor_cli
     return compositor_client->is_open();
 }
 
-ErrorOr<void> Application::connect_web_content_to_compositor(WebContentClient& web_content_client)
+ErrorOr<void> Application::connect_web_content_to_compositor(WebContentClient& web_content_client, u64 registration)
 {
     if (web_content_client.compositor_connection_id({}).has_value())
         return {};
@@ -2523,7 +2524,7 @@ ErrorOr<void> Application::connect_web_content_to_compositor(WebContentClient& w
         if (screenshot.client.ptr() == &web_content_client)
             ask_compositor_for_screenshot(request_id, web_content_connection_id);
     }
-    web_content_client.async_connect_to_compositor_process(web_content_connection_id, channel.second, render_clock_channel.second, web_content_client.last_keyboard_dispatch_id());
+    web_content_client.async_connect_to_compositor_process(web_content_connection_id, channel.second, render_clock_channel.second, web_content_client.last_keyboard_dispatch_id(), registration);
     return {};
 }
 
@@ -2557,7 +2558,7 @@ void Application::register_compositor_context(WebContentClient& web_content_clie
         dbgln("Unable to register Compositor context: {}", result.error());
 }
 
-ErrorOr<void> Application::try_register_compositor_context(WebContentClient& web_content_client, Web::CompositorContextId context_id, Optional<Web::PageId> page_id)
+ErrorOr<void> Application::try_register_compositor_context(WebContentClient& web_content_client, Web::CompositorContextId context_id, Optional<Web::PageId> page_id, bool replay)
 {
     if (!m_compositor_client)
         return Error::from_string_literal("Compositor process is not available");
@@ -2572,16 +2573,16 @@ ErrorOr<void> Application::try_register_compositor_context(WebContentClient& web
     VERIFY(web_content_connection_id.has_value());
 
     auto compositor_page_id = page_id.map([](Web::PageId id) { return id.value(); });
-    auto result = m_compositor_client->try_create_context(context_id, compositor_page_id, *web_content_connection_id);
-    if (result.is_error())
-        return Error::from_string_literal("Compositor process disconnected while creating context");
-
-    // A page's context presents its frames to us, and takes its input from us, through our presentation connection.
-    if (page_id.has_value() && m_compositor_presentation_client) {
-        if (m_compositor_client->try_bind_presentation(context_id, m_compositor_presentation_id).is_error())
-            return Error::from_string_literal("Compositor process disconnected while binding context");
+    Optional<u64> presentation_id;
+    if (page_id.has_value() && m_compositor_presentation_client)
+        presentation_id = m_compositor_presentation_id;
+    auto registration = replay ? 0 : m_last_compositor_registration + 1;
+    TRY(m_compositor_client->post_message(Messages::CompositorControlServer::CreateContext(context_id, compositor_page_id, *web_content_connection_id, presentation_id, registration)));
+    if (!replay) {
+        m_last_compositor_registration = registration;
+        if (presentation_id.has_value())
+            m_compositor_presentation_client->async_after_context_registration(registration);
     }
-
     return {};
 }
 
@@ -2662,27 +2663,35 @@ ErrorOr<Optional<Web::CompositorContextId>> Application::parent_of_compositor_co
     return response.value().parent_context_id();
 }
 
-Optional<Application::RemoteLayer> Application::create_remote_layer()
+Optional<u64> Application::create_remote_layer(u64 page_host_id)
 {
     if (!m_compositor_presentation_client || !can_send_compositor_process_ipc(m_compositor_client))
         return {};
     VERIFY(m_compositor_client);
 
     auto remote_layer_id = m_next_remote_layer_id++;
-    auto response = m_compositor_client->try_create_remote_layer(m_compositor_presentation_id, remote_layer_id);
-    if (response.is_error())
+    if (m_compositor_client->post_message(Messages::CompositorControlServer::CreateRemoteLayer(m_compositor_presentation_id, remote_layer_id)).is_error())
         return {};
-    auto host_handle = response.release_value();
-    if (host_handle.kind == Compositing::RemoteLayerHostKind::None)
-        return {};
+    m_page_host_for_pending_remote_layer.set(remote_layer_id, page_host_id);
+    return remote_layer_id;
+}
+
+void Application::did_create_remote_layer(u64 remote_layer_id, Compositing::RemoteLayerHostHandle host_handle)
+{
+    auto page_host_id = m_page_host_for_pending_remote_layer.take(remote_layer_id);
+    if (!page_host_id.has_value())
+        return;
+    auto* host = PageHost::find(*page_host_id);
+    if (!host || host->remote_layer_id() != remote_layer_id)
+        return destroy_remote_layer(remote_layer_id);
 #if defined(AK_OS_WINDOWS)
     if (host_handle.kind == Compositing::RemoteLayerHostKind::Win32ChildWindow && !is_window_of_compositor_process(host_handle.id)) {
         dbgln("Ignoring remote layer {}, whose window does not belong to the Compositor", remote_layer_id);
-        m_compositor_client->async_destroy_remote_layer(remote_layer_id);
-        return {};
+        destroy_remote_layer(remote_layer_id);
+        host_handle = {};
     }
 #endif
-    return RemoteLayer { .id = remote_layer_id, .host_handle = host_handle };
+    host->did_create_remote_layer({}, host_handle);
 }
 
 #if defined(AK_OS_WINDOWS)
@@ -2702,6 +2711,7 @@ bool Application::is_window_of_compositor_process(u64 window_handle)
 
 void Application::destroy_remote_layer(u64 remote_layer_id)
 {
+    m_page_host_for_pending_remote_layer.remove(remote_layer_id);
     if (!can_send_compositor_process_ipc(m_compositor_client))
         return;
     VERIFY(m_compositor_client);
@@ -3726,6 +3736,8 @@ void Application::handle_compositor_process_death()
     if (m_compositor_presentation_client)
         m_compositor_presentation_client->on_death = nullptr;
     m_compositor_presentation_client = nullptr;
+    for (auto id : m_page_host_for_pending_remote_layer.keys())
+        did_create_remote_layer(id, {});
 
     // Nothing will forward or hand back the input events the dead compositor still held.
     WebContentClient::for_each_client([this](WebContentClient& client) {
@@ -3872,7 +3884,6 @@ void Application::reconnect_after_compositor_connection_loss(WebContentClient& c
     Vector<NonnullRefPtr<WebContentClient>> clients;
     clients.append(NonnullRefPtr { client });
     (void)reconnect_to_compositor(clients);
-    // NB: The Compositor has created the new contexts by now, so the input that was held back can't reach the old ones.
     discard_input_events_routed_through_lost_compositor(client);
 }
 
@@ -3885,9 +3896,10 @@ void Application::end_process_that_cannot_show_anything(WebContentClient& client
 // Answers whether the Compositor was there to the end.
 bool Application::reconnect_to_compositor(Vector<NonnullRefPtr<WebContentClient>> clients)
 {
+    auto registration = m_last_compositor_registration + 1;
     Vector<NonnullRefPtr<WebContentClient>> unreachable_clients;
     for (auto& client : clients) {
-        if (auto result = client->reconnect_to_compositor_process({}); result.is_error()) {
+        if (auto result = client->reconnect_to_compositor_process({}, registration); result.is_error()) {
             warnln("Unable to reconnect WebContent process {} to Compositor: {}", client->pid(), result.error());
             unreachable_clients.append(client);
         }
@@ -3915,6 +3927,15 @@ bool Application::reconnect_to_compositor(Vector<NonnullRefPtr<WebContentClient>
     }
     for (auto& client : clients)
         client->replay_compositor_view_state_after_reconnect({});
+    if (!can_send_compositor_process_ipc(m_compositor_client))
+        return false;
+    if (m_compositor_client->post_message(Messages::CompositorControlServer::FinishReconnecting(registration)).is_error()) {
+        m_compositor_client->shutdown();
+        return false;
+    }
+    m_last_compositor_registration = registration;
+    if (m_compositor_presentation_client)
+        m_compositor_presentation_client->async_after_context_registration(registration);
     for (auto& client : clients)
         client->notify_compositor_process_reconnected({});
     return true;

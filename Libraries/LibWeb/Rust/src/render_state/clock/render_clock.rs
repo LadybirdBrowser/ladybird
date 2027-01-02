@@ -317,9 +317,12 @@ fn scrollers_of(scroll_offsets: &[Web_CompositorScrollOffset]) -> Vec<FfiScrollO
 
 /// Takes up a channel to the compositor, in place of the previous one and with nothing armed: the contexts armed on
 /// that were armed for a compositor that is gone.
-fn replace_channel(end: <render_clock_client::Endpoint as Endpoint>::End) -> io::Result<()> {
+fn replace_channel(end: <render_clock_client::Endpoint as Endpoint>::End, registration: u64) -> io::Result<()> {
     drop_channel();
     let (connection, dispatcher) = DispatcherSlot::take_up(end, || clock_thread().post(dispatch_arrived_messages))?;
+    if registration != 0 {
+        let _ = connection.post(render_clock_server::messages::AfterContextRegistration { registration });
+    }
     let dispatcher = Rc::new(dispatcher);
     CLOCK.with_borrow_mut(|clock| clock.channel = Some(Channel { connection, dispatcher }));
     Ok(())
@@ -420,16 +423,27 @@ pub(super) fn hand_pointer_move(context_id: CompositorContextId, pointer: Pendin
     hand_to_clock(move |clock| clock.pointer_moved(context_id, pointer));
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn render_clock_after_context_registration(registration: u64) {
+    post_to_clock(move |clock| {
+        if let Some(channel) = &clock.channel {
+            let _ = channel
+                .connection
+                .post(render_clock_server::messages::AfterContextRegistration { registration });
+        }
+    });
+}
+
 /// Takes up a channel to the compositor, and waits until it exists.
 ///
 /// # Safety
 ///
 /// `end` must be the end of a render clock channel, which the caller gives up.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_clock_attach(end: FfiTransportHandle) {
+pub unsafe extern "C" fn render_clock_attach(end: FfiTransportHandle, registration: u64) {
     // SAFETY: Guaranteed by the caller.
     let end = unsafe { transport_handle_from_ffi(end) };
-    if let Err(error) = clock_thread().run(|| replace_channel(end.into())) {
+    if let Err(error) = clock_thread().run(|| replace_channel(end.into(), registration)) {
         ak::dbgln!("Failed to attach the render clock to the compositor: {error}");
     }
 }

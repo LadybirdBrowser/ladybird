@@ -9,6 +9,7 @@
 use super::CompositorCore;
 use super::messages::{MessagesFromControl, MessagesFromPresentation, MessagesFromWebContent};
 use super::presenting::PresentationCapabilities;
+use super::registrations::Source;
 use crate::host::{PresentationId, WebContentClientId};
 use ak::time::MonotonicTime;
 use libcompositing_rust::ipc_types::compositor_control_client::messages::GpuDeviceReported;
@@ -26,6 +27,11 @@ pub(super) type BrowserConnection =
     Rc<HostedConnection<compositor_control_server::Endpoint, compositor_control_client::Endpoint>>;
 
 impl CompositorCore {
+    pub(super) fn complete_registration(&mut self, registration: u64) {
+        self.registrations
+            .complete(registration, |source| self.host.resume_after_registration(source));
+    }
+
     /// Has `take_next` take one message after another, each at its own time, until it answers that none is left.
     ///
     /// # Safety
@@ -128,6 +134,13 @@ impl CompositorCore {
             // turns of the event loop of their own.
             unsafe {
                 Self::take_messages(core, |core, now| {
+                    if core
+                        .registrations
+                        .waiting(Source::RenderClock(client_id), messages.peer_is_gone())
+                    {
+                        messages.leave_messages();
+                        return false;
+                    }
                     messages.dispatch_next(&mut MessagesFromWebContent { core, client_id, now })
                 });
             }
@@ -152,6 +165,13 @@ impl CompositorCore {
                 // SAFETY: As for a render clock.
                 unsafe {
                     Self::take_messages(core, |core, now| {
+                        if core
+                            .registrations
+                            .waiting(Source::Presentation(presentation_id), messages.peer_is_gone())
+                        {
+                            messages.leave_messages();
+                            return false;
+                        }
                         messages.dispatch_next(&mut MessagesFromPresentation {
                             core,
                             presentation_id,

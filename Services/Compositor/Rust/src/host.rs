@@ -7,6 +7,7 @@
 //! What the scroll and input logic of the contexts asks of the process around it. None of these calls comes back into
 //! that logic before it returns.
 
+use crate::core::registrations::Source;
 use crate::core::web_content_connection::WebContentConnection;
 use crate::overlays::{OverlayLabel, OverlayLabelShaper};
 use crate::raster_host::NativeHandle;
@@ -249,6 +250,26 @@ impl Host {
     pub fn take_messages_of_web_content(&self, client_id: WebContentClientId) {
         if let Some(web_content) = self.web_content(client_id) {
             web_content.take_arrived();
+        }
+    }
+
+    pub(crate) fn resume_after_registration(&self, source: Source) {
+        fn resume<Local: libipc_rust::Endpoint, Peer: libipc_rust::Endpoint>(
+            connection: Option<&Rc<HostedConnection<Local, Peer>>>,
+        ) {
+            if let Some(connection) = connection {
+                let weak = Rc::downgrade(connection);
+                libcore_rust::core_event_loop::CoreEventLoop::current().deferred_invoke_local(move || {
+                    if let Some(connection) = weak.upgrade() {
+                        connection.take_arrived();
+                    }
+                });
+            }
+        }
+        match source {
+            Source::WebContent(id) => resume(self.web_contents.borrow().get(&id)),
+            Source::RenderClock(id) => resume(self.render_clocks.borrow().get(&id)),
+            Source::Presentation(id) => resume(self.presentations.borrow().get(&id)),
         }
     }
 

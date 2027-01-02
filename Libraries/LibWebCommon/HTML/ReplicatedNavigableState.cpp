@@ -142,6 +142,7 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::ReplicatedNavigableState const
     TRY(encoder.encode(state.container));
     TRY(encoder.encode(state.delays_the_load_event_of_its_container));
     TRY(encoder.encode(state.compositor_context_id));
+    TRY(encoder.encode(state.compositor_registration));
     TRY(encode_natural_size(encoder, state.natural_size_of_active_document));
     return {};
 }
@@ -171,6 +172,7 @@ ErrorOr<Web::HTML::ReplicatedNavigableState> decode(Decoder& decoder)
         .container = TRY(decoder.decode<Web::HTML::ReplicatedContainerState>()),
         .delays_the_load_event_of_its_container = TRY(decoder.decode<bool>()),
         .compositor_context_id = TRY(decoder.decode<Optional<Web::CompositorContextId>>()),
+        .compositor_registration = TRY(decoder.decode<u64>()),
         .natural_size_of_active_document = TRY(decode_natural_size(decoder)),
     };
 }

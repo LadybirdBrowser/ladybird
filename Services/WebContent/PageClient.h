@@ -79,6 +79,7 @@ public:
     virtual Queue<Web::QueuedInputEvent>& input_event_queue() override;
     virtual void did_handle_input_event(Web::InputEvent const&) override;
     virtual void report_finished_handling_input_event(Web::PageId page_id, u64 event_id, Web::EventResult event_was_handled) override;
+    virtual void after_context_registration(u64) override;
     virtual Web::CompositorContextId allocate_compositor_context_id(Web::PagePresentationRegistration) override;
     virtual Web::HTML::CrossProcessId allocate_cross_process_id() override;
     virtual Web::HTML::CrossProcessId allocate_navigable_id() override;

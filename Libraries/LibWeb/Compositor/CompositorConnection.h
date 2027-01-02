@@ -52,7 +52,7 @@ class WEB_API CompositorConnection {
 
 public:
     // The client has to outlive the connection, or have it stop telling the client.
-    static ErrorOr<NonnullRefPtr<CompositorConnection>> create(IPC::ChannelEnd<CompositorWebContentClientEndpoint> const&, CompositorConnectionClient&);
+    static ErrorOr<NonnullRefPtr<CompositorConnection>> create(IPC::ChannelEnd<CompositorWebContentClientEndpoint> const&, CompositorConnectionClient&, u64 registration = 0);
 
     void ref() const;
     void unref() const;
@@ -65,6 +65,7 @@ public:
     void stop_telling_client() const;
     // Has the Paint thread present frames through this connection from now on.
     void present_frames() const;
+    void after_context_registration(u64) const;
     void set_delay_before_decoding_still_images_smaller_for_testing(Optional<u32> delay_in_milliseconds) const;
 };
 

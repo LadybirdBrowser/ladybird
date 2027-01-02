@@ -5,6 +5,8 @@
 
 endpoint CompositorPresentationServer
 {
+    after_context_registration(u64 registration) =|
+
     handle_and_dispatch_key_event(Web::CompositorContextId context_id, u64 dispatch_id, Web::KeyEvent event, bool allow_keyboard_scroll) =|
     handle_and_dispatch_pinch_event(Web::CompositorContextId context_id, Web::PinchEvent event) =|
     handle_and_dispatch_mouse_event(Web::CompositorContextId context_id, Web::MouseEvent event) =|

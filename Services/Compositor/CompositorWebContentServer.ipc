@@ -16,6 +16,8 @@
 
 endpoint CompositorWebContentServer
 {
+    after_context_registration(u64 registration) =|
+
     add_video_sink(Media::VideoSinkHandle video_sink_handle, Compositing::VideoFramePresentationPage presentation_page) =|
     remove_video_sink(Media::VideoSinkHandle video_sink_handle) =|
     register_video_frame(Compositing::VideoFramePlanes planes) => (u64 generation)

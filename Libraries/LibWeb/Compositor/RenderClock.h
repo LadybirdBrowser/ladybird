@@ -17,7 +17,7 @@ class RenderClockClientEndpoint;
 namespace Web::Compositor {
 
 // Has the clock ask the compositor for display ticks over the channel, in place of the previous one.
-WEB_API void attach_render_clock(IPC::ChannelEnd<RenderClockClientEndpoint> const&);
+WEB_API void attach_render_clock(IPC::ChannelEnd<RenderClockClientEndpoint> const&, u64 registration);
 
 // The link hears of the context's next display tick, or of a refusal where none can come.
 WEB_API void wait_for_display_tick(CompositorContextId, HTML::DedicatedWorkerThreadLink&);

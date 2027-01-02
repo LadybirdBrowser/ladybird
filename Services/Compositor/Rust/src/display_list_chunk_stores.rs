@@ -28,9 +28,13 @@ pub struct DisplayListChunkStores {
 
 #[derive(Default)]
 struct StoreState {
-    clients: HashMap<WebContentClientId, HashMap<CompositorContextId, ContextChunks>>,
-    /// Contexts that were destroyed: what a client still sends for one goes nowhere. The id of one comes back only for a
-    /// process that lost its connection, once the client at the other end of that is forgotten.
+    clients: HashMap<WebContentClientId, ClientChunks>,
+}
+
+#[derive(Default)]
+struct ClientChunks {
+    contexts: HashMap<CompositorContextId, ContextChunks>,
+    // A replacement connection can send chunks for the same ID before the Hub recreates the context.
     destroyed_contexts: HashSet<CompositorContextId>,
 }
 
@@ -40,10 +44,11 @@ impl StoreState {
         client: WebContentClientId,
         context: CompositorContextId,
     ) -> Option<&mut HashMap<CompositorContextId, ContextChunks>> {
-        if self.destroyed_contexts.contains(&context) {
+        let client = self.clients.get_mut(&client)?;
+        if client.destroyed_contexts.contains(&context) {
             return None;
         }
-        self.clients.get_mut(&client)
+        Some(&mut client.contexts)
     }
 }
 
@@ -68,9 +73,13 @@ impl DisplayListChunkStores {
         drop(chunks);
     }
 
-    /// Whether `context` was destroyed, so that what a client sent for it went nowhere, or goes nowhere now.
-    pub fn context_was_destroyed(&self, context: CompositorContextId) -> bool {
-        self.state.lock().unwrap().destroyed_contexts.contains(&context)
+    pub fn context_was_destroyed(&self, client: WebContentClientId, context: CompositorContextId) -> bool {
+        self.state
+            .lock()
+            .unwrap()
+            .clients
+            .get(&client)
+            .is_none_or(|client| client.destroyed_contexts.contains(&context))
     }
 
     /// Takes in the display list `client` sent for `context`, which names `chunks_in_paint_order` and carries `sent`:
@@ -101,21 +110,20 @@ impl DisplayListChunkStores {
         result.map(Some)
     }
 
-    /// Takes in what is sent for `context` from now on, also where one with its id was destroyed before.
-    pub fn begin_context(&self, context: CompositorContextId) {
-        self.state.lock().unwrap().destroyed_contexts.remove(&context);
+    pub fn begin_context(&self, client: WebContentClientId, context: CompositorContextId) {
+        if let Some(client) = self.state.lock().unwrap().clients.get_mut(&client) {
+            client.destroyed_contexts.remove(&context);
+        }
     }
 
-    /// Forgets the chunks every client sent for `context`, which was destroyed.
-    pub fn forget_context(&self, context: CompositorContextId) {
+    pub fn forget_context(&self, client: WebContentClientId, context: CompositorContextId) {
         let removed = {
             let mut state = self.state.lock().unwrap();
-            state.destroyed_contexts.insert(context);
-            state
-                .clients
-                .values_mut()
-                .filter_map(|contexts| contexts.remove(&context))
-                .collect::<Vec<_>>()
+            let Some(client) = state.clients.get_mut(&client) else {
+                return;
+            };
+            client.destroyed_contexts.insert(context);
+            client.contexts.remove(&context)
         };
         drop(removed);
     }
@@ -259,12 +267,37 @@ mod tests {
         stores
             .take_in(client, context, receive_test_chunks(&[&first]), &[first.id])
             .unwrap();
-        stores.forget_context(context);
+        stores.forget_context(client, context);
         assert!(
             stores
                 .take_in(client, context, Vec::new(), &[first.id])
                 .unwrap()
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn a_replacement_client_can_send_chunks_before_the_context_is_recreated() {
+        let client = WebContentClientId(1);
+        let replacement = WebContentClientId(2);
+        let context = CompositorContextId(7);
+        let stores = DisplayListChunkStores::default();
+        stores.register_client(client);
+        stores.forget_context(client, context);
+        stores.register_client(replacement);
+        let first = chunk(0);
+        let received = stores
+            .take_in(replacement, context, receive_test_chunks(&[&first]), &[first.id])
+            .unwrap();
+        assert!(received.is_some());
+        stores.begin_context(replacement, context);
+        assert!(stores.context_was_destroyed(client, context));
+        assert!(!stores.context_was_destroyed(replacement, context));
+        assert!(
+            stores
+                .take_in(replacement, context, Vec::new(), &[first.id])
+                .unwrap()
+                .is_some()
         );
     }
 
