@@ -439,6 +439,7 @@ impl Op<'_> {
             Op::TypedArrayDataAddress => OpInfo::pure(I::POINTER),
             Op::CheckTypedArrayStorage => OpInfo::check(ExitKind::OutOfBounds, I::POINTER),
             Op::CheckLoopLimit => OpInfo::pure(I::INT32_2).exiting(ExitKind::Hoisted),
+            Op::CheckSliceLimit => OpInfo::pure(I::INT32_2).exiting(ExitKind::SliceBounds),
             Op::CheckBounds => OpInfo::check(ExitKind::OutOfBounds, I::INT32_2),
             Op::CheckBothBounds => OpInfo::check(ExitKind::OutOfBounds, I::INT32_3),
             Op::CheckTypedArrayBounds => {

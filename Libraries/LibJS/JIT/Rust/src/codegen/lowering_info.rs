@@ -482,7 +482,7 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
             ..plain.with_immediate(0)
         },
         Op::CheckTypedArrayStorage => plain,
-        Op::CheckBounds | Op::CheckLoopLimit => plain.with_immediate(0).with_anywhere(1),
+        Op::CheckBounds | Op::CheckLoopLimit | Op::CheckSliceLimit => plain.with_immediate(0).with_anywhere(1),
         Op::CheckBothBounds | Op::CheckTypedArrayBounds => plain.with_immediate(0),
         Op::LoadElementAt { kind } => plain.with_immediate(1).keeping_typed_array_alive(*kind),
         // The elements or the element address. Stores of integer and tagged constants store immediates.

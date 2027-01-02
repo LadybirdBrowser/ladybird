@@ -462,6 +462,7 @@ fn portable_exit_kind(kind: ExitKind) -> Option<u8> {
         | ExitKind::BadType
         | ExitKind::Uninitialized
         | ExitKind::Hoisted
+        | ExitKind::SliceBounds
         | ExitKind::LegacyArgumentsRead
         | ExitKind::UnstableShape => Some(kind as u8),
     }
@@ -641,6 +642,7 @@ fn seen_slot<'f>(feedback: &'f ExecutableFeedback, bytecode: &[u8], pc: u32, kin
         | ExitKind::ArgumentsIndex
         | ExitKind::Uninitialized
         | ExitKind::Hoisted
+        | ExitKind::SliceBounds
         | ExitKind::Invalidated
         | ExitKind::Interrupted
         | ExitKind::LegacyArgumentsRead
