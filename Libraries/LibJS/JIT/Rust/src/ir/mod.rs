@@ -1132,6 +1132,11 @@ define_ops! {
         AllocateEnvironment {
             layout: u32,
         },
+        /// Like `AllocateEnvironment`, but the function environment of the
+        /// running frame, with the `this` value in input 1.
+        AllocateFunctionEnvironment {
+            layout: u32,
+        },
         /// `Array.prototype.slice.call(arguments, start)` with the running
         /// frame's arguments object, which was never created, and the start in
         /// input 0: an array of the passed arguments from `start` on, made by

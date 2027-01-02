@@ -761,7 +761,8 @@ pub struct DirectCallTarget {
     pub closures: bool,
 }
 
-/// A `DeclarativeEnvironment` for `CreateLexicalEnvironment` or `CreateVariableEnvironment`.
+/// A `DeclarativeEnvironment` for `CreateLexicalEnvironment`, `CreateVariableEnvironment` or
+/// `CreateFunctionEnvironment`. The last one makes a `FunctionEnvironment` if it binds a this value.
 /// The words include the initial values.
 /// The parent and pointer into the cell are supplied at allocation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -775,6 +776,15 @@ pub struct LexicalEnvironmentTemplateSnapshot {
     pub binding_values_offset: u32,
     pub outer_offset: u32,
     pub shape: Option<CellId>,
+    /// For a `FunctionEnvironment`, whose function and `this` value are supplied at allocation too.
+    pub function_fields: Option<FunctionEnvironmentFields>,
+}
+
+/// Where a `FunctionEnvironment` has the fields that differ between calls. Its template has no new target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FunctionEnvironmentFields {
+    pub this_value_offset: u32,
+    pub function_object_offset: u32,
 }
 
 /// A `FunctionEnvironment` or `DeclarativeEnvironment` like the ones calls of a function get (see
@@ -2087,6 +2097,10 @@ pub struct RuntimeInfo {
     /// environment) creates, for JIT code that cannot allocate it itself
     /// (see `LexicalEnvironmentTemplateSnapshot`), or 0.
     pub create_lexical_environment: u64,
+    /// `Environment* libjs_jit_create_function_environment(VM*, Environment* parent, u64 this_value, u32 layout)`: what
+    /// `CreateFunctionEnvironment` with a `this` value creates for the running frame, for JIT code that cannot allocate
+    /// it itself.
+    pub create_function_environment: u64,
     /// `u64 asm_helper_strictly_equals(u64 encoded_lhs, u64 encoded_rhs)`, returning 0 or 1.
     pub strictly_equals: u64,
     /// `i32 libjs_jit_string_order(PrimitiveString*, PrimitiveString*)`, returning -1, 0 or 1.

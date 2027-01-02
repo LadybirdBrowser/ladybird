@@ -530,6 +530,7 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         Op::AllocateFunction { .. } => plain.with_temps(2).saving_registers(),
         // The environment and a value.
         Op::AllocateEnvironment { .. } => plain.with_temps(2).saving_registers(),
+        Op::AllocateFunctionEnvironment { .. } => plain.with_immediate(1).with_temps(2).saving_registers(),
         Op::SliceArguments => LoweringInfo {
             inputs: InputConstraints::all(InputConstraint::Fixed(FixedRegister::Argument(2)), 1),
             output: OutputConstraint::Return,

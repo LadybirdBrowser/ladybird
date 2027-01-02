@@ -1865,13 +1865,13 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             Instruction::CreateFunctionEnvironment {
                 dst,
                 outer,
-                this_value: None,
+                this_value,
                 layout,
                 ..
             } => {
                 let address = self.frame_field(FrameField::LexicalEnvironment)?;
                 let parent = self.emit(Op::BoxCell, &[address], Some(Repr::Tagged));
-                if !self.try_build_create_environment_in(dst, parent, layout, Op::SetLexicalEnvironment)? {
+                if !self.try_build_create_environment_in(dst, parent, this_value, layout, Op::SetLexicalEnvironment)? {
                     return Ok(None);
                 }
                 self.write(outer, parent)?;

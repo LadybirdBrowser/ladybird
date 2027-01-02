@@ -28,9 +28,9 @@ use crate::runtime::abstract_operations::{
     call, function_with_frame_as_this_environment, get_this_environment, new_object_environment,
     new_private_environment, perform_import_call,
 };
-use crate::runtime::completion::{Must, ThrowCompletionOr};
+use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::declarative_environment::DeclarativeEnvironment;
-use crate::runtime::environment::{Environment, InitializeBindingHint, ThisBindingStatus};
+use crate::runtime::environment::{Environment, InitializeBindingHint};
 use crate::runtime::environment_coordinate::EnvironmentCoordinate;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -930,20 +930,10 @@ pub fn create_function_environment(
 ) -> SlowPathControl {
     let context = vm.running_execution_context_ref();
     let outer = running_lexical_environment(vm);
-    let shape = vm.current_executable().environment_shape(instruction.layout);
     let environment: Gc<DeclarativeEnvironment> = if instruction.this_value.get().is_some() {
-        let environment = FunctionEnvironment::create(vm, Some(outer), shape);
-        environment.set_function_object(
-            context
-                .function
-                .get()
-                .expect("the code of a function runs in its frame"),
-        );
-        environment.set_this_binding_status(ThisBindingStatus::Uninitialized);
-        environment.set_new_target(context.new_target.get());
-        environment.bind_this_value(vm, values.this_value).must();
-        environment.upcast()
+        FunctionEnvironment::create_for_running_frame(vm, outer, values.this_value, instruction.layout).upcast()
     } else {
+        let shape = vm.current_executable().environment_shape(instruction.layout);
         DeclarativeEnvironment::create_with_shape(vm, Some(outer), shape)
     };
     values.outer = Value::from_environment(outer);

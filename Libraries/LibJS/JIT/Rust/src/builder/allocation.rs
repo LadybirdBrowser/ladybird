@@ -247,14 +247,16 @@ impl GraphBuilder<'_, '_> {
                 (parent, Op::SetLexicalAndVariableEnvironment)
             }
         };
-        self.try_build_create_environment_in(dst, parent, layout, install)
+        self.try_build_create_environment_in(dst, parent, None, layout, install)
     }
 
-    /// Allocates an environment inside `parent`, which `install` makes the running one.
+    /// Allocates an environment inside `parent`, which `install` makes the running one. It is the function environment
+    /// of the frame if there is a `this_value`.
     pub(super) fn try_build_create_environment_in(
         &mut self,
         dst: Operand,
         parent: NodeId,
+        this_value: Option<Operand>,
         layout: u32,
         install: Op<'static>,
     ) -> Result<bool, CompileFailure> {
@@ -267,10 +269,23 @@ impl GraphBuilder<'_, '_> {
         else {
             return Ok(false);
         };
+        if template.function_fields.is_some() != this_value.is_some() {
+            return Ok(false);
+        }
         if let Some(shape) = template.shape {
             self.embed(shape);
         }
-        let environment = self.emit(Op::AllocateEnvironment { layout }, &[parent], Some(Repr::Tagged));
+        let environment = match this_value {
+            Some(this_value) => {
+                let this_value = self.read(this_value)?;
+                self.emit(
+                    Op::AllocateFunctionEnvironment { layout },
+                    &[parent, this_value],
+                    Some(Repr::Tagged),
+                )
+            }
+            None => self.emit(Op::AllocateEnvironment { layout }, &[parent], Some(Repr::Tagged)),
+        };
         let address = self.emit(install, &[environment], Some(Repr::Pointer));
         self.frame.set_field(FrameField::LexicalEnvironment, address);
         self.write(dst, environment)?;
@@ -432,6 +447,7 @@ mod tests {
             binding_values_offset: 48,
             outer_offset: 16,
             shape: Some(SHAPE),
+            function_fields: None,
         };
         // NB: Layout 1 has no template.
         snapshot.executables[0].lexical_environment_templates = snapshot.add(&[Some(template), None]);

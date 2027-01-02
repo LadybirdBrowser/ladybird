@@ -467,6 +467,8 @@ impl Code {
 pub struct LazyEnvironment {
     /// The first of the locals that hold the bindings as long as there is no environment, which come last.
     pub first_local: u32,
+    /// The layout of the environment of the function, if it also has the this value.
+    pub layout_with_this_value: Option<u32>,
     /// The environment of the variables, if that of the function only has the parameters.
     pub variable_environment: Option<VariableEnvironment>,
     /// The parts of the code, in order, that may run after the environment was created.
@@ -1059,6 +1061,7 @@ impl Generator<'_> {
         self.coerces_this |= this_value.is_some() && !self.strict;
         self.context.scope.lazy_environment = Some(LazyEnvironment {
             first_local,
+            layout_with_this_value: this_value.map(|_| layout),
             variable_environment: variable_environment.map(|(register, _)| {
                 debug_assert!(register.is_register() && register.index() >= Register::RESERVED_COUNT);
                 VariableEnvironment {
