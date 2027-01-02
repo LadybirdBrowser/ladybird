@@ -64,6 +64,11 @@ void TestWebView::reset_geolocation_emulated_position()
     geolocation_settings_changed();
 }
 
+void TestWebView::grant_microphone(URL::Origin const& origin)
+{
+    session().permission_manager->set_decision(Web::Permissions::PermissionName::Microphone, origin, WebView::PermissionDecision::Allow);
+}
+
 // Permissions live in the UI process, and outlive the test that changed them. Each test has an origin of its own, and
 // tests run concurrently, so only this test's origin is reset.
 void TestWebView::reset_permissions()
