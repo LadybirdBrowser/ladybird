@@ -23,10 +23,10 @@ use libcompositing_rust::scrolling::{
 };
 use libcore_rust::process::terminate_immediately;
 use libipc_rust::cpp_connection::CppConnection;
-use libipc_rust::wire::{Decode, Encode, EndpointMessage, SyncMessage, Utf8String};
+use libipc_rust::wire::{AsyncMessage, Decode, Encode, EndpointMessage, SyncMessage, Utf8String};
 use libjs_rust::api::{
-    Array, CellRoot, DEFAULT_ATTRIBUTES, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc,
-    GcRefCell, MarkedVec, Object, PropertyKey, Realm, Strict, Throw, Trace, Utf16View, Value, Vm, can_be_held_weakly,
+    Array, CellRoot, DEFAULT_ATTRIBUTES, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, GcRefCell, MarkedVec,
+    Object, PropertyKey, Realm, Strict, Throw, Trace, Utf16View, Value, Vm, can_be_held_weakly,
     compile_function_now as js_compile_function_now, functions_share_code as js_functions_share_code, wrappable_of,
 };
 use libscreencapture_rust::ipc_types::{
@@ -50,7 +50,6 @@ use crate::animations::animation_timeline::{AnyAnimationTimeline, timeline_objec
 use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{BufferSource, ByteString, CppInterface, UsvString, window_proxy_from_object};
-use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::dom_node::{DomNode, wrap_node_in_realm, wrap_wrappable, wrapped_cpp_object};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::event_target::CppEventTarget;
@@ -263,17 +262,6 @@ pub(crate) struct InternalMediaSessionActionDetails {
 }
 
 unsafe extern "C" {
-    /// Has the page client of the window make the request of a test that the browser answers later, with the action
-    /// and the argument, AK::Utf16Strings that the caller gives up. The answer, an AK::Utf16String that the callee
-    /// gives up, calls back with the cell, which lives until then.
-    fn web_page_client_request_extension_change_for_testing(
-        window: NonNull<c_void>,
-        action: usize,
-        argument: usize,
-        cell: *mut c_void,
-        on_answer: unsafe extern "C" fn(*mut c_void, usize),
-    );
-
     /// A classic script of the source, an AK::Utf16String that the caller gives up, of the realm, which the global
     /// object of the settings object has in a wrapper world other than the main one.
     fn web_internals_create_world_script(
@@ -912,40 +900,34 @@ impl PendingAnswer {
     }
 }
 
-unsafe extern "C" fn did_answer(pending: *mut c_void, answer: usize) {
-    // SAFETY: LibWeb passes the cell that ask() made, which it kept alive, and gives up the answer.
-    let (vm, pending, answer) = unsafe {
-        (
-            vm_of_cell(pending),
-            &*pending.cast::<EmbedderCell<PendingAnswer>>(),
-            Utf16String::from_raw_owned(answer),
-        )
-    };
-    pending.resolve(vm, answer);
-}
-
-/// Has the browser carry out the request of a test that it answers later, and gives the promise that its answer
-/// resolves, as script of the world of the call sees it, see PageClient::page_did_request_extension_change_for_testing().
-fn ask<'w>(cx: &BrandedCallContext<'w>, action: &str, argument: Utf16String) -> world::Promise<'w> {
-    ask_with_action(cx, Utf16String::from_utf8(action), argument)
-}
-
-fn ask_with_action<'w>(cx: &BrandedCallContext<'w>, action: Utf16String, argument: Utf16String) -> world::Promise<'w> {
+/// The promise that the answer of the Browser to the request of a test resolves.
+fn promise_of_answer<'w, Request>(
+    cx: &BrandedCallContext<'w>,
+    request: impl FnOnce(u64) -> Request,
+    answer: impl FnOnce(Request::Response) -> Utf8String + 'static,
+) -> world::Promise<'w>
+where
+    Request: AsyncMessage<Endpoint = web_content_client::Endpoint>,
+{
+    let vm = Vm::of_this_thread();
     let pending = PendingAnswer::new(cx);
     let promise = pending.promise;
-    let pending = PENDING_ANSWER_CLASS.allocate(cx.vm(), |_| pending);
-    // SAFETY: The window and the cell are live, the callee takes the strings, and the function that it hands the page
-    //         client keeps the cell alive until the answer calls back.
-    unsafe {
-        web_page_client_request_extension_change_for_testing(
-            window(cx),
-            action.into_raw(),
-            argument.into_raw(),
-            pending.as_ptr().cast(),
-            did_answer,
-        );
-    }
+    let pending = CellRoot::new(PENDING_ANSWER_CLASS.allocate(vm, |_| pending));
+    let client = &page(cx).client;
+    client.request_from_browser(request(client.id()), move |response| {
+        let answer = response.map_or_else(|| "The page is gone".into(), answer);
+        pending.cell().resolve(vm, utf16(&answer));
+    });
     promise.load(cx)
+}
+
+fn change_extensions<'w>(cx: &BrandedCallContext<'w>, action: &str, argument: &Utf16String) -> world::Promise<'w> {
+    let request = |page_id| DidRequestExtensionChangeForTesting {
+        page_id,
+        action: action.into(),
+        argument: utf8(argument),
+    };
+    promise_of_answer(cx, request, |response| response.answer)
 }
 
 /// The state of the page of the window of the Internals object.
@@ -2041,7 +2023,7 @@ impl Internals {
     ) -> WebIdlResult<world::Promise<'w>> {
         let prefix = Utf16String::from_utf8("permission-");
         let action = Utf16String::from_units_concatenation([prefix.as_units(), answer.as_units()]);
-        Ok(ask_with_action(cx, action, id))
+        Ok(change_extensions(cx, &action.to_utf8(), &id))
     }
 
     pub(crate) fn change_history_for_testing<'w>(
@@ -2072,7 +2054,7 @@ impl Internals {
             pending.resolve(cx.vm(), Utf16String::from_utf8("Unknown action"));
             return Ok(pending.promise.load(cx));
         }
-        Ok(ask_with_action(cx, action, json))
+        Ok(change_extensions(cx, &action.to_utf8(), &json))
     }
 
     pub(crate) fn set_test_timeout(&self, cx: &BrandedCallContext<'_>, milliseconds: f64) -> WebIdlResult<()> {
@@ -2574,7 +2556,7 @@ impl Internals {
         cx: &mut BrandedCallContext<'w>,
         name: Utf16String,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(cx, "load", name))
+        Ok(change_extensions(cx, "load", &name))
     }
 
     pub(crate) fn unload_extension<'w>(
@@ -2582,7 +2564,7 @@ impl Internals {
         cx: &mut BrandedCallContext<'w>,
         id: Utf16String,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(cx, "unload", id))
+        Ok(change_extensions(cx, "unload", &id))
     }
 
     pub(crate) fn enable_extension<'w>(
@@ -2590,7 +2572,7 @@ impl Internals {
         cx: &mut BrandedCallContext<'w>,
         id: Utf16String,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(cx, "enable", id))
+        Ok(change_extensions(cx, "enable", &id))
     }
 
     pub(crate) fn set_extension_idle_time_for_testing<'w>(
@@ -2601,7 +2583,7 @@ impl Internals {
     ) -> WebIdlResult<world::Promise<'w>> {
         let prefix = text(format_args!("{seconds} "));
         let argument = Utf16String::from_units_concatenation([prefix.as_units(), id.as_units()]);
-        Ok(ask(cx, "idle-time", argument))
+        Ok(change_extensions(cx, "idle-time", &argument))
     }
 
     pub(crate) fn set_extension_private_browsing_allowed<'w>(
@@ -2610,7 +2592,11 @@ impl Internals {
         id: Utf16String,
         allowed: bool,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(cx, if allowed { "allow-private" } else { "deny-private" }, id))
+        Ok(change_extensions(
+            cx,
+            if allowed { "allow-private" } else { "deny-private" },
+            &id,
+        ))
     }
 
     pub(crate) fn extension_uninstall_url<'w>(
@@ -2618,7 +2604,7 @@ impl Internals {
         cx: &mut BrandedCallContext<'w>,
         id: Utf16String,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(cx, "uninstall-url", id))
+        Ok(change_extensions(cx, "uninstall-url", &id))
     }
 
     pub(crate) fn forget_extension_and_load_again<'w>(
@@ -2626,7 +2612,7 @@ impl Internals {
         cx: &mut BrandedCallContext<'w>,
         id: Utf16String,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(cx, "forget-and-load", id))
+        Ok(change_extensions(cx, "forget-and-load", &id))
     }
 
     pub(crate) fn restart_extension_as_at_browser_start<'w>(
@@ -2634,7 +2620,7 @@ impl Internals {
         cx: &mut BrandedCallContext<'w>,
         id: Utf16String,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(cx, "restart-at-start", id))
+        Ok(change_extensions(cx, "restart-at-start", &id))
     }
 
     pub(crate) fn start_extension_background_page<'w>(
@@ -2642,14 +2628,14 @@ impl Internals {
         cx: &mut BrandedCallContext<'w>,
         id: Utf16String,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(cx, "start-background", id))
+        Ok(change_extensions(cx, "start-background", &id))
     }
 
     pub(crate) fn extension_request_held_at_start<'w>(
         &self,
         cx: &mut BrandedCallContext<'w>,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(cx, "wait-held", Utf16String::default()))
+        Ok(change_extensions(cx, "wait-held", &Utf16String::default()))
     }
 
     pub(crate) fn no_extension_event_waits_for_request<'w>(
@@ -2657,7 +2643,7 @@ impl Internals {
         cx: &mut BrandedCallContext<'w>,
         url: UsvString,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(cx, "wait-no-event", url.into()))
+        Ok(change_extensions(cx, "wait-no-event", &url.into()))
     }
 
     pub(crate) fn click_extension_action<'w>(
@@ -2669,7 +2655,7 @@ impl Internals {
     ) -> WebIdlResult<world::Promise<'w>> {
         let prefix = text(format_args!("{button} {modifiers} "));
         let argument = Utf16String::from_units_concatenation([prefix.as_units(), id.as_units()]);
-        Ok(ask(cx, "click-action", argument))
+        Ok(change_extensions(cx, "click-action", &argument))
     }
 
     pub(crate) fn set_extension_pinned<'w>(
@@ -2678,7 +2664,11 @@ impl Internals {
         id: Utf16String,
         pinned: bool,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(cx, if pinned { "pin-action" } else { "unpin-action" }, id))
+        Ok(change_extensions(
+            cx,
+            if pinned { "pin-action" } else { "unpin-action" },
+            &id,
+        ))
     }
 
     pub(crate) fn extension_omnibox_for_testing<'w>(
@@ -2692,7 +2682,7 @@ impl Internals {
             ak::Utf16StringUnits::Ascii(b" "),
             query.as_units(),
         ]);
-        Ok(ask(cx, "omnibox", argument))
+        Ok(change_extensions(cx, "omnibox", &argument))
     }
 
     pub(crate) fn extension_action_state<'w>(
@@ -2700,7 +2690,7 @@ impl Internals {
         cx: &mut BrandedCallContext<'w>,
         id: Utf16String,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(cx, "action-state", id))
+        Ok(change_extensions(cx, "action-state", &id))
     }
 
     pub(crate) fn extension_background_page_loaded<'w>(
@@ -2708,7 +2698,7 @@ impl Internals {
         cx: &mut BrandedCallContext<'w>,
         id: Utf16String,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(cx, "wait", id))
+        Ok(change_extensions(cx, "wait", &id))
     }
 
     pub(crate) fn set_vertical_tabs_enabled_for_testing<'w>(
@@ -2716,11 +2706,8 @@ impl Internals {
         cx: &mut BrandedCallContext<'w>,
         enabled: bool,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(
-            cx,
-            if enabled { "vertical-tabs" } else { "horizontal-tabs" },
-            Utf16String::default(),
-        ))
+        let action = if enabled { "vertical-tabs" } else { "horizontal-tabs" };
+        Ok(change_extensions(cx, action, &Utf16String::default()))
     }
 
     pub(crate) fn set_window_startup_for_testing<'w>(
@@ -2728,11 +2715,8 @@ impl Internals {
         cx: &mut BrandedCallContext<'w>,
         starting: bool,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(
-            cx,
-            if starting { "window-starting" } else { "window-started" },
-            Utf16String::default(),
-        ))
+        let action = if starting { "window-starting" } else { "window-started" };
+        Ok(change_extensions(cx, action, &Utf16String::default()))
     }
 
     pub(crate) fn report_window_for_testing<'w>(
@@ -2740,14 +2724,14 @@ impl Internals {
         cx: &mut BrandedCallContext<'w>,
         report: Utf16String,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(cx, "window-report", report))
+        Ok(change_extensions(cx, "window-report", &report))
     }
 
     pub(crate) fn window_request_for_testing<'w>(
         &self,
         cx: &mut BrandedCallContext<'w>,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(cx, "window-request", Utf16String::default()))
+        Ok(change_extensions(cx, "window-request", &Utf16String::default()))
     }
 
     pub(crate) fn answer_window_request_for_testing<'w>(
@@ -2755,14 +2739,14 @@ impl Internals {
         cx: &mut BrandedCallContext<'w>,
         answer: Utf16String,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(cx, "window-request-done", answer))
+        Ok(change_extensions(cx, "window-request-done", &answer))
     }
 
     pub(crate) fn hold_tab_placement_for_testing<'w>(
         &self,
         cx: &mut BrandedCallContext<'w>,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(cx, "tab-placement-hold", Utf16String::default()))
+        Ok(change_extensions(cx, "tab-placement-hold", &Utf16String::default()))
     }
 
     pub(crate) fn release_tab_placement_for_testing<'w>(
@@ -2770,7 +2754,7 @@ impl Internals {
         cx: &mut BrandedCallContext<'w>,
         tab_id: Utf16String,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(cx, "tab-placement-release", tab_id))
+        Ok(change_extensions(cx, "tab-placement-release", &tab_id))
     }
 
     pub(crate) fn extension_menu_items_for_testing<'w>(
@@ -2778,7 +2762,7 @@ impl Internals {
         cx: &mut BrandedCallContext<'w>,
         context: Utf16String,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(cx, "menu-items", context))
+        Ok(change_extensions(cx, "menu-items", &context))
     }
 
     pub(crate) fn extension_menu_item_click_for_testing<'w>(
@@ -2787,7 +2771,11 @@ impl Internals {
         id: u64,
         modifiers: u32,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(cx, "menu-click", text(format_args!("{id} {modifiers}"))))
+        Ok(change_extensions(
+            cx,
+            "menu-click",
+            &text(format_args!("{id} {modifiers}")),
+        ))
     }
 
     pub(crate) fn before_unload_prompt_requested<'w>(
@@ -2795,7 +2783,7 @@ impl Internals {
         cx: &mut BrandedCallContext<'w>,
         origin: Utf16String,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(cx, "beforeunload-prompted", origin))
+        Ok(change_extensions(cx, "beforeunload-prompted", &origin))
     }
 
     pub(crate) fn hold_before_unload_prompts<'w>(
@@ -2803,7 +2791,7 @@ impl Internals {
         cx: &mut BrandedCallContext<'w>,
         origin: Utf16String,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(cx, "beforeunload-hold", origin))
+        Ok(change_extensions(cx, "beforeunload-hold", &origin))
     }
 
     pub(crate) fn wait_for_before_unload_prompt<'w>(
@@ -2811,7 +2799,7 @@ impl Internals {
         cx: &mut BrandedCallContext<'w>,
         origin: Utf16String,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(cx, "beforeunload-wait", origin))
+        Ok(change_extensions(cx, "beforeunload-wait", &origin))
     }
 
     pub(crate) fn answer_before_unload_prompt<'w>(
@@ -2820,15 +2808,12 @@ impl Internals {
         origin: Utf16String,
         accept: bool,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(
-            cx,
-            if accept {
-                "beforeunload-accept"
-            } else {
-                "beforeunload-refuse"
-            },
-            origin,
-        ))
+        let action = if accept {
+            "beforeunload-accept"
+        } else {
+            "beforeunload-refuse"
+        };
+        Ok(change_extensions(cx, action, &origin))
     }
 
     pub(crate) fn open_extension_popup<'w>(
@@ -2836,7 +2821,14 @@ impl Internals {
         cx: &mut BrandedCallContext<'w>,
         extension_id: Utf16String,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(cx, "open-popup", extension_id))
+        Ok(promise_of_answer(
+            cx,
+            |page_id| DidRequestOpenExtensionPopupForTesting {
+                page_id,
+                extension_id: utf8(&extension_id),
+            },
+            |response| response.answer,
+        ))
     }
 
     pub(crate) fn extension_popup_state_change<'w>(
@@ -2844,7 +2836,14 @@ impl Internals {
         cx: &mut BrandedCallContext<'w>,
         state: Utf16String,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(cx, "popup-state-change", state))
+        Ok(promise_of_answer(
+            cx,
+            |page_id| DidRequestExtensionPopupStateChangeForTesting {
+                page_id,
+                state: utf8(&state),
+            },
+            |response| response.answer,
+        ))
     }
 
     pub(crate) fn pinch(
