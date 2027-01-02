@@ -1488,7 +1488,7 @@ pub struct ElementCore {
     html_element_state: Cell<u8>,
     /// The CSSOM object of the declarations of the element's style attribute, from the first time it is asked for.
     /// https://drafts.csswg.org/cssom/#dom-elementcssinlinestyle-style
-    #[snapshot(refused = "the style object of an element")]
+    #[snapshot(made_again = "by its attribute, see objects_of_attributes()")]
     inline_style: InterfaceCellMember,
     /// The cached language of the element, see language.rs.
     #[snapshot(made_again = "a cache")]
@@ -1570,7 +1570,7 @@ impl InstalledStyleField {
 #[derive(Default, Trace, SnapshotInParts)]
 pub(super) struct ElementRareCore {
     /// https://dom.spec.whatwg.org/#dom-element-classlist
-    #[snapshot(refused = "the classList of an element")]
+    #[snapshot(made_again = "by its attribute, see objects_of_attributes()")]
     pub(super) class_list: InterfaceCellMember,
     /// https://drafts.css-houdini.org/css-typed-om-1/#dom-elementcssinlinestyle-attributestylemap
     #[snapshot(refused = "the attributeStyleMap of an element")]

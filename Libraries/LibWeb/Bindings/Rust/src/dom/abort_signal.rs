@@ -14,6 +14,7 @@ use libjs_rust::api::{
     EmbedderCell, Gc, GcRefCell, GcWeak, MarkedVec, NativeFunction, OwnedExecutionContext, Realm, RecordedCell, Throw,
     Trace, Value, Vm, call,
 };
+use libsnapshot_rust::{SnapshotInParts, Writer};
 
 use crate::bindings::event_target::{CppEventTarget, EventListenerListChanged, WeakCppEventTarget};
 use crate::bindings::global_object::window_or_worker_global_scope_from_global_object;
@@ -148,7 +149,51 @@ impl EventListenerListChanged for AbortSignal {
     }
 }
 
+/// The record of the signal has the rest, see SavedAbortSignal.
+impl SnapshotInParts for AbortSignal {
+    fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
+        let Self {
+            event_target: _,
+            abort_reason: _,
+            abort_algorithms,
+            live_abort_algorithms_after_pruning: _,
+            next_abort_algorithm_id: _,
+            source_signals,
+            dependent_signals,
+            live_dependent_signals_after_pruning: _,
+            kept_dependent_signals: _,
+            kept_by_source_signals: _,
+            dependent,
+        } = self;
+        let only_removes_event_listeners = abort_algorithms.borrow().iter().all(|(_, algorithm)| {
+            matches!(algorithm, AbortAlgorithm::RemoveEventListener { .. }) || algorithm.is_dead()
+        });
+        if !only_removes_event_listeners {
+            writer.refuse("something that an AbortSignal can stop");
+        }
+        if dependent.get() || !source_signals.borrow().is_empty() {
+            writer.refuse("an AbortSignal that other signals abort");
+        }
+        if dependent_signals.borrow().iter().any(|signal| signal.get().is_some()) {
+            writer.refuse("an AbortSignal that aborts other signals");
+        }
+    }
+}
+
 impl AbortSignal {
+    pub(crate) fn event_target(&self) -> &CppEventTarget {
+        &self.event_target
+    }
+
+    pub(crate) fn abort_algorithms(&self) -> &GcRefCell<Vec<(u64, AbortAlgorithm)>> {
+        &self.abort_algorithms
+    }
+
+    /// Gives the signal of a page that is loaded the reason that it was aborted with, which happened before.
+    pub(crate) fn restore_abort_reason(&self, reason: StoredValue) {
+        self.abort_reason.set(reason);
+    }
+
     pub(crate) fn create(vm: &Vm) -> Ref<Self> {
         allocate(vm, |_| Self {
             event_target: CppEventTarget::new(),

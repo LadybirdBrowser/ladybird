@@ -10,6 +10,7 @@
 
 use ak::{Utf16FlyString, Utf16String, Utf16StringBuilder};
 use libjs_rust::api::{Trace, Utf16View, Vm};
+use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
@@ -27,6 +28,10 @@ impl Wrappable for DOMStringMap {}
 impl DOMStringMap {
     pub(crate) fn create(vm: &Vm, associated_element: CppElement) -> Ref<Self> {
         allocate(vm, |_| Self { associated_element })
+    }
+
+    pub(crate) fn element(&self) -> &NodeCell {
+        self.associated_element.cell()
     }
 
     pub(crate) fn is_supported_property_name(&self, _: &BrandedCallContext<'_>, name: &Utf16String) -> bool {

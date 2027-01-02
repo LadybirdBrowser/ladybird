@@ -28,10 +28,10 @@ pub(crate) struct RareData {
     #[snapshot(in_parts)]
     pub(super) extras: RareExtrasField,
     /// The collection of the childNodes attribute, where it was asked for.
-    #[snapshot(refused = "the childNodes of a node")]
+    #[snapshot(made_again = "by its attribute, see objects_of_attributes()")]
     pub(super) child_nodes: WrappableMember,
     /// The collection of the children attribute, where it was asked for.
-    #[snapshot(refused = "the children of a node, as a collection")]
+    #[snapshot(made_again = "by its attribute, see objects_of_attributes()")]
     pub(super) children: WrappableMember,
     /// What only an element keeps.
     #[snapshot(in_parts)]

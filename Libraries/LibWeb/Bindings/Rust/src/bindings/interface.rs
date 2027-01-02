@@ -842,6 +842,15 @@ impl InterfaceCell {
         unsafe { crate::bindings::cpp_cell::vm_of_cell(core::ptr::from_ref(self).cast()) }
     }
 
+    /// The wrapper of the object in the main world, if it has one.
+    pub(crate) fn main_world_wrapper(&self) -> Option<Gc<HostObject>> {
+        let cell = core::ptr::from_ref(self).cast::<u8>();
+        // SAFETY: The cells of all interfaces have the wrapper at the same offset, and this one is live.
+        let wrapper: &RecordedCell<Option<Gc<HostObject>>> =
+            unsafe { &*cell.add(Wrapped::<()>::MAIN_WORLD_WRAPPER_OFFSET_IN_CELL).cast() };
+        wrapper.get()
+    }
+
     /// The object of the interface whose cell this is.
     pub(crate) fn object<T: Interface>(&self) -> Ref<T> {
         self.object_if()

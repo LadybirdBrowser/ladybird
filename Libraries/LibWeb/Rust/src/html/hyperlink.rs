@@ -24,6 +24,7 @@ use core::ptr::NonNull;
 
 use ak::Utf16StringUnits;
 use libgc_api::Trace;
+use libsnapshot_rust::{SnapshotInParts, Writer};
 use liburl_rust::BasicParseOptions;
 use liburl_rust::RustUrl;
 use liburl_rust::State;
@@ -132,6 +133,15 @@ impl Default for HyperlinkUrl {
     }
 }
 
+/// The href attribute gives the url again, but not that of a blob, which the url keeps.
+impl SnapshotInParts for HyperlinkUrl {
+    fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
+        if self.get().is_some_and(|url| url.scheme() == "blob") {
+            writer.refuse("a link to a blob");
+        }
+    }
+}
+
 impl HyperlinkUrl {
     /// The url, read until the next change to it.
     fn get(&self) -> Option<&Url> {
@@ -156,13 +166,15 @@ impl HyperlinkUrl {
 pub(crate) type HyperlinkUrlField = OnceCell<Box<HyperlinkUrl>>;
 
 /// The state of an a or area element.
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 #[repr(C)]
 pub struct HyperlinkCore {
     /// The DOMTokenList that the relList IDL attribute returns, which reflects the rel content attribute, from the
     /// first time it is asked for.
+    #[snapshot(made_again = "by its attribute, see objects_of_attributes()")]
     rel_list: InterfaceObjectMember,
     #[gc(untraced = "a URL holds no cells")]
+    #[snapshot(in_parts)]
     url: HyperlinkUrl,
 }
 
@@ -177,9 +189,10 @@ impl HyperlinkCore {
 }
 
 /// The state of an a element.
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 #[repr(C)]
 pub struct AnchorCore {
+    #[snapshot(in_parts)]
     hyperlink: HyperlinkCore,
 }
 
@@ -200,9 +213,10 @@ impl RustPayload for AnchorCore {
 }
 
 /// The state of an area element.
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 #[repr(C)]
 pub struct AreaCore {
+    #[snapshot(in_parts)]
     hyperlink: HyperlinkCore,
 }
 
@@ -774,6 +788,15 @@ pub(crate) fn set_hash(main_thread: &mut MayRunScript<'_>, element: NodeRef, val
         // 6. Update href.
         true
     });
+}
+
+/// The DOMTokenList of the relList attribute of `node`, if it is an a or area element that was asked for it.
+pub(crate) fn rel_list_if_any(node: NodeRef) -> Option<InterfaceObjectRef> {
+    let has_core = matches!(
+        node.class_id(),
+        NodeClassId::HTMLAnchorElement | NodeClassId::HTMLAreaElement
+    );
+    has_core.then(|| hyperlink_core(node).rel_list.get()).flatten()
 }
 
 /// https://html.spec.whatwg.org/multipage/text-level-semantics.html#dom-a-rellist

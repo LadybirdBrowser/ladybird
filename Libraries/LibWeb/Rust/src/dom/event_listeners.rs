@@ -32,6 +32,7 @@ use core::ptr::NonNull;
 
 use ak::fly_string_raw;
 use libgc_api::member::store_member;
+use libsnapshot_rust::{SnapshotInParts, Writer};
 use smallvec::SmallVec;
 
 use super::blocking_wheel_handlers;
@@ -87,7 +88,8 @@ pub struct EventListenerFields {
     _cell_header: [u8; 16],
     /// The EVENT_LISTENER_* flags.
     flags: Cell<u8>,
-    _callback_cell: Cell<u32>,
+    /// The cell that the engine gave the callback in, or null for a listener that script added.
+    callback_cell: Cell<u32>,
     /// The raw word of the interned string of the listener's type.
     /// https://dom.spec.whatwg.org/#event-listener-type
     type_: UnsafeCell<usize>,
@@ -225,6 +227,11 @@ impl EventListenerRef {
         Self { cell: cell.cast() }
     }
 
+    /// The start of the cell of the listener.
+    pub fn cell(self) -> NonNull<c_void> {
+        self.cell.cast()
+    }
+
     /// https://dom.spec.whatwg.org/#event-listener-callback
     #[inline(always)]
     pub fn callback(&self) -> ListenerCallback<'_> {
@@ -251,10 +258,12 @@ impl EventListenerRef {
 #[derive(Default)]
 pub(super) struct EventListenerList(UnsafeCell<SmallVec<[EventListenerMember; 4]>>);
 
-impl libsnapshot_rust::field::AtRest for EventListenerList {
-    fn is_at_rest(&self) -> bool {
-        // SAFETY: Nothing changes the list meanwhile.
-        unsafe { &*self.0.get() }.is_empty()
+/// The record of the target has the listeners that script added, see SavedListeners in the bindings.
+impl SnapshotInParts for EventListenerList {
+    fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
+        if (0..self.len()).any(|index| self.get(index).fields().callback_cell.get() != 0) {
+            writer.refuse("an event listener of the engine");
+        }
     }
 }
 
@@ -369,6 +378,11 @@ fn listener_list(target: &EventTargetRef) -> Option<&EventListenerList> {
 #[inline(always)]
 fn ensure_listener_list(target: &EventTargetRef) -> &EventListenerList {
     &target.prefix().data.ensure().listener_list
+}
+
+/// The listeners of the event listener list of `target`, in order.
+pub(super) fn event_listeners(target: &EventTargetRef) -> Vec<EventListenerRef> {
+    listener_list(target).map_or_else(Vec::new, |list| (0..list.len()).map(|index| list.get(index)).collect())
 }
 
 /// Works the listener type summaries of `target`'s core out again from its listeners.

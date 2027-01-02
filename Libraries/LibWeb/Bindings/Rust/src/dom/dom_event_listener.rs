@@ -68,6 +68,12 @@ impl DomEventListener {
     }
 }
 
+pub(crate) fn event_listener_of_ref(listener: EventListenerRef) -> Gc<EmbedderCell<DomEventListener>> {
+    // SAFETY: The listener is live, and the bindings have made it.
+    let listener = unsafe { DOM_EVENT_LISTENER_CLASS.downcast(listener.cell()) };
+    listener.expect("it is an event listener")
+}
+
 pub(crate) fn event_listener_ref(listener: Gc<EmbedderCell<DomEventListener>>) -> EventListenerRef {
     let cell = NonNull::new(listener.as_ptr().cast()).expect("a cell has an address");
     // SAFETY: The listener is live, and its layout is asserted above.

@@ -9,15 +9,27 @@
 //! and what else the two hold.
 //!
 //! - `nodes` has all nodes but the document, and the trees that they are in.
-//! - `wrappers` has the objects that scripts know a node by.
-//! - `listeners` has the event listeners of whatever can have some.
+//! - `wrappers` has the objects that scripts know a node by, and those that attributes of a node return.
+//! - `listeners` has the event listeners of whatever can have some, and `abort_signals` what removes them.
 //! - `document` has the document, and `style_sheets` the style sheets that it has.
 //! - `window` has the window, and `timers` its timers.
 //! - `scripts` has the scripts whose code runs on, and `job_callbacks` what LibWeb keeps with the callbacks of jobs.
+//! - `callbacks` has the functions that scripts have given to the page to call them.
 //!
 //! A page is only saved if its file has all of it. So every field of a node, of the document and of the window says what
 //! becomes of it, see SnapshotInParts, and a cell that has no kind here refuses the page.
 
+#![cfg_attr(
+    ladybird_gc_lints,
+    allow(
+        gc_container_in_untraced_type,
+        gc_container_on_stack,
+        reason = "write_page() and load_page() defer garbage collection until they are done with the page"
+    )
+)]
+
+mod abort_signals;
+mod callbacks;
 mod document;
 mod job_callbacks;
 mod listeners;
@@ -40,6 +52,7 @@ use libjs_rust::api::{CellHeader, DeferGc, Gc, Object, Realm, Vm, block_class_po
 use libsnapshot_rust::{AnyCell, Field, Kind, Loader, Refusal, Rule, SnapshotField, Writer};
 
 use crate::bindings::interface::with_temporary_execution_context;
+use crate::bindings::intrinsics::let_properties_lead_to_interface_prototype_objects;
 use crate::bindings::world_realms::{forget_realm_of_world, has_realms_of_other_worlds, realm_of_world_for_window};
 use crate::bindings::wrapper::{
     has_wrapper_in_realm, preserve_wrapper_and_allow_cached_additions, wrap_wrappable_in_realm,
@@ -47,12 +60,18 @@ use crate::bindings::wrapper::{
 use crate::bindings::wrapper_world::world_to_compare_with_main_world;
 use crate::dom::document::CppDocument;
 use crate::html::microtask_queue::{number_of_microtasks, while_script_is_forbidden};
+use wrappers::{NumberedCells, ReferenceToWrapper};
 
 /// What there is once while a page is written.
 struct PageWriter<'a> {
     vm: &'a Vm,
     realm: Gc<Realm>,
+    /// The realm of the window in a world of its own, in which no script has run.
+    new_realm: Gc<Realm>,
     document: CppDocument,
+    /// The document, and then those of the NODE kind.
+    nodes: NumberedCells,
+    abort_signals: NumberedCells,
 }
 
 impl<'a> PageWriter<'a> {
@@ -73,6 +92,9 @@ struct PageLoader<'a> {
     realm: Gc<Realm>,
     /// The document that the navigation has made, which has no nodes yet.
     document: CppDocument,
+    /// As in PageWriter.
+    nodes: NumberedCells,
+    abort_signals: NumberedCells,
     trees: RefCell<Vec<nodes::TreeToPutTogether>>,
     steps_of_stages: [RefCell<Vec<StepsOfStage>>; Stage::COUNT],
     stage: Cell<Option<Stage>>,
@@ -86,9 +108,10 @@ type StepsOfStage = Box<dyn FnOnce(&PageLoader<'_>) -> Result<(), Refusal>>;
 /// it, and its steps may ask for more steps of the same stage or a later one.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Stage {
-    /// What the steps of a node look at that run as it is inserted. The nodes are in no tree yet, and they are in theirs
-    /// from the next stage on.
+    /// What the steps of a node look at that run as it gets its attributes or is inserted.
     BeforeInsertion,
+    /// The attributes of elements. The nodes are in no tree yet, and they are in theirs from the next stage on.
+    Attributes,
     /// The state of elements.
     Elements,
     StyleSheets,
@@ -132,6 +155,7 @@ impl<'a> PageLoader<'a> {
 
     fn run_stages(&self) -> Result<(), Refusal> {
         self.run_stage(Stage::BeforeInsertion)?;
+        self.run_stage(Stage::Attributes)?;
         nodes::put_trees_together(self)?;
         for stage in [Stage::Elements, Stage::StyleSheets, Stage::Listeners, Stage::Timers] {
             self.run_stage(stage)?;
@@ -143,7 +167,11 @@ impl<'a> PageLoader<'a> {
 
 /// The kinds of cells of LibWeb, which the loader makes in this order.
 static EMBEDDER: Embedder = Embedder {
-    kinds_with_heads: &[nodes::NODE_WITH_HEAD, wrappers::WRAPPER_WITH_HEAD],
+    kinds_with_heads: &[
+        nodes::NODE_WITH_HEAD,
+        abort_signals::ABORT_SIGNAL_WITH_HEAD,
+        wrappers::WRAPPER_WITH_HEAD,
+    ],
     kinds_without_heads: &[
         &document::DOCUMENT,
         &window::WINDOW,
@@ -209,6 +237,9 @@ fn rule_of(writer: &RealmWriter<'_>, cell: Gc<CellHeader>) -> Rule {
     }
     if let Some(object) = cell.downcast::<Object>() {
         return wrappers::rule_of(page, object);
+    }
+    if let Some(signal) = abort_signals::as_abort_signal(cell) {
+        return abort_signals::rule_of(page, signal);
     }
     match job_callbacks::is_host_defined(cell) {
         true => job_callbacks::rule_of(page, cell),
@@ -381,16 +412,23 @@ fn write_page(vm: &Vm, document: &CppDocument) -> Result<Vec<u8>, Vec<Refusal>> 
         let world = world_to_compare_with_main_world(vm);
         // SAFETY: The window is live.
         let new_realm = unsafe { realm_of_world_for_window(vm, world, window.non_null()) };
+        let_properties_lead_to_interface_prototype_objects(vm, realm);
         let page = PageWriter {
             vm,
             realm,
+            new_realm,
             document: document.clone(),
+            nodes: NumberedCells::starting_with(nodes::cell_of(document.cell())),
+            abort_signals: NumberedCells::default(),
         };
         let embedder = EmbedderWithPage {
             embedder: &EMBEDDER,
             page: core::ptr::from_ref(&page).cast(),
         };
-        let roots = [nodes::cell_of(document.cell()), window::cell_of(realm)];
+        let mut roots = vec![nodes::cell_of(document.cell()), window::cell_of(realm)];
+        let document = nodes::as_node(roots[0]).expect("the document is a node");
+        let wrappers_of_attributes = ReferenceToWrapper::of_attributes_of_node(&page, document);
+        roots.extend(wrappers_of_attributes.into_iter().map(ReferenceToWrapper::cell));
         // NB: Getters of the new realm say what is found by which way.
         let result = with_temporary_execution_context(new_realm, || {
             // SAFETY: The embedder is that of this page, which lives for the call.
@@ -411,6 +449,8 @@ fn load_page(vm: &Vm, document: &CppDocument, file: &[u8]) -> Result<(), Refusal
             vm,
             realm,
             document: document.clone(),
+            nodes: NumberedCells::starting_with(nodes::cell_of(document.cell())),
+            abort_signals: NumberedCells::default(),
             trees: RefCell::default(),
             steps_of_stages: [const { RefCell::new(Vec::new()) }; Stage::COUNT],
             stage: Cell::new(None),

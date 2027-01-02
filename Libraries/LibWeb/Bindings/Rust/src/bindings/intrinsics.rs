@@ -498,6 +498,24 @@ pub(crate) fn ensure_interface_object(vm: &Vm, realm: Gc<Realm>, interface_name:
         .unwrap_or_else(|| create_interface_object(vm, realm, interface_name))
 }
 
+/// Has the properties of the global object lead to each interface prototype object of the realm. The wrappers of an
+/// interface bring it without its interface object, which the first lookup of the property makes. Scripts can't tell.
+pub(crate) fn let_properties_lead_to_interface_prototype_objects(vm: &Vm, realm: Gc<Realm>) {
+    let data = realm_data(vm, realm);
+    let interface_names: Vec<u16> = {
+        let objects = data.intrinsics.objects.borrow();
+        let keys = objects.keys().filter(|key| key.0 == IntrinsicKind::Prototype);
+        keys.map(|key| key.1).collect()
+    };
+    for interface_name in interface_names {
+        let name = PropertyKey::from_utf8(interface_definition(interface_name).name);
+        realm.global_object().storage_get(vm, &name);
+        if let Some(interface_object) = intrinsic(vm, realm, IntrinsicKind::Constructor, interface_name) {
+            interface_object.storage_get(vm, &PropertyKey::from_utf8("prototype"));
+        }
+    }
+}
+
 /// The legacy factory function of the interface in the realm, which the first call for it creates.
 pub(crate) fn ensure_legacy_factory_function(vm: &Vm, realm: Gc<Realm>, interface_name: u16) -> Gc<Object> {
     if let Some(function) = intrinsic(vm, realm, IntrinsicKind::LegacyFactoryFunction, interface_name) {

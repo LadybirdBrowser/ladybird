@@ -77,10 +77,10 @@ fn flatten(options: &EventListenerOptionsOrBoolean) -> bool {
 /// The capture, passive, once and signal of the options.
 #[derive(Default)]
 pub(crate) struct FlattenedOptions {
-    capture: bool,
-    passive: Option<bool>,
-    once: bool,
-    signal: Option<Ref<AbortSignal>>,
+    pub(crate) capture: bool,
+    pub(crate) passive: Option<bool>,
+    pub(crate) once: bool,
+    pub(crate) signal: Option<Ref<AbortSignal>>,
 }
 
 // https://dom.spec.whatwg.org/#event-flatten-more

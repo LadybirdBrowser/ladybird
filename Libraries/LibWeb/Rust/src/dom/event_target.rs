@@ -61,11 +61,11 @@ impl Drop for EventTargetDataField {
 /// sees as an opaque type.
 #[derive(Default, SnapshotInParts)]
 pub struct EventTargetData {
-    #[snapshot(refused = "an event listener")]
+    #[snapshot(in_parts)]
     pub(super) listener_list: EventListenerList,
     // A listener registered with addEventListener() needs neither the main
     // world's event handler map nor those of the other worlds.
-    #[snapshot(refused = "an event handler")]
+    #[snapshot(in_parts)]
     pub(super) event_handlers: OnceCell<Box<EventHandlerMaps>>,
 }
 

@@ -31,12 +31,14 @@ use ak::Utf16String;
 use ak::Utf16StringUnits;
 use ak::{fly_string, fly_string_raw};
 use libgc_api::Trace;
+use libsnapshot_rust::{SnapshotInParts, Writer};
 use smallvec::SmallVec;
 
 use super::attributes::changed_attribute_value;
 use super::dispatch;
 use super::document::is_active;
 use super::event_listeners::EventListenerMember;
+use super::event_listeners::EventListenerRef;
 use super::event_listeners::remove_an_event_listener;
 use super::event_target::EventTargetRef;
 use super::node::heap_region_base;
@@ -262,6 +264,67 @@ unsafe impl Trace for EventHandlerMaps {
             other_world.map.trace(visitor);
         }
     }
+}
+
+/// The record of the target has each event handler of the main world with the listener that calls it, see SavedListeners in
+/// the bindings.
+impl SnapshotInParts for EventHandlerMaps {
+    fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
+        let Self { main, other_worlds: _ } = self;
+        let is_called_by_listener = |handler: &EventHandler| {
+            let listener = handler.listener.get();
+            listener.is_some_and(|listener| !listener.fields().removed())
+        };
+        if !main.handlers().iter().all(is_called_by_listener) {
+            writer.refuse("an event handler that nothing calls");
+        }
+        if !self.other_worlds().is_empty() {
+            writer.refuse("an event handler of a script of an extension");
+        }
+    }
+}
+
+/// The value of an event handler as the record of its target has it.
+pub enum SavedEventHandlerValue {
+    Uncompiled(Utf16String),
+    /// A WebIDL::CallbackType, or null, which is what a script that does not compile leaves.
+    Callback(Option<NonNull<c_void>>),
+}
+
+/// The value of the event handler of the main world that `listener` calls, if it is the listener of one.
+pub(super) fn value_of_event_handler_with_listener(
+    target: &EventTargetRef,
+    listener: EventListenerRef,
+) -> Option<SavedEventHandlerValue> {
+    let handlers = event_handler_maps(target)?.main.handlers();
+    let handler = handlers
+        .iter()
+        .find(|handler| handler.listener.get() == Some(listener))?;
+    // SAFETY: See EventHandler::callback().
+    Some(match unsafe { &*handler.value.get() } {
+        EventHandlerValue::Uncompiled(body) => SavedEventHandlerValue::Uncompiled(body.clone()),
+        EventHandlerValue::Callback(callback) => SavedEventHandlerValue::Callback(callback.get()),
+    })
+}
+
+/// Gives `target`, which is of a loaded page, the event handler named `name`, whose listener comes last among those that
+/// the target has so far. Answers false if it has an event handler of that name already.
+pub(super) fn restore_event_handler(
+    main_thread: &mut MainThread<'_>,
+    target: EventTargetRef,
+    name: &Utf16FlyString,
+    value: SavedEventHandlerValue,
+) -> bool {
+    let name = name.raw_identity();
+    let is_new = event_handler_maps(&target).is_none_or(|maps| maps.main.get(name).is_none());
+    if is_new {
+        let value = match value {
+            SavedEventHandlerValue::Uncompiled(body) => EventHandlerValue::Uncompiled(body),
+            SavedEventHandlerValue::Callback(callback) => EventHandlerValue::Callback(CellMember::new(callback)),
+        };
+        set_event_handler_value_and_activate(main_thread, target, name, value);
+    }
+    is_new
 }
 
 /// The event handler maps of `target`, if it ever had an event handler.

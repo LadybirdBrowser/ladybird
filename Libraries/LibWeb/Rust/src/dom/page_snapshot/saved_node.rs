@@ -6,23 +6,33 @@
 
 //! What a file has of a node that is no document, and making the node again.
 
-use ak::{Utf16FlyString, Utf16String};
-use libsnapshot_rust::{Snapshot, SnapshotFlags, Writer};
+use core::ffi::c_void;
+use core::ptr::NonNull;
 
+use ak::{Utf16FlyString, Utf16String};
+use libsnapshot_rust::{Snapshot, SnapshotFlags, SnapshotInParts, Writer};
+
+use crate::dom::attr::for_each_attribute_node;
 use crate::dom::attributes::synchronize_attribute;
-use crate::dom::bindings::{main_thread_and_node, may_run_script_and_node};
+use crate::dom::bindings::{
+    OnMainThreadByContract, main_thread_and_node, may_run_script_and_node, wrappable_main_world_wrapper_is_preserved,
+};
+use crate::dom::element::inline_style_declarations;
 use crate::dom::element_core::*;
 use crate::dom::element_factory::{ElementRegistry, create_an_uncustomized_element, with_qualified_name};
 use crate::dom::element_interface::{html_element_interface, mathml_element_interface, svg_element_interface};
-use crate::dom::loaded_page::SavedAttribute;
+use crate::dom::inline_style::style_attribute_index;
+use crate::dom::loaded_page::{SavedAttribute, can_have_element};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::*;
 use crate::dom::node_objects;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::prefix::*;
+use crate::dom::rare_extras::rare_extras;
+use crate::html::hyperlink::{AnchorCore, AreaCore, rel_list_if_any};
 use crate::namespace;
-use crate::stage::OnMainThread;
+use crate::stage::{MainThread, OnMainThread};
 
 /// What a node is from the start, which its head in the file has.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,25 +64,119 @@ pub struct SavedElement {
     pub attributes: Vec<SavedAttribute>,
 }
 
-/// The classes of elements of which files have everything. Besides what every element has, these have nothing.
-const CLASSES_OF_SAVED_ELEMENTS: [NodeClassId; 7] = [
+/// The classes of elements of which files have everything. Besides what every element has, these have no state, or one
+/// that refuse_elements_that_files_lack() asks.
+const CLASSES_OF_SAVED_ELEMENTS: &[NodeClassId] = &[
+    NodeClassId::Element,
+    NodeClassId::HTMLElement,
+    NodeClassId::HTMLAnchorElement,
+    NodeClassId::HTMLAreaElement,
+    NodeClassId::HTMLBRElement,
+    NodeClassId::HTMLBaseElement,
     NodeClassId::HTMLBodyElement,
+    NodeClassId::HTMLDListElement,
+    NodeClassId::HTMLDataElement,
     NodeClassId::HTMLDivElement,
+    NodeClassId::HTMLFontElement,
+    NodeClassId::HTMLHRElement,
     NodeClassId::HTMLHeadElement,
+    NodeClassId::HTMLHeadingElement,
     NodeClassId::HTMLHtmlElement,
+    NodeClassId::HTMLLIElement,
+    NodeClassId::HTMLMapElement,
+    NodeClassId::HTMLMenuElement,
+    NodeClassId::HTMLMetaElement,
+    NodeClassId::HTMLModElement,
+    NodeClassId::HTMLOListElement,
     NodeClassId::HTMLParagraphElement,
+    NodeClassId::HTMLPreElement,
+    NodeClassId::HTMLQuoteElement,
     NodeClassId::HTMLSpanElement,
+    NodeClassId::HTMLTableCaptionElement,
+    NodeClassId::HTMLTableCellElement,
+    NodeClassId::HTMLTableColElement,
+    NodeClassId::HTMLTableElement,
+    NodeClassId::HTMLTableRowElement,
+    NodeClassId::HTMLTableSectionElement,
+    NodeClassId::HTMLTimeElement,
     NodeClassId::HTMLTitleElement,
+    NodeClassId::HTMLUListElement,
+    NodeClassId::HTMLUnknownElement,
 ];
 
-/// Refuses the page for an element that has a state of its own which no file has.
-pub(super) fn refuse_elements_of_other_classes(element: NodeRef, writer: &mut Writer<'_>) {
-    if !CLASSES_OF_SAVED_ELEMENTS.contains(&element.class_id()) {
-        let name = element
-            .element_core()
-            .map(|core| core.qualified_name().parts().local_name().to_fly_string().to_utf8());
-        writer.refuse(format!("the element {}", name.unwrap_or_default()));
+/// Refuses the page for an element that the file could not make again as it is, for reasons that none of the fields of
+/// its core can tell.
+///
+/// # Safety
+///
+/// The call must be made on the main thread.
+pub(super) unsafe fn refuse_elements_that_files_lack(element: NodeRef, writer: &mut Writer<'_>) {
+    // SAFETY: Guaranteed by the caller.
+    let cx = unsafe { OnMainThreadByContract::new() };
+    let main_thread = &MainThread::of(cx);
+    let core = element.element_core().expect("the caller has an element");
+    let class = element.class_id();
+    if !CLASSES_OF_SAVED_ELEMENTS.contains(&class) || !can_have_element(cx, element.cell()) {
+        let name = core.qualified_name().parts().local_name().to_fly_string();
+        writer.refuse(format!("the element {}", name.to_utf8()));
+        return;
     }
+    // SAFETY: These are the payloads of the classes.
+    unsafe {
+        match class {
+            NodeClassId::HTMLAnchorElement => element.payload::<AnchorCore>().refuse_what_files_lack(writer),
+            NodeClassId::HTMLAreaElement => element.payload::<AreaCore>().refuse_what_files_lack(writer),
+            _ => {}
+        }
+    }
+    if core.custom_element_state() != CUSTOM_ELEMENT_STATE_UNCUSTOMIZED {
+        writer.refuse("an element that awaits its definition as a custom element");
+    }
+    if core.flags() & ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY == 0 {
+        writer.refuse("an element with another custom element registry than its document");
+    }
+    // NB: The user agent gives the elements of some documents such a style.
+    if !core.style_attribute_is_dirty()
+        && style_attribute_index(core).is_none()
+        && inline_style_declarations(main_thread, element).is_some_and(|style| !style.is_empty())
+    {
+        writer.refuse("an inline style that no attribute has");
+    }
+    // NB: The element makes its Attr nodes again, and one that script has refuses the page itself.
+    for_each_attribute_node(element, |attribute| {
+        // SAFETY: An Attr node is a live node, and nothing changes it meanwhile.
+        let has_more_than_attribute = unsafe {
+            wrappable_main_world_wrapper_is_preserved(NonNull::from(attribute.cell()).cast())
+                || prefix_of::<NodePrefix, _>(attribute.cell()).has_data_of_few_nodes()
+        };
+        if has_more_than_attribute {
+            writer.refuse("an Attr node that script has changed");
+        }
+    });
+}
+
+/// The objects that attributes of the node return each time, as far as it has made them: its childNodes, children and
+/// attributes, its classList, style and dataset, and so on. Each of them only shows something of the node, so the
+/// attribute makes it again, and only what script has put on it is missing then.
+pub fn objects_of_attributes(cx: impl OnMainThread, node: &NodeCell) -> Vec<NonNull<c_void>> {
+    let (_, node) = main_thread_and_node(cx, node);
+    let mut objects = Vec::new();
+    if let Some(data) = node.rare_data().get() {
+        objects.extend(data.child_nodes.get());
+        objects.extend(data.children.get());
+        objects.extend(data.element.class_list.get().map(|list| list.cell()));
+    }
+    if let Some(extras) = rare_extras(node) {
+        objects.extend(extras.collections.cells());
+        if let Some(rarer) = extras.rarer() {
+            objects.extend(rarer.reflected_objects.objects_of_attributes());
+        }
+    }
+    let inline_style = node.element_core().and_then(|core| core.inline_style().get());
+    objects.extend(inline_style.map(|style| style.cell()));
+    objects.extend(node.attribute_map_cell().map(NonNull::cast));
+    objects.extend(rel_list_if_any(node).map(|list| list.cell()));
+    objects
 }
 
 fn data_of(node: NodeRef) -> Utf16String {
@@ -229,7 +333,7 @@ pub(in crate::dom) enum ElementFlags {
 #[derive(SnapshotFlags)]
 #[repr(u8)]
 pub(in crate::dom) enum ElementExtraFlags {
-    #[snapshot(refused = "the classList of an element")]
+    #[snapshot(made_again = "by its attribute, see objects_of_attributes()")]
     HasClassList = ELEMENT_EXTRA_HAS_CLASS_LIST,
     #[snapshot(refused = "an element in the top layer")]
     ContainedInTopLayer = ELEMENT_EXTRA_CONTAINED_IN_TOP_LAYER,
@@ -241,7 +345,7 @@ pub(in crate::dom) enum ElementExtraFlags {
     Fullscreen = ELEMENT_EXTRA_FULLSCREEN,
     #[snapshot(refused = "an element that fills the screen")]
     FullscreenWebkitRequest = ELEMENT_EXTRA_FULLSCREEN_WEBKIT_REQUEST,
-    #[snapshot(refused = "a DOMTokenList of an element")]
+    #[snapshot(made_again = "by their attributes, see objects_of_attributes()")]
     HasReflectedTokenLists = ELEMENT_EXTRA_HAS_REFLECTED_TOKEN_LISTS,
     #[snapshot(refused = "an object of an SVG element")]
     HasSvgReflectedObjects = ELEMENT_EXTRA_HAS_SVG_REFLECTED_OBJECTS,

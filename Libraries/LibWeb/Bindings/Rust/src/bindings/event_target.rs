@@ -40,11 +40,13 @@ unsafe extern "C" {
 #[derive(Clone, Trace)]
 pub(crate) struct CppEventTarget(CppCell);
 
+/// For an object that the page has anyway, so that the file has no listeners of it.
 impl SnapshotInParts for CppEventTarget {
     fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
-        let target = self.as_cpp_parent().expect("an EventTarget is live");
-        // SAFETY: The EventTarget is live.
-        unsafe { EventTargetPrefix::of(target) }.refuse_what_files_lack(writer);
+        if self.has_event_listeners() {
+            writer.refuse("an event listener");
+        }
+        self.refuse_what_files_with_listeners_lack(writer);
     }
 }
 
@@ -97,6 +99,18 @@ impl WeakCppEventTarget {
 }
 
 impl CppEventTarget {
+    /// Refuses the page for what the file lacks about a target whose listeners it has, see SavedListeners.
+    pub(crate) fn refuse_what_files_with_listeners_lack(&self, writer: &mut Writer<'_>) {
+        // SAFETY: The EventTarget is live.
+        unsafe { EventTargetPrefix::of(self.0.non_null()) }.refuse_what_files_lack(writer);
+    }
+
+    /// The object of an interface implemented in Rust that owns the target, if one does.
+    pub(crate) fn owner(&self) -> Option<NonNull<c_void>> {
+        self.has_flag(EVENT_TARGET_IS_RUST_EVENT_TARGET)
+            .then(|| self.rust_event_target_core().owner())
+    }
+
     pub(crate) fn new() -> Self {
         // SAFETY: LibWeb returns a new, live EventTarget.
         Self(unsafe { CppCell::from_raw(web_bindings_create_event_target()) })
