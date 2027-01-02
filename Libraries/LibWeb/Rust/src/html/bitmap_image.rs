@@ -889,6 +889,11 @@ mod tests {
         false
     }
 
+    #[unsafe(no_mangle)]
+    extern "C" fn web_html_decoded_image_data_have_clients_that_paint(_: *const Cell<*mut c_void>, _: usize) -> bool {
+        false
+    }
+
     #[test]
     fn discarding_a_frame_also_discards_its_unpremultiplied_pixels() {
         // SAFETY: The test stub uses the pointer value as the frame id without dereferencing it.

@@ -113,16 +113,7 @@ ScopedSVGImageDocument::ScopedSVGImageDocument(DOM::Document& document, FrameReq
     if (m_should_unsuppress_frame_requests)
         m_page_client->suppress_frame_requests();
 
-    GC::Ptr<HTML::DecodedImageData> current_image_data;
-
-    for (auto& image : m_page_client->m_svg_image_data) {
-        if (&image.svg_document() == &document) {
-            current_image_data = &image;
-            break;
-        }
-    }
-
-    m_page_client->set_current_svg_image_data(current_image_data);
+    m_page_client->set_current_svg_image_data(m_page_client->image_data_of(document));
 
     document.set_browsing_context(m_navigable->active_browsing_context());
     document.set_window(*m_window);
@@ -247,19 +238,29 @@ static SVGPageClient& page_client_of(DOM::Document& document)
 }
 
 // An SVG image inside another SVG image has an SVG page as its host. Walk up to the page that shows the outermost one.
-static Compositor::CompositorHost* host_compositor_of(DOM::Document& document)
+static GC::Ref<Page> outermost_host_page_of(DOM::Document& document)
 {
     GC::Ref<Page> page = page_client_of(document).m_host_page;
     while (page->client().is_svg_page_client())
         page = static_cast<SVGPageClient&>(page->client()).m_host_page;
-    return page->client().compositor_host();
+    return page;
+}
+
+static Compositor::CompositorHost* host_compositor_of(DOM::Document& document)
+{
+    return outermost_host_page_of(document)->client().compositor_host();
+}
+
+bool svg_image_may_be_painted(DOM::Document const& document)
+{
+    auto image_data = as<SVGPageClient>(document.page().client()).image_data_of(document);
+    return image_data && image_data->has_clients_that_paint();
 }
 
 extern "C" {
 void web_svg_image_update_style(SVGSVGElement& root);
 Layout::RustFFI::DocumentHost const* web_svg_image_render(SVGSVGElement& root, i32 css_width, i32 css_height, float raster_scale, u8 color_scheme, bool color_scheme_changed);
 Compositor::CompositorConnection const* web_svg_image_compositor_connection(SVGSVGElement& root);
-void web_svg_image_continue_animations(SVGSVGElement& root);
 void web_svg_decode_image(DOM::Document& document, URL::FFI::RustUrl const& raw_url, ReadonlyBytes bytes, void* context, void (*on_decoded)(void*, HTML::DecodedImageData*), void (*destroy_context)(void*));
 }
 
@@ -354,13 +355,6 @@ Compositor::CompositorConnection const* web_svg_image_compositor_connection(SVGS
     auto* compositor_host = host_compositor_of(root.document());
     return compositor_host ? compositor_host->compositor_connection() : nullptr;
 }
-
-void web_svg_image_continue_animations(SVGSVGElement& root)
-{
-    auto& document = root.document();
-    if (document.has_associated_animations())
-        page_client_of(document).request_frame_for(document);
-}
 }
 
 void SVGPageClient::visit_edges(Visitor& visitor)
@@ -379,6 +373,36 @@ void SVGPageClient::record_style_environment_change(DOM::StyleEnvironmentChange 
 void SVGPageClient::register_svg_image_data(HTML::DecodedImageData& svg_image_data)
 {
     m_svg_image_data.set(svg_image_data);
+}
+
+void SVGPageClient::continue_animations_of(DOM::Document& document)
+{
+    bool has_animations = false;
+    auto continue_animations = [&](DOM::Document& svg_document) {
+        if (!svg_document.has_associated_animations())
+            return;
+        HTML::main_thread_event_loop().decoded_svg_document_with_animations_did_request_frame(svg_document);
+        has_animations = true;
+    };
+    continue_animations(document);
+
+    // The images that this one shows paused with it. One page hosts them, along with those that its other images show.
+    for (GC::Ptr<SVGPageClient> nested = shared_svg_page_clients().get(page()); nested; nested = shared_svg_page_clients().get(nested->page())) {
+        for (auto& svg_image_data : nested->m_svg_image_data)
+            continue_animations(svg_image_data.svg_document());
+    }
+
+    if (has_animations)
+        outermost_host_page_of(document)->client().request_frame();
+}
+
+GC::Ptr<HTML::DecodedImageData> SVGPageClient::image_data_of(DOM::Document const& document) const
+{
+    for (auto& svg_image_data : m_svg_image_data) {
+        if (&svg_image_data.svg_document() == &document)
+            return const_cast<HTML::DecodedImageData&>(svg_image_data);
+    }
+    return nullptr;
 }
 
 HTML::Window& SVGPageClient::window() const
@@ -418,16 +442,11 @@ void SVGPageClient::request_frame_for(DOM::Document const& document)
     // Only the image of the document asking for the frame changes. A document that's still being decoded has no image
     // yet, and so nothing to invalidate. Invalidating every image instead would make loading n images take O(n^3)
     // time, since each invalidation prunes the cached resources of every image.
-    GC::Ptr<HTML::DecodedImageData> image_data_of_document;
-    for (auto& svg_image_data : m_svg_image_data) {
-        if (&svg_image_data.svg_document() == &document) {
-            image_data_of_document = svg_image_data;
-            break;
-        }
-    }
+    auto image_data_of_document = image_data_of(document);
 
-    // NB: The animations of an image that nothing displays pause until the image gets a client again.
-    if (has_animations && (!image_data_of_document || image_data_of_document->has_clients())) {
+    // NB: The rendering update leaves the animations of an image that nothing paints as they are, so they ask for no
+    //     other frame. They go on once continue_animations_of() asks for one.
+    if (has_animations && image_data_of_document && image_data_of_document->has_clients()) {
         HTML::main_thread_event_loop().decoded_svg_document_with_animations_did_request_frame(const_cast<DOM::Document&>(document));
         m_host_page->client().request_frame();
     }
@@ -447,6 +466,16 @@ Audio::PlaybackGroupId SVGPageClient::audio_playback_group()
 NonnullRefPtr<Audio::RecordStream::CreatePromise> SVGPageClient::create_audio_record_stream(StringView device_id, Audio::RecordStream::RecordCallback callback)
 {
     return m_host_page->client().create_audio_record_stream(device_id, move(callback));
+}
+
+}
+
+namespace Web::DOM::RustFFI {
+
+void web_svg_image_continue_animations(void* root)
+{
+    auto& document = static_cast<SVG::SVGSVGElement*>(root)->document();
+    as<SVG::SVGPageClient>(document.page().client()).continue_animations_of(document);
 }
 
 }

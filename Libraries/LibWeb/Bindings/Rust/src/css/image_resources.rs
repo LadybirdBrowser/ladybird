@@ -732,6 +732,20 @@ pub unsafe extern "C" fn web_rust_css_image_resources_image_data_did_update(clie
     resources.notify_clients(client.id);
 }
 
+/// The document of the resource whose registration with the decoded image data of its image has the client `client`.
+///
+/// # Safety
+///
+/// As for [`web_rust_css_image_resources_image_data_did_update`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_rust_css_image_resources_document(client: NonNull<c_void>) -> *mut c_void {
+    // SAFETY: Guaranteed by the caller: the registration, and so the resources that hold it, are live.
+    let client = unsafe { &*client.as_ptr().cast::<u8>().wrapping_sub(1).cast::<ImageDataClient>() };
+    // SAFETY: The resources hold the registration, so they are live.
+    let resources: ResourcesRef = unsafe { Gc::from_non_null(client.resources.cast()) };
+    resources.document.as_ptr()
+}
+
 /// When the image resource has finished decoding.
 #[derive(Clone, Trace)]
 struct ImageResourceLoaded {

@@ -556,10 +556,16 @@ pub(crate) fn queue_paint_facts_of_node(
             if let Some(facts) = generated.or_else(|| shown_image_paint_facts(element?)) {
                 queue_replaced_paint_facts(host, MarkedBox::Row(row), ReplacedPaintFacts::Image(facts));
             }
+            if let Some((Some(image_data), _)) = element.and_then(image_provider::shown_image_data) {
+                image_data.continue_vector_image_animations();
+            }
             request_document_repaint(main_thread, document_of(host), DisplayListInvalidation::PaintCommands);
         }
         (NodeKind::VideoBox, Some(video)) => {
             queue_video_paint_facts(main_thread, video);
+            if let Some(image_data) = html_video_element::poster_frame(video) {
+                image_data.continue_vector_image_animations();
+            }
             request_document_repaint(main_thread, document_of(host), DisplayListInvalidation::PaintCommands);
         }
         _ => {}

@@ -33,6 +33,11 @@ unsafe extern "C" {
     fn web_html_decoded_image_data_notify_clients(slots: *const Cell<*mut c_void>, count: usize);
     /// Whether a client among the `count` slots at `slots` that is not null may paint its image data.
     fn web_html_decoded_image_data_have_clients_that_may_render(slots: *const Cell<*mut c_void>, count: usize) -> bool;
+    /// As above, but a client in the document of an SVG image only paints while something may paint that image.
+    fn web_html_decoded_image_data_have_clients_that_paint(slots: *const Cell<*mut c_void>, count: usize) -> bool;
+    /// Has the animations of the document of the SVG image go on with the next rendering update, along with those of the
+    /// images that it shows. They pause while nothing paints the image.
+    fn web_svg_image_continue_animations(root: NonNull<c_void>);
     /// Calls `steps` with `context` once the event loop gets to it.
     fn web_html_decoded_image_data_deferred_invoke(context: *mut c_void, steps: unsafe extern "C" fn(*mut c_void));
 }
@@ -107,6 +112,17 @@ impl DecodedImageDataRef {
     pub fn facts(&self) -> &DecodedImageDataFacts {
         // SAFETY: The facts are at that offset in the live cell.
         unsafe { self.0.cast::<u8>().add(DECODED_IMAGE_DATA_FACTS_OFFSET).cast().as_ref() }
+    }
+
+    /// Has the animations of an SVG image go on, as something may paint it now.
+    pub fn continue_vector_image_animations(self) {
+        let facts = self.facts();
+        if facts.kind == DecodedImageKind::Vector
+            && let Some(root) = NonNull::new(facts.content.cast_mut())
+        {
+            // SAFETY: The image data keeps the root element of its document alive.
+            unsafe { web_svg_image_continue_animations(root) };
+        }
     }
 }
 
@@ -277,6 +293,13 @@ impl ImageClients {
         let slots = self.slots.borrow();
         // SAFETY: As in notify(); asking a client whether it may paint does not change the clients.
         unsafe { web_html_decoded_image_data_have_clients_that_may_render(slots.as_ptr(), slots.len()) }
+    }
+
+    /// Whether a client may paint the image data, and something may paint the SVG image the client is in, if any.
+    pub fn have_clients_that_paint(&self) -> bool {
+        let slots = self.slots.borrow();
+        // SAFETY: As in have_clients_that_may_render().
+        unsafe { web_html_decoded_image_data_have_clients_that_paint(slots.as_ptr(), slots.len()) }
     }
 
     /// Drops the slots that clients left while the clients were being told of a change, and takes in the clients that

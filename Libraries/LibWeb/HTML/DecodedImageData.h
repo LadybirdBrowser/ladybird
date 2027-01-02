@@ -46,6 +46,9 @@ public:
     CSS::SizeWithAspectRatio natural_size() const;
 
     bool has_clients() const { return facts().has_clients; }
+    // Whether a client may paint the image, which one in the document of an SVG image only does while something may paint
+    // that image.
+    bool has_clients_that_paint() const;
     // The memory that the image data owns outside the heap.
     size_t external_memory_size() const;
     // The id by which display lists name the image where the compositor decodes it, or 0.
