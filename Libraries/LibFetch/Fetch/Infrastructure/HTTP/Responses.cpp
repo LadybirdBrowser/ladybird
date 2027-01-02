@@ -48,6 +48,13 @@ NonnullRefPtr<Response> Response::network_error(String message)
     return response;
 }
 
+NonnullRefPtr<Response> Response::blocked_network_error(Requests::NetworkError reason)
+{
+    auto response = network_error("Request was blocked"_string);
+    response->m_blocked_reason = reason;
+    return response;
+}
+
 // https://fetch.spec.whatwg.org/#appropriate-network-error
 NonnullRefPtr<Response> Response::appropriate_network_error(FetchParams const& fetch_params)
 {

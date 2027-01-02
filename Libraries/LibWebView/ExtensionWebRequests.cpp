@@ -981,7 +981,14 @@ static StringView error_name(Requests::NetworkError network_error)
     case Requests::NetworkError::CacheReadFailed:
         return "net::ERR_CACHE_READ_FAILURE"sv;
     case Requests::NetworkError::CanceledByEmbedder:
+    case Requests::NetworkError::BlockedAsMixedContent:
+    case Requests::NetworkError::BlockedByIntegrityPolicy:
+    case Requests::NetworkError::BlockedByContentBlocker:
         return "net::ERR_BLOCKED_BY_CLIENT"sv;
+    case Requests::NetworkError::BlockedPort:
+        return "net::ERR_UNSAFE_PORT"sv;
+    case Requests::NetworkError::BlockedByContentSecurityPolicy:
+        return "net::ERR_BLOCKED_BY_CSP"sv;
     case Requests::NetworkError::RequestServerDied:
     case Requests::NetworkError::Unknown:
         return "net::ERR_FAILED"sv;

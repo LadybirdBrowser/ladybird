@@ -1,5 +1,5 @@
 set(SOURCES
-    NetworkError.h
+    NetworkError.cpp
     Request.cpp
     RequestClient.cpp
     RequestControlClient.cpp

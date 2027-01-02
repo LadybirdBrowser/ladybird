@@ -19,8 +19,13 @@ NonnullRefPtr<NetworkTransportHandle> NetworkTransportHandle::create(NonnullRefP
     return adopt_ref(*new NetworkTransportHandle(move(request)));
 }
 
+TransportId NetworkTransportHandle::allocate_id()
+{
+    return TransportId { s_next_transport_id.fetch_add(1) };
+}
+
 NetworkTransportHandle::NetworkTransportHandle(NonnullRefPtr<Requests::Request> request)
-    : m_id(s_next_transport_id.fetch_add(1))
+    : m_id(allocate_id())
     , m_request(move(request))
 {
 }

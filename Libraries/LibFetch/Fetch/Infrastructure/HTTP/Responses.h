@@ -23,6 +23,7 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/FetchBody.h>
 #include <LibGC/HoldsNoCellEdges.h>
 #include <LibHTTP/HeaderList.h>
+#include <LibRequests/NetworkError.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/ResponseCacheState.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/Statuses.h>
@@ -74,6 +75,7 @@ public:
     [[nodiscard]] static NonnullRefPtr<Response> create();
     [[nodiscard]] static NonnullRefPtr<Response> aborted_network_error();
     [[nodiscard]] static NonnullRefPtr<Response> network_error(String message);
+    [[nodiscard]] static NonnullRefPtr<Response> blocked_network_error(Requests::NetworkError reason);
     [[nodiscard]] static NonnullRefPtr<Response> appropriate_network_error(FetchParams const&);
 
     virtual ~Response() = default;
@@ -148,6 +150,9 @@ public:
 
     // Non-standard
     [[nodiscard]] Optional<String> const& network_error_message() const { return m_network_error_message; }
+
+    // Why the request was blocked before it reached the network. DevTools shows this, and the page does not see it.
+    [[nodiscard]] Optional<Requests::NetworkError> blocked_reason() const { return m_blocked_reason; }
     MonotonicTime monotonic_response_time() const { return m_monotonic_response_time; }
     [[nodiscard]] virtual Optional<NetworkTransport> const& network_transport() const { return m_network_transport; }
     [[nodiscard]] bool redirected_by_extension() const;
@@ -236,6 +241,7 @@ private:
     bool m_url_list_is_from_request { false };
 
     Optional<String> m_network_error_message;
+    Optional<Requests::NetworkError> m_blocked_reason;
     Optional<NetworkTransport> m_network_transport;
 
 public:

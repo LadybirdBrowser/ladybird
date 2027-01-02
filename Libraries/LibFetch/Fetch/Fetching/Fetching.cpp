@@ -332,6 +332,56 @@ static bool can_load_bundled_resources(Infrastructure::Request const& request)
     return origin->is_file_origin() || (!origin->is_opaque() && origin->scheme() == "resource"sv);
 }
 
+static Optional<String> initiator_type_for_devtools(Optional<Infrastructure::Request::InitiatorType> const& initiator_type)
+{
+    return initiator_type.map([](auto initiator_type) {
+        return MUST(Infrastructure::initiator_type_to_string(initiator_type).view().to_utf8());
+    });
+}
+
+static Core::ImmutableBytes body_for_devtools(Infrastructure::Request const& request)
+{
+    if (auto const* body = request.body().get_pointer<Infrastructure::FetchBody>(); body && body->source().has_value())
+        return *body->source();
+    return {};
+}
+
+static Engine::Event::TransportActivity::RequestStarted network_request_started(Engine::NetworkLoadRequest const& load_request, Infrastructure::Request const& request)
+{
+    return {
+        .url = load_request.url().value(),
+        .method = load_request.method(),
+        .headers = load_request.headers().headers(),
+        .body = body_for_devtools(request),
+        .initiator_type = initiator_type_for_devtools(load_request.initiator_type()),
+        .referrer_policy = load_request.referrer_policy(),
+        .is_navigation_request = load_request.is_navigation_request(),
+        .priority = load_request.priority(),
+    };
+}
+
+// DevTools shows the requests that never reach the network too, with what blocked them.
+static void report_if_blocked(Infrastructure::FetchParams const& fetch_params, Infrastructure::Response const& response)
+{
+    auto blocked_reason = response.blocked_reason();
+    if (!blocked_reason.has_value())
+        return;
+    auto const& request = *fetch_params.request();
+    auto& engine_record = *fetch_params.engine_record();
+    auto transport_id = Engine::NetworkTransportHandle::allocate_id();
+    engine_record.report_network_activity({}, transport_id, Engine::Event::TransportActivity::RequestStarted {
+                                                                .url = request.current_url(),
+                                                                .method = request.method(),
+                                                                .headers = request.header_list()->headers(),
+                                                                .body = body_for_devtools(request),
+                                                                .initiator_type = initiator_type_for_devtools(request.initiator_type()),
+                                                                .referrer_policy = request.referrer_policy(),
+                                                                .is_navigation_request = request.is_navigation_request(),
+                                                                .priority = request.priority(),
+                                                            });
+    engine_record.report_network_activity({}, transport_id, Engine::Event::TransportActivity::RequestFinished { .total_size = 0, .timing_info = {}, .network_error = blocked_reason });
+}
+
 // https://fetch.spec.whatwg.org/#concept-main-fetch
 static NonnullRefPtr<PendingResponse> get_response(Infrastructure::FetchParams const& fetch_params)
 {
@@ -534,12 +584,14 @@ MainFetchPreparation prepare_main_fetch(Infrastructure::FetchParams const& fetch
     // 7. If should request be blocked due to a bad port, should fetching request be blocked as mixed content, should
     //    request be blocked by Content Security Policy, or should request be blocked by Integrity Policy Policy
     //    returns blocked, then set response to a network error.
-    if (Infrastructure::block_bad_port(request) == Infrastructure::RequestOrResponseBlocking::Blocked
-        || MixedContent::should_fetching_request_be_blocked_as_mixed_content(request) == Infrastructure::RequestOrResponseBlocking::Blocked
-        || ContentSecurityPolicy::should_request_be_blocked_by_content_security_policy(request, report_violation) == ContentSecurityPolicy::Directives::Directive::Result::Blocked
-        || SRI::should_request_be_blocked_by_integrity_policy(request) == ContentSecurityPolicy::Directives::Directive::Result::Blocked) {
-        response = Infrastructure::Response::network_error("Request was blocked"_string);
-    }
+    if (Infrastructure::block_bad_port(request) == Infrastructure::RequestOrResponseBlocking::Blocked)
+        response = Infrastructure::Response::blocked_network_error(Requests::NetworkError::BlockedPort);
+    else if (MixedContent::should_fetching_request_be_blocked_as_mixed_content(request) == Infrastructure::RequestOrResponseBlocking::Blocked)
+        response = Infrastructure::Response::blocked_network_error(Requests::NetworkError::BlockedAsMixedContent);
+    else if (ContentSecurityPolicy::should_request_be_blocked_by_content_security_policy(request, report_violation) == ContentSecurityPolicy::Directives::Directive::Result::Blocked)
+        response = Infrastructure::Response::blocked_network_error(Requests::NetworkError::BlockedByContentSecurityPolicy);
+    else if (SRI::should_request_be_blocked_by_integrity_policy(request) == ContentSecurityPolicy::Directives::Directive::Result::Blocked)
+        response = Infrastructure::Response::blocked_network_error(Requests::NetworkError::BlockedByIntegrityPolicy);
 
     // 8. If request’s referrer policy is the empty string, then set request’s referrer policy to request’s policy
     //    container’s referrer policy.
@@ -579,6 +631,8 @@ static NonnullRefPtr<PendingResponse> continue_recursive_main_fetch(Infrastructu
 {
     // 12. If response is null, then set response to the result of running the steps corresponding to the first
     //     matching statement:
+    if (response)
+        report_if_blocked(fetch_params, *response);
     auto pending_response = !response
         ? get_response(fetch_params)
         : PendingResponse::create(fetch_params, *response);
@@ -627,9 +681,10 @@ void run_main_fetch_parallel_steps(Engine::MainFetchInput input, NonnullRefPtr<E
     // 12. If response is null, then set response to the result of running the steps corresponding to the first
     //     matching statement:
     auto pending_response = PendingResponse::create(*fetch_params, Infrastructure::Response::create());
-    if (!response) {
+    if (!response)
         pending_response = get_response(*fetch_params);
-    }
+    else
+        report_if_blocked(*fetch_params, *response);
     pending_response->when_loaded([fetch_params, request, response, response_was_null = !response](NonnullRefPtr<Infrastructure::Response> resolved_response) mutable {
         dbgln_if(WEB_FETCH_DEBUG, "Fetch: Running 'main fetch' pending_response load callback");
 
@@ -1477,7 +1532,9 @@ static RefPtr<Infrastructure::Response> content_blocker_response(Infrastructure:
         if (auto replacement = content_blocker_replacement(request, result))
             return replacement;
     }
-    return Infrastructure::Response::network_error("Request was blocked"_string);
+    auto response = Infrastructure::Response::blocked_network_error(Requests::NetworkError::BlockedByContentBlocker);
+    report_if_blocked(fetch_params, response);
+    return response;
 }
 
 // https://fetch.spec.whatwg.org/#concept-http-fetch
@@ -2647,28 +2704,6 @@ NonnullRefPtr<Engine::WholeBodyTransport> create_whole_body_transport(Engine::Fe
     return transport;
 }
 
-static Engine::Event::TransportActivity::RequestStarted network_request_started(Engine::NetworkLoadRequest const& load_request, Infrastructure::Request const& request)
-{
-    Core::ImmutableBytes body;
-    if (auto const* fetch_body = request.body().get_pointer<Infrastructure::FetchBody>(); fetch_body && fetch_body->source().has_value())
-        body = *fetch_body->source();
-
-    Optional<String> initiator_type;
-    if (load_request.initiator_type().has_value())
-        initiator_type = MUST(Infrastructure::initiator_type_to_string(*load_request.initiator_type()).view().to_utf8());
-
-    return {
-        .url = load_request.url().value(),
-        .method = load_request.method(),
-        .headers = load_request.headers().headers(),
-        .body = move(body),
-        .initiator_type = move(initiator_type),
-        .referrer_policy = load_request.referrer_policy(),
-        .is_navigation_request = load_request.is_navigation_request(),
-        .priority = load_request.priority(),
-    };
-}
-
 Utf16String network_request_failed_error_message(Optional<StringView> error_message)
 {
     return Utf16String::formatted("Load failed: {}", error_message.value_or("Unknown error"sv));
@@ -2778,7 +2813,9 @@ NonnullRefPtr<PendingResponse> nonstandard_resource_loader_file_or_http_network_
     // AD-HOC: Fetch has no content-blocking step. Rules can change during a preflight, a retry or a WebDriver pause.
     if (check_content_blocker(fetch_params).blocked) {
         network_loader.did_block_resource(request->current_url(), request->destination());
-        pending_response->resolve(Infrastructure::Response::network_error("Request was blocked"_string));
+        auto blocked_response = Infrastructure::Response::blocked_network_error(Requests::NetworkError::BlockedByContentBlocker);
+        report_if_blocked(fetch_params, blocked_response);
+        pending_response->resolve(move(blocked_response));
         return pending_response;
     }
 

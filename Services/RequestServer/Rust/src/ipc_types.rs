@@ -237,6 +237,11 @@ pub enum Requests_NetworkError {
     RequestServerDied,
     CacheReadFailed,
     CanceledByEmbedder,
+    BlockedPort,
+    BlockedAsMixedContent,
+    BlockedByContentSecurityPolicy,
+    BlockedByIntegrityPolicy,
+    BlockedByContentBlocker,
     Unknown,
 }
 
