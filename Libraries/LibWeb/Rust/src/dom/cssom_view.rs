@@ -2299,6 +2299,13 @@ pub(crate) struct PendingScrollEvents {
     firing: UnsafeCell<Vec<PendingScrollEvent>>,
 }
 
+impl libsnapshot_rust::field::AtRest for PendingScrollEvents {
+    fn is_at_rest(&self) -> bool {
+        // SAFETY: Nothing changes the lists meanwhile.
+        unsafe { (*self.events.get()).is_empty() && (*self.firing.get()).is_empty() }
+    }
+}
+
 // SAFETY: Visits the targets in place, in memory that the document owns, which only the algorithms here grow, write
 //         and free while it lives, never a finalizer or sweep callback.
 unsafe impl Trace for PendingScrollEvents {

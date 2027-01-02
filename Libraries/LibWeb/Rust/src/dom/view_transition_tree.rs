@@ -21,6 +21,7 @@ use core::ptr::NonNull;
 use ak::Utf16FlyString;
 use hashbrown::HashMap;
 use libgc_api::Trace;
+use libsnapshot_rust::SnapshotInParts;
 
 use super::bindings::OnMainThread;
 use super::cssom_view::{document_element, forced_read};
@@ -111,8 +112,8 @@ struct ViewTransitionExtras {
 }
 
 /// The field of the rarer extras of a document or an element that holds its ViewTransitionExtras.
-#[derive(Default)]
-pub(crate) struct ViewTransitionField(OnceCell<Box<ViewTransitionExtras>>);
+#[derive(Default, SnapshotInParts)]
+pub(crate) struct ViewTransitionField(#[snapshot(waits_for = "a view transition")] OnceCell<Box<ViewTransitionExtras>>);
 
 // SAFETY: Visits the nodes in place, in memory that the node owns, which only the algorithms here write while it lives,
 //         never a finalizer or sweep callback.

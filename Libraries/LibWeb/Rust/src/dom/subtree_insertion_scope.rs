@@ -102,6 +102,12 @@ pub struct SubtreeInsertionScopeField(Cell<*const SubtreeInsertionScope>);
 
 super::trace::fields_without_cells!(SubtreeInsertionScopeField);
 
+impl libsnapshot_rust::field::AtRest for SubtreeInsertionScopeField {
+    fn is_at_rest(&self) -> bool {
+        self.0.get().is_null()
+    }
+}
+
 impl SubtreeInsertionScopeField {
     pub(super) const fn null() -> Self {
         Self(Cell::new(core::ptr::null()))

@@ -10,6 +10,7 @@
 
 use crate::dom::bindings::main_thread_and_node;
 use core::cell::RefCell;
+use libsnapshot_rust::SnapshotInParts;
 
 use ak::Utf16FlyString;
 
@@ -21,8 +22,8 @@ use crate::dom::view_transition_tree::with_active_view_transition_type_states;
 use crate::stage::OnMainThread;
 
 /// The set entries of the CustomStateSet of an element, in insertion order.
-#[derive(Default)]
-pub(crate) struct CustomStatesField(RefCell<Vec<Utf16FlyString>>);
+#[derive(Default, SnapshotInParts)]
+pub(crate) struct CustomStatesField(#[snapshot(refused = "a custom element")] RefCell<Vec<Utf16FlyString>>);
 
 /// Calls `callback` with the custom states of `element`, in insertion order.
 fn with_custom_states<R>(element: NodeRef, callback: impl FnOnce(&[Utf16FlyString]) -> R) -> R {

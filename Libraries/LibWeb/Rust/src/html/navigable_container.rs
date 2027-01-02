@@ -18,6 +18,7 @@ use crate::dom::tree::for_each_shadow_including_descendant;
 use core::cell::{Cell, OnceCell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use libsnapshot_rust::SnapshotInParts;
 use std::collections::HashSet;
 
 use ak::Utf16View;
@@ -178,8 +179,8 @@ impl Default for NavigableContainerState {
 }
 
 /// The state of a navigable container, from the first time some of it differs from the default.
-#[derive(Default)]
-pub(crate) struct NavigableContainerField(OnceCell<Box<NavigableContainerState>>);
+#[derive(Default, SnapshotInParts)]
+pub(crate) struct NavigableContainerField(#[snapshot(refused = "a frame")] OnceCell<Box<NavigableContainerState>>);
 
 // SAFETY: Visits the content navigable in place, in the allocation the node owns. The other fields hold no cells.
 unsafe impl Trace for NavigableContainerField {

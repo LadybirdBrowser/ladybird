@@ -44,6 +44,7 @@ use libgc_api::capi::GCHeap;
 use libgc_api::cell::{CELL_KIND_OTHER, CELL_STATE_LIVE};
 use libgc_api::layout::CELL_IDENTITY_HASH_STATE_OFFSET;
 use libgc_api::visitor::EdgeStores;
+use libsnapshot_rust::SnapshotInParts;
 use liburl_rust::Url;
 
 use super::element_core::ElementCore;
@@ -139,15 +140,21 @@ impl<T, const N: usize> OpaqueCxx<T, N> {
 /// The start of every Bindings::Wrappable: the header of its GC::Cell, with the wrapper preservation flags and the
 /// class id in the embedder's bytes of it, and the fields of Wrappable.
 #[repr(C)]
+#[derive(SnapshotInParts)]
 pub struct WrappablePrefix {
+    #[snapshot(made_again = "as the cell is made")]
     vtable: OpaqueCxx<u64, 1>,
+    #[snapshot(made_again = "as the cell is made")]
     cell_header: OpaqueCxx<u8, 3>,
+    #[snapshot(made_again = "by its wrapper, which its record refers to")]
     preservation_flags: OpaqueCxx<u8, 1>,
     /// The class of the node this is, which Rust writes as it makes the prefix of the node, or NodeClassId::NotANode,
     /// which C++ writes as it constructs an event target that is no node.
+    #[snapshot(made_again = "as the cell is made")]
     class_id: NodeClassId,
     /// Bindings::Wrappable::m_main_world_wrapper, a GC::Weak, which C++ only constructs and destroys, and which the Rust
     /// bindings read and write in place: the weak reference to the wrapper of the wrappable in the main world.
+    #[snapshot(made_again = "by its wrapper, which its record refers to")]
     main_world_wrapper: OpaqueCxx<u64, 1>,
 }
 
@@ -292,62 +299,87 @@ impl WrappablePrefix {
 }
 
 /// The start of every DOM::EventTarget.
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 #[repr(C)]
 pub struct EventTargetPrefix {
+    #[snapshot(in_parts)]
     pub(super) wrappable: WrappablePrefix,
+    #[snapshot(in_parts)]
     pub(super) core: EventTargetCore,
     /// The target's EventTargetData, which Rust allocates as the target first needs it, and frees as the target is
     /// destroyed.
+    #[snapshot(in_parts)]
     pub(super) data: EventTargetDataField,
 }
 
+impl EventTargetPrefix {
+    /// # Safety
+    ///
+    /// `target` must be the start of a live DOM::EventTarget, which the caller keeps alive for `'a`.
+    pub unsafe fn of<'a>(target: NonNull<c_void>) -> &'a Self {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { target.cast().as_ref() }
+    }
+}
+
 /// The start of every DOM::Node.
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 #[repr(C)]
 pub struct NodePrefix {
+    #[snapshot(in_parts)]
     pub(super) event_target: EventTargetPrefix,
+    #[snapshot(in_parts)]
     pub(super) core: NodeCore,
     /// The number of animations associated with the elements of the node's shadow-including inclusive subtree, which
     /// C++ reads as DOM::Node::m_associated_animation_count_in_subtree, and which only Rust writes, see links.rs.
+    #[snapshot(refused = "an animation")]
     pub(super) associated_animation_count_in_subtree: Cell<u32>,
     /// DOM::Node::m_node_directory_slot, the node's slot in the node directory, or 0 where it has none, which only Rust
     /// reads and writes, see node_directory.rs.
+    #[snapshot(made_again = "for the developer tools")]
     pub(super) node_directory_slot: Cell<u32>,
     /// The state that few nodes have, see rare_data.rs.
+    #[snapshot(in_parts)]
     pub(super) rare_data: RareDataField,
 }
 
 /// The start of every DOM::ParentNode: an element, a document or a DocumentFragment. DOM::ParentNode has no fields of
 /// its own.
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 #[repr(C)]
 pub struct ParentNodePrefix {
+    #[snapshot(in_parts)]
     pub(super) node: NodePrefix,
 }
 
 /// The start of every DOM::CharacterData node.
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 #[repr(C)]
 pub struct CharacterDataPrefix {
+    #[snapshot(in_parts)]
     pub(super) node: NodePrefix,
+    #[snapshot(in_parts)]
     pub(super) core: CharacterDataCore,
 }
 
 /// The start of every DOM::Text node, which keeps the rest of its state in its extras, see rare_extras.rs.
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 #[repr(C)]
 pub struct TextPrefix {
+    #[snapshot(in_parts)]
     pub(super) character_data: CharacterDataPrefix,
 }
 
 /// The start of every DOM::DocumentFragment.
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 #[repr(C)]
 pub struct DocumentFragmentPrefix {
+    #[snapshot(in_parts)]
     pub(super) parent_node: ParentNodePrefix,
     /// The version counters of the tree the fragment heads, see tree_version.rs.
+    #[snapshot(made_again = "as the nodes are inserted")]
     pub(super) tree_versions: TreeVersions,
+    #[snapshot(in_parts)]
     pub(super) core: DocumentFragmentCore,
 }
 
@@ -360,28 +392,35 @@ pub struct ShadowRootPrefix {
 }
 
 /// The start of every DOM::Document.
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 #[repr(C)]
 pub struct DocumentPrefix {
+    #[snapshot(in_parts)]
     pub(super) parent_node: ParentNodePrefix,
     /// The version counters of the document's tree, see tree_version.rs.
+    #[snapshot(made_again = "as the nodes are inserted")]
     pub(super) tree_versions: TreeVersions,
+    #[snapshot(in_parts)]
     pub(super) core: DocumentCore,
 }
 
 /// The start of every DOM::Element. HTMLElementPrefix starts with it, so it covers all of DOM::Element's fields.
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 #[repr(C)]
 pub struct ElementPrefix {
+    #[snapshot(in_parts)]
     pub(super) parent_node: ParentNodePrefix,
+    #[snapshot(refused = "an animation")]
     pub(super) animations: ElementAnimationsField,
+    #[snapshot(in_parts)]
     pub(super) core: ElementCore,
 }
 
 /// The start of every HTML::HTMLElement.
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 #[repr(C)]
 pub struct HTMLElementPrefix {
+    #[snapshot(in_parts)]
     pub(super) element: ElementPrefix,
 }
 

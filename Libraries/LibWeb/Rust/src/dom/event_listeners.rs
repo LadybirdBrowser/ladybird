@@ -251,6 +251,13 @@ impl EventListenerRef {
 #[derive(Default)]
 pub(super) struct EventListenerList(UnsafeCell<SmallVec<[EventListenerMember; 4]>>);
 
+impl libsnapshot_rust::field::AtRest for EventListenerList {
+    fn is_at_rest(&self) -> bool {
+        // SAFETY: Nothing changes the list meanwhile.
+        unsafe { &*self.0.get() }.is_empty()
+    }
+}
+
 /// A field that holds a listener.
 #[repr(transparent)]
 pub struct EventListenerMember(Cell<u32>);

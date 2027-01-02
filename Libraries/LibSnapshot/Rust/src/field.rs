@@ -7,7 +7,8 @@
 //! How the types that cells have as their fields are written and read.
 
 use core::cell::{Cell, OnceCell, RefCell};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
+use std::rc::Rc;
 
 use ak::{Utf16FlyString, Utf16String};
 
@@ -138,6 +139,24 @@ impl<T: SnapshotField> SnapshotField for Option<T> {
 impl<T> AtRest for Option<T> {
     fn is_at_rest(&self) -> bool {
         self.is_none()
+    }
+}
+
+impl AtRest for Utf16String {
+    fn is_at_rest(&self) -> bool {
+        self.is_empty()
+    }
+}
+
+impl<K, V, S> AtRest for HashMap<K, V, S> {
+    fn is_at_rest(&self) -> bool {
+        self.is_empty()
+    }
+}
+
+impl<T: AtRest> AtRest for Rc<T> {
+    fn is_at_rest(&self) -> bool {
+        T::is_at_rest(self)
     }
 }
 

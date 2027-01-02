@@ -51,6 +51,22 @@ impl<T: SnapshotInParts> SnapshotInParts for OnceCell<T> {
     }
 }
 
+impl<T: SnapshotInParts> SnapshotInParts for Option<T> {
+    fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
+        if let Some(value) = self {
+            value.refuse_what_files_lack(writer);
+        }
+    }
+}
+
+impl<T: SnapshotInParts> SnapshotInParts for Vec<T> {
+    fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
+        for value in self {
+            value.refuse_what_files_lack(writer);
+        }
+    }
+}
+
 impl<T: SnapshotInParts> SnapshotInParts for Box<T> {
     fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
         T::refuse_what_files_lack(self, writer);

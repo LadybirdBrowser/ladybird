@@ -36,6 +36,7 @@ use core::cell::OnceCell;
 use core::ffi::c_void;
 
 use libgc_api::Trace;
+use libsnapshot_rust::{SnapshotInParts, Writer};
 
 use super::character_data::SegmentersField;
 use super::collection::CachedCollections;
@@ -112,138 +113,191 @@ impl Default for RareExtrasField {
 /// What the extras of an SVG element or a document hold beside the extras that any node can have.
 // NB: These are apart from the others so that they cost other nodes nothing, and so that the many use elements a page
 //     can have need no other extras.
-#[derive(Default)]
+#[derive(Default, SnapshotInParts)]
 #[repr(align(8))]
 pub(crate) struct SvgExtras {
     /// The element instances of an SVG element, the state of a use element, or the use elements of a document.
+    #[snapshot(in_parts)]
     pub(crate) svg_use: SvgUseField,
     /// The state of an SVG animation element, the timeline of an outermost svg element, or what a document does for
     /// them.
+    #[snapshot(in_parts)]
     pub(crate) smil: SmilField,
     /// The state of an SVG script element.
+    #[snapshot(in_parts)]
     pub(crate) svg_script_core: SvgScriptCoreField,
     /// The extras that any node can have, from the first time the node keeps something in them.
+    #[snapshot(in_parts)]
     extras: OnceCell<Box<RareExtras>>,
 }
 
 /// What the extras of a Text node hold beside the extras that any node can have.
 // NB: A page can have many Text nodes that are assigned to a slot, and that need no other extras.
-#[derive(Default)]
+#[derive(Default, SnapshotInParts)]
 #[repr(align(8))]
 pub(super) struct TextExtras {
+    #[snapshot(in_parts)]
     pub(super) core: TextCore,
     /// The extras that any node can have, from the first time the node keeps something in them.
+    #[snapshot(in_parts)]
     extras: OnceCell<Box<RareExtras>>,
 }
 
 /// The extras that any node can have.
-#[derive(Default)]
+#[derive(Default, SnapshotInParts)]
 #[repr(align(8))]
 pub(crate) struct RareExtras {
     /// The collections the node keeps.
+    #[snapshot(refused = "a collection of nodes")]
     pub(super) collections: CachedCollections,
     /// The collections getElementsByTagName() returned.
+    #[snapshot(refused = "a collection of elements")]
     pub(super) collections_by_tag_name: OnceCell<Box<CollectionsByTagName>>,
     /// The form owner of a form-associated element, and its flags.
+    #[snapshot(refused = "a form control")]
     pub(crate) form_association: FormAssociation,
     /// The lists of a form element, or of a document.
+    #[snapshot(made_again = "as the nodes are inserted")]
     pub(crate) form_lists: FormListsField,
     /// The custom element registry, the custom element definition and the is value of an element.
+    #[snapshot(in_parts)]
     pub(crate) custom_element: CustomElementFields,
     /// The custom element reaction queue of an element.
     // NB: Pages can have many custom elements that keep nothing else in their extras, so these are not among the rarer
     //     extras, whose allocation is much larger.
+    #[snapshot(in_parts)]
     pub(crate) custom_element_reaction_queue: CustomElementReactionQueueField,
     /// The pseudo-elements of an element.
+    #[snapshot(made_again = "as style runs again")]
     pub(super) pseudo_elements: PseudoElementsField,
     // NB: Pages can have many animated elements, so this is not among the rarer extras either.
+    #[snapshot(in_parts)]
     pub(super) element_style: OnceCell<Box<ElementStyleExtras>>,
     /// The state that even fewer nodes keep, from the first time the node keeps some.
+    #[snapshot(in_parts)]
     rarer: OnceCell<Box<RarerExtras>>,
 }
 
 /// The extras of a node that even fewer nodes keep than the others, which the extras hold behind one more pointer.
-#[derive(Default)]
+#[derive(Default, SnapshotInParts)]
 pub(crate) struct RarerExtras {
     /// The url of an SVG or MathML a element.
+    #[snapshot(made_again = "from the href attribute")]
     pub(crate) hyperlink_url: HyperlinkUrlField,
     /// The explicitly set attr-elements of an element.
+    #[snapshot(refused = "popoverTargetElement or commandForElement that is set to an element")]
     pub(crate) explicitly_set_attr_elements: ExplicitlySetAttrElements,
     /// The elements that the ARIA attributes of an element and of its ElementInternals refer to, and the internal
     /// content attribute map of an element.
+    #[snapshot(in_parts)]
     pub(crate) aria_references: AriaReferencesField,
     /// The collections that the named properties of a document and of its window are.
+    #[snapshot(refused = "a collection of elements")]
     pub(super) collections_of_named_elements: OnceCell<Box<CollectionsOfNamedElements>>,
     /// The state of an HTML element that was shown as a popover.
+    #[snapshot(in_parts)]
     pub(crate) popover: PopoverField,
     /// The showing popover lists of a document.
+    #[snapshot(in_parts)]
     pub(crate) popover_lists: PopoverListsField,
     /// The open dialogs list and the dialog pointerdown target of a document.
+    #[snapshot(in_parts)]
     pub(crate) dialog_lists: DialogListsField,
     /// The top layer, the pending top layer removals and the pending membership changes of a document.
+    #[snapshot(in_parts)]
     pub(crate) top_layer: TopLayerField,
     /// The list owners of a document whose items wait to be numbered again, or hold stale numbers.
+    #[snapshot(made_again = "style and layout run again")]
     pub(super) list_item_renumbers: ListItemRenumbersField,
     /// The list of pending fullscreen events of a document.
+    #[snapshot(in_parts)]
     pub(crate) pending_fullscreen_events: PendingFullscreenEventsField,
     /// The custom validity error message of a submittable element, and the validity flags, the validation message and
     /// the validation anchor of a form-associated custom element.
+    #[snapshot(refused = "a message about the validity of a form control")]
     pub(crate) constraint_validation: ConstraintValidationState,
     /// The submission value and the state of a form-associated custom element.
+    #[snapshot(in_parts)]
     pub(crate) form_values: FormValuesField,
     /// https://html.spec.whatwg.org/multipage/custom-elements.html#attached-internals
+    #[snapshot(refused = "the ElementInternals of a custom element")]
     pub(crate) attached_internals: WrappableMember,
     /// The canvas context mode and the context of a canvas element.
+    #[snapshot(refused = "a canvas")]
     pub(crate) canvas_context: CanvasContextField,
     /// The radio button groups of a form, document or shadow root.
+    #[snapshot(made_again = "as the nodes are inserted")]
     pub(crate) radio_button_groups: RadioButtonGroupsField,
     /// The DOMTokenLists of the reflected IDL attributes of an element, the objects of the reflecting IDL attributes
     /// of an SVG element, and the objects a node keeps once it made them, see svg/reflected_objects.rs.
+    #[snapshot(in_parts)]
     pub(crate) reflected_objects: ReflectedObjectsField,
     /// The fields of a date and time input.
+    #[snapshot(in_parts)]
     pub(crate) date_time_fields: DateTimeFieldsField,
     /// The state of an input element that only inputs of some types keep.
+    #[snapshot(in_parts)]
     pub(crate) input_extras: InputExtrasField,
     /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#cryptographicnonce
+    #[snapshot(refused = "a nonce")]
     pub(crate) nonce: NonceField,
     /// The part names of an element.
+    #[snapshot(made_again = "from the part attribute")]
     pub(crate) part_names: PartNamesField,
     /// The set entries of the CustomStateSet of an element.
+    #[snapshot(in_parts)]
     pub(crate) custom_states: CustomStatesField,
     /// The scripts that a document is going to execute, and its ignore-destructive-writes counter.
+    #[snapshot(in_parts)]
     pub(crate) document_scripts: DocumentScriptsField,
     /// The autofocus candidates of a document, and whether its focused container was focused itself.
+    #[snapshot(in_parts)]
     pub(crate) document_focus: DocumentFocusField,
     /// What a document keeps of its fragment, see html/fragment_scrolling.rs.
+    #[snapshot(in_parts)]
     pub(crate) document_fragment: DocumentFragmentField,
     /// The list of speculative fetch URLs of a document.
+    #[snapshot(made_again = "the parser of a page that is saved is done")]
     pub(crate) speculative_fetch_urls: SpeculativeFetchUrlsField,
     /// What follows a document, see html/document_followers.rs.
+    #[snapshot(made_again = "what follows the document registers as it is made")]
     pub(crate) document_followers: DocumentFollowersField,
     /// The node that a document last repainted its cursor in.
+    #[snapshot(made_again = "the cursor starts to blink anew")]
     pub(super) last_repainted_cursor_node: Cell<Option<WeakNode>>,
     /// The frames of marquees that the next rendering update of a document runs.
+    #[snapshot(refused = "a marquee element")]
     pub(crate) pending_marquee_frames: PendingMarqueeFrames,
     /// The element that an assistive technology shows its focus ring on in a document.
+    #[snapshot(refused = "an element that an assistive technology shows its focus on")]
     pub(crate) accessibility_focus_target: ElementMember,
     /// What the developer tools have a document paint over its boxes.
+    #[snapshot(in_parts)]
     pub(crate) inspector_overlays: InspectorOverlaysField,
     /// What an element has scrolled to.
+    #[snapshot(refused = "an element that has scrolled")]
     pub(crate) element_scroll: OnceCell<Box<ElementScrollState>>,
     /// The pending scroll events, the snapped areas and the scroll-state() query containers of a document.
+    #[snapshot(in_parts)]
     pub(crate) document_scroll_state: DocumentScrollStateField,
     /// The translator of a document.
+    #[snapshot(refused = "a page that is translated")]
     pub(crate) document_translator: DocumentTranslatorField,
     /// The content navigable of a navigable container, and what it keeps about it.
+    #[snapshot(in_parts)]
     pub(crate) navigable_container: NavigableContainerField,
     /// The segmenters of the data of a Text node, or those a document clones for its Text nodes.
+    #[snapshot(made_again = "a cache")]
     pub(super) segmenters: SegmentersField,
     /// The manual slot assignment of a slottable.
     /// https://dom.spec.whatwg.org/#slottable-manual-slot-assignment
+    #[snapshot(refused = "a node in a shadow host")]
     pub(super) manual_slot_assignment: ElementMember,
     /// The CONTENT_VISIBILITY_AUTO_* flags of an element, see element_visibility.rs.
+    #[snapshot(refused = "an element with content-visibility: auto")]
     pub(super) content_visibility_auto_state: Cell<u8>,
     /// The view transition tree of a document, or the pseudo-element an element of such a tree stands for.
+    #[snapshot(in_parts)]
     pub(crate) view_transition: ViewTransitionField,
 }
 
@@ -304,6 +358,18 @@ unsafe impl Trace for RareExtrasField {
                 rarer.manual_slot_assignment.trace(visitor);
                 rarer.view_transition.trace(visitor);
             }
+        }
+    }
+}
+
+impl SnapshotInParts for RareExtrasField {
+    fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
+        if let Some(svg) = self.svg() {
+            svg.refuse_what_files_lack(writer);
+        } else if let Some(text) = self.text() {
+            text.refuse_what_files_lack(writer);
+        } else if let Some(extras) = self.get() {
+            extras.refuse_what_files_lack(writer);
         }
     }
 }

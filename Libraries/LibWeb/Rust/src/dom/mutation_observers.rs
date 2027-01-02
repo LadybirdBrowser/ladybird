@@ -293,6 +293,12 @@ impl RegisteredObserver {
 /// https://dom.spec.whatwg.org/#registered-observer-list
 pub(super) struct RegisteredObserverList(RawBuffer<RegisteredObserver>);
 
+impl libsnapshot_rust::field::AtRest for RegisteredObserverList {
+    fn is_at_rest(&self) -> bool {
+        self.0.len() == 0
+    }
+}
+
 impl Default for RegisteredObserverList {
     fn default() -> Self {
         Self(RawBuffer::new())

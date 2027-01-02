@@ -76,6 +76,12 @@ pub struct DocumentEditingField {
     editing: Cell<*mut c_void>,
 }
 
+impl libsnapshot_rust::field::AtRest for DocumentEditingField {
+    fn is_at_rest(&self) -> bool {
+        self.get().is_none()
+    }
+}
+
 const _: () = assert!(size_of::<DocumentEditingField>() == 8 && align_of::<DocumentEditingField>() == 8);
 
 impl DocumentEditingField {

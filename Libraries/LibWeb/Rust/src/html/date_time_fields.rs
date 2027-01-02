@@ -23,6 +23,7 @@ use crate::html::input_state::set_is_open;
 use core::cell::Cell;
 use core::cell::OnceCell;
 use core::cell::RefCell;
+use libsnapshot_rust::SnapshotInParts;
 
 use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_DATE;
@@ -115,8 +116,10 @@ pub(crate) struct DateTimeFields {
 }
 
 /// The fields of a date and time input, which an input that never showed any keeps none of.
-#[derive(Default)]
-pub(crate) struct DateTimeFieldsField(OnceCell<Box<DateTimeFields>>);
+#[derive(Default, SnapshotInParts)]
+pub(crate) struct DateTimeFieldsField(
+    #[snapshot(refused = "the state of an input element")] OnceCell<Box<DateTimeFields>>,
+);
 
 // SAFETY: Visits the container in place, in memory that the input owns, which only this module writes while it lives,
 //         never a finalizer or sweep callback.

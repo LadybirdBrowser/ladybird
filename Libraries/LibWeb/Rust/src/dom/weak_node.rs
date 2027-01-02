@@ -6,6 +6,7 @@
 
 //! Weak references to nodes, and timers that hold one.
 
+use crate::dom::page_snapshot::is_none;
 use std::any::Any;
 use std::cell::Cell;
 use std::ptr::NonNull;
@@ -112,6 +113,12 @@ impl NodeTimer {
 /// A field of a document that holds a timer, or null.
 #[derive(Default)]
 pub struct NodeTimerField(Cell<Option<Box<NodeTimer>>>);
+
+impl libsnapshot_rust::field::AtRest for NodeTimerField {
+    fn is_at_rest(&self) -> bool {
+        is_none(&self.0)
+    }
+}
 
 impl NodeTimerField {
     pub(crate) fn set(&self, timer: NodeTimer) {

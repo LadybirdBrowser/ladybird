@@ -34,6 +34,7 @@ libmedia_rust = { path = "../../LibMedia/Rust" }
 libmediaclient_rust = { path = "../../LibMediaClient/Rust" }
 libregex_compiler = { path = "../../LibRegex/Compiler/Rust" }
 libregex_rust = { path = "../../LibRegex/Rust", default-features = false }
+libsnapshot_rust = { path = "../../LibSnapshot/Rust" }
 libtextcodec_rust = { path = "../../LibTextCodec/Rust" }
 liburl_rust = { path = "../../LibURL/Rust", default-features = false }
 libxml_rust = { path = "../../LibXML/Rust" }

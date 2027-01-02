@@ -1358,6 +1358,12 @@ pub(crate) struct CachedCollections {
     entries: Cell<*mut CachedCollection>,
 }
 
+impl libsnapshot_rust::field::AtRest for CachedCollections {
+    fn is_at_rest(&self) -> bool {
+        self.entries.get().is_null()
+    }
+}
+
 const _: () = assert!(size_of::<CachedCollection>() == 8);
 
 impl Default for CachedCollections {

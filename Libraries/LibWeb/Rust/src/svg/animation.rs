@@ -10,6 +10,7 @@
 use core::cell::{Cell, OnceCell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use libsnapshot_rust::SnapshotInParts;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -78,8 +79,8 @@ crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The field of the SVG extras of a node that holds the state of an animation element, the timeline of an outermost
 /// svg element, or what a document does for them.
-#[derive(Default)]
-pub(crate) struct SmilField(OnceCell<Box<Smil>>);
+#[derive(Default, SnapshotInParts)]
+pub(crate) struct SmilField(#[snapshot(refused = "an animation element of SVG")] OnceCell<Box<Smil>>);
 
 enum Smil {
     AnimationElement(AnimationElementState),

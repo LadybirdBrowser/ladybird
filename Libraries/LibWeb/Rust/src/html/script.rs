@@ -24,6 +24,7 @@ use core::cell::OnceCell;
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use libsnapshot_rust::SnapshotInParts;
 
 use ak::Utf16StringUnits;
 use libgc_api::Trace;
@@ -212,8 +213,8 @@ impl RustPayload for ScriptCore {
 pub(crate) static PAYLOAD: PayloadClass = payload_class::<ScriptCore>();
 
 /// The field of the SVG extras of an SVG script element that holds its ScriptCore.
-#[derive(Default)]
-pub(crate) struct SvgScriptCoreField(OnceCell<Box<ScriptCore>>);
+#[derive(Default, SnapshotInParts)]
+pub(crate) struct SvgScriptCoreField(#[snapshot(refused = "a script element of SVG")] OnceCell<Box<ScriptCore>>);
 
 // SAFETY: Visits the cells of the core in place, in memory that the element owns.
 unsafe impl Trace for SvgScriptCoreField {
@@ -318,26 +319,36 @@ impl ScriptCore {
 
 /// The scripts that a document is going to execute, the elements whose style sheets block them, and its
 /// ignore-destructive-writes counter.
+#[derive(SnapshotInParts)]
 struct DocumentScripts {
     /// https://html.spec.whatwg.org/multipage/scripting.html#pending-parsing-blocking-script
+    #[snapshot(waits_for = "a script that is to run")]
     pending_parsing_blocking_script: NodeMember,
     /// https://html.spec.whatwg.org/multipage/scripting.html#list-of-scripts-that-will-execute-when-the-document-has-finished-parsing
+    #[snapshot(waits_for = "a script that is to run")]
     scripts_to_execute_when_parsing_has_finished: NodeListField,
     /// https://html.spec.whatwg.org/multipage/scripting.html#list-of-scripts-that-will-execute-in-order-as-soon-as-possible
+    #[snapshot(waits_for = "a script that is to run")]
     scripts_to_execute_in_order_as_soon_as_possible: NodeListField,
     /// https://html.spec.whatwg.org/multipage/scripting.html#set-of-scripts-that-will-execute-as-soon-as-possible
+    #[snapshot(waits_for = "a script that is to run")]
     scripts_to_execute_as_soon_as_possible: NodeListField,
     /// https://html.spec.whatwg.org/multipage/semantics.html#script-blocking-style-sheet-set
+    #[snapshot(waits_for = "a style sheet that loads")]
     script_blocking_style_sheet_set: NodeListField,
     /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#ignore-destructive-writes-counter
+    #[snapshot(waits_for = "a script that runs")]
     ignore_destructive_writes_counter: Cell<u32>,
     /// Whether a script-inserted script whose result is ready waits until the parser has finished and the scripts that
     /// execute when parsing has finished have run.
+    #[snapshot(made_again = "by the parser, which is done")]
     script_inserted_scripts_wait_for_parsing: Cell<bool>,
     /// Whether the parser's scripts are done, so that script-inserted scripts no longer wait.
+    #[snapshot(made_again = "by the parser, which is done")]
     parser_scripts_are_done: Cell<bool>,
     /// The script-inserted scripts whose result is ready, but which wait for the parser's scripts, in the order their
     /// results became ready.
+    #[snapshot(waits_for = "a script that is to run")]
     scripts_waiting_for_parsing: NodeListField,
 }
 
@@ -368,8 +379,8 @@ impl Drop for DocumentScripts {
 }
 
 /// The field of the rarer extras of a document that holds its DocumentScripts.
-#[derive(Default)]
-pub(crate) struct DocumentScriptsField(OnceCell<Box<DocumentScripts>>);
+#[derive(Default, SnapshotInParts)]
+pub(crate) struct DocumentScriptsField(#[snapshot(in_parts)] OnceCell<Box<DocumentScripts>>);
 
 // SAFETY: Visits the elements of the lists in place, in memory that the document owns, which only the algorithms here
 //         grow, write and free while it lives, never a finalizer or sweep callback.

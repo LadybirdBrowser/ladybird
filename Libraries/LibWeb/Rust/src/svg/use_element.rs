@@ -55,6 +55,7 @@ use core::cell::{Cell, OnceCell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
 use libgc_api::Trace;
+use libsnapshot_rust::SnapshotInParts;
 use liburl_rust::Url;
 use liburl_rust::url::{ExcludeFragment, percent_decode_bytes};
 use std::collections::{HashMap, HashSet};
@@ -117,8 +118,8 @@ impl Dimension {
 /// The field of the SVG extras of a node that holds the element instances of an SVG element, the state of
 /// a use element, the active SVG view of an svg element, the state of an SVG style or image element, the resource
 /// request of an feImage element, or the use elements and the other SVG referrers of a document.
-#[derive(Default)]
-pub(crate) struct SvgUseField(OnceCell<Box<SvgUse>>);
+#[derive(Default, SnapshotInParts)]
+pub(crate) struct SvgUseField(#[snapshot(refused = "a use element")] OnceCell<Box<SvgUse>>);
 
 // NB: A document can have many thousands of use elements, so the state of the others is boxed where it is larger.
 enum SvgUse {

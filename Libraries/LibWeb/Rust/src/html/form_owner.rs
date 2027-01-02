@@ -20,6 +20,7 @@
 //!     vector of the listed elements on the form.
 
 use crate::dom::attributes::literal_name_filter_bit;
+use crate::dom::page_snapshot::is_none;
 use core::cell::Cell;
 use core::ptr::NonNull;
 
@@ -71,6 +72,12 @@ pub(crate) struct FormAssociation {
     form_owner: Cell<Option<WeakImpl>>,
     /// The FORM_ASSOCIATION_* flags.
     flags: Cell<u8>,
+}
+
+impl libsnapshot_rust::field::AtRest for FormAssociation {
+    fn is_at_rest(&self) -> bool {
+        is_none(&self.form_owner) && self.flags.get() == 0
+    }
 }
 
 impl FormAssociation {

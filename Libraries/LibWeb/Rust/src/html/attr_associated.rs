@@ -17,7 +17,9 @@ use core::cell::OnceCell;
 use core::cell::RefCell;
 use core::ptr::NonNull;
 
+use crate::dom::page_snapshot::is_none;
 use libgc_api::WeakImpl;
+use libsnapshot_rust::SnapshotInParts;
 use libwebcommon_rust::infra::strings::split_on_ascii_whitespace;
 
 use crate::dom::attributes::remove_an_attribute_by_namespace_and_local_name;
@@ -157,6 +159,12 @@ pub(crate) struct ExplicitlySetAttrElements {
     command_for: WeakElement,
 }
 
+impl libsnapshot_rust::field::AtRest for ExplicitlySetAttrElements {
+    fn is_at_rest(&self) -> bool {
+        is_none(&self.popover_target.0) && is_none(&self.command_for.0)
+    }
+}
+
 /// The explicitly set attr-elements that a reflected target keeps for the attributes of ARIAMixin.
 #[derive(Default)]
 struct ExplicitlySetAriaAttrElements {
@@ -181,8 +189,10 @@ struct AriaReferences {
 /// them.
 // NB: Few elements have an ARIA element reference or an ElementInternals that a script gave semantics, and many have rarer
 //     extras, so the references are a block of their own.
-#[derive(Default)]
-pub(crate) struct AriaReferencesField(OnceCell<Box<AriaReferences>>);
+#[derive(Default, SnapshotInParts)]
+pub(crate) struct AriaReferencesField(
+    #[snapshot(refused = "an ARIA attribute that is set to an element")] OnceCell<Box<AriaReferences>>,
+);
 
 impl AriaReferencesField {
     fn get(&self, target: ReflectedTarget) -> Option<&ExplicitlySetAriaAttrElements> {

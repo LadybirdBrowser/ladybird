@@ -12,6 +12,7 @@
 //! element its source text came from, even when the translation puts the words in another order.
 
 use crate::dom::entry_node::EntryNode;
+use crate::dom::page_snapshot::is_none;
 use core::cell::{Cell, RefCell};
 use libipc_rust::wire::{Decode, Encode};
 use std::collections::{HashMap, HashSet};
@@ -332,6 +333,12 @@ pub(crate) struct DocumentTranslator {
 /// The field of the rarer extras of a document that holds its translator.
 #[derive(Default)]
 pub(crate) struct DocumentTranslatorField(Cell<Option<Rc<DocumentTranslator>>>);
+
+impl libsnapshot_rust::field::AtRest for DocumentTranslatorField {
+    fn is_at_rest(&self) -> bool {
+        is_none(&self.0)
+    }
+}
 
 // SAFETY: Visits the nodes of the units in place, which only this module writes, never while the collector runs.
 unsafe impl Trace for DocumentTranslatorField {
