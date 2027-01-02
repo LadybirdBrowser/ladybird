@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script>
+    if (window.internals)
+        internals.setDevicePixelRatio(2);
+</script>
+<style>
+    div {
+        position: relative;
+        width: max-content;
+        height: max-content;
+        margin: 20px;
+        font: 40px/1 Ahem;
+        color: transparent;
+        text-decoration: underline green;
+        text-underline-offset: -5px;
+        white-space: pre;
+        text-decoration-skip-ink: none;
+    }
+    .vertical {
+        float: left;
+        writing-mode: vertical-rl;
+    }
+    i {
+        position: absolute;
+        inset-block: -10px;
+        inset-inline-start: calc(1em - var(--gap));
+        inline-size: calc(1em + 2 * var(--gap));
+        background: white;
+    }
+</style>
+<div style="text-decoration-thickness: 0.5px; --gap: 1px"> X <i></i></div>
+<div style="text-decoration-thickness: 1.5px; --gap: 1.5px"> X <i></i></div>
+<div style="text-decoration-thickness: 4px; --gap: 4px"> X <i></i></div>
+<div style="text-decoration-thickness: 12px; --gap: 8px"> X <i></i></div>
+<div style="font-size: 20px; text-decoration-thickness: 1px; --gap: 1px"> X <i></i></div>
+<div class="vertical" style="text-decoration-thickness: 0.5px; --gap: 1px"> X <i></i></div>
+<div class="vertical" style="text-decoration-thickness: 1.5px; --gap: 1.5px"> X <i></i></div>
+<div class="vertical" style="text-decoration-thickness: 4px; --gap: 4px"> X <i></i></div>
+<div class="vertical" style="text-decoration-thickness: 12px; --gap: 8px"> X <i></i></div>
+<div class="vertical" style="font-size: 20px; text-decoration-thickness: 1px; --gap: 1px"> X <i></i></div>
