@@ -5,6 +5,7 @@
  */
 
 #include <AK/String.h>
+#include <LibGfx/RustFFI.h>
 #include <LibWebCommon/WebView/DictionaryLookup.h>
 
 #import <CoreText/CoreText.h>
@@ -40,16 +41,10 @@ static NSFont* ns_font_from_dictionary_lookup_text_style(WebView::DictionaryLook
     if (style.ui_point_size <= 0)
         return nil;
 
-    auto traits = style.slope == 0 ? 0 : NSFontItalicTrait;
-    auto* family = ns_string_from_ak_string(style.font_family);
-    auto* font = [[NSFontManager sharedFontManager] fontWithFamily:family
-                                                            traits:traits
-                                                            weight:style.weight / 100
-                                                              size:style.ui_point_size];
-    if (font)
-        return font;
+    if (auto* matched = Gfx::FFI::font_database_rust_create_core_text_font(style.font_family.bytes(), style.weight, style.slope, style.ui_point_size))
+        return [(NSFont*)matched autorelease];
 
-    font = [NSFont systemFontOfSize:style.ui_point_size weight:ns_font_weight_from_css_weight(style.weight)];
+    auto* font = [NSFont systemFontOfSize:style.ui_point_size weight:ns_font_weight_from_css_weight(style.weight)];
     if (style.slope != 0)
         font = [[NSFontManager sharedFontManager] convertFont:font toHaveTrait:NSItalicFontMask];
     return font;
@@ -59,9 +54,9 @@ static NSFont* ns_font_from_dictionary_lookup_text_style(WebView::DictionaryLook
 // that optical size would no longer cover the word as the page draws it. So use the optical size the page renders with.
 static NSFont* ns_font_with_optical_size(NSFont* font, float optical_size)
 {
-    auto* descriptor = [font.fontDescriptor fontDescriptorByAddingAttributes:@{(NSString*)kCTFontOpticalSizeAttribute : @(optical_size)}];
-    if (auto* font_with_optical_size = [NSFont fontWithDescriptor:descriptor size:font.pointSize])
-        return font_with_optical_size;
+    auto* descriptor = [NSFontDescriptor fontDescriptorWithFontAttributes:@{(NSString*)kCTFontOpticalSizeAttribute : @(optical_size)}];
+    if (auto* copy = CTFontCreateCopyWithAttributes((CTFontRef)font, font.pointSize, nullptr, (CTFontDescriptorRef)descriptor))
+        return [(NSFont*)copy autorelease];
     return font;
 }
 

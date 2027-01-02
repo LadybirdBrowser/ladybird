@@ -200,26 +200,48 @@ impl HarfBuzzFace {
         unsafe { Blob::adopt(harfbuzz::hb_face_reference_table(self.as_ptr(), tag)) }
     }
 
+    fn name_entries(&self) -> &[HbOtNameEntry] {
+        let mut entry_count = 0;
+        // SAFETY: See above.
+        unsafe {
+            let entries = harfbuzz::hb_ot_name_list_names(self.as_ptr(), &raw mut entry_count);
+            ak::slice_from_raw_parts(entries, entry_count as usize)
+        }
+    }
+
+    #[cfg(any(feature = "core-text", test))]
+    pub(crate) fn family_names(&self) -> impl Iterator<Item = Vec<u16>> {
+        self.name_entries()
+            .iter()
+            .filter(|entry| {
+                matches!(
+                    entry.name_id,
+                    harfbuzz::OT_NAME_ID_FONT_FAMILY
+                        | harfbuzz::OT_NAME_ID_TYPOGRAPHIC_FAMILY
+                        | harfbuzz::OT_NAME_ID_WWS_FAMILY
+                ) && !entry.language.is_null()
+            })
+            .filter_map(|entry| self.name_of_entry(entry))
+    }
+
     /// A name of the face from its name table, in US English, or else in the first language that the face has it in.
     pub(crate) fn name(&self, name_id: u32) -> Option<Vec<u16>> {
-        let face = self.as_ptr();
-        let mut entry_count: c_uint = 0;
+        let entries = self.name_entries();
         // SAFETY: See above. HarfBuzz keeps every language that it gives.
-        let (entries, english) = unsafe {
-            let entries = harfbuzz::hb_ot_name_list_names(face, &raw mut entry_count);
-            let language = |tag: &CStr| harfbuzz::hb_language_from_string(tag.as_ptr().cast(), -1);
-            (
-                ak::slice_from_raw_parts(entries, entry_count as usize),
-                [language(c"en"), language(c"en-us")],
-            )
-        };
+        let language = |tag: &CStr| unsafe { harfbuzz::hb_language_from_string(tag.as_ptr().cast(), -1) };
+        let english = [language(c"en"), language(c"en-us")];
         let has_name = |entry: &&HbOtNameEntry| entry.name_id == name_id && !entry.language.is_null();
-        let language = entries
+        let entry = entries
             .iter()
             .filter(has_name)
             .find(|entry| english.contains(&entry.language))
-            .or_else(|| entries.iter().find(has_name))?
-            .language;
+            .or_else(|| entries.iter().find(has_name))?;
+        self.name_of_entry(entry)
+    }
+
+    fn name_of_entry(&self, entry: &HbOtNameEntry) -> Option<Vec<u16>> {
+        let face = self.as_ptr();
+        let HbOtNameEntry { name_id, language, .. } = *entry;
         // SAFETY: See above. Without a buffer, HarfBuzz only gives the length of the name.
         let length =
             unsafe { harfbuzz::hb_ot_name_get_utf16(face, name_id, language, ptr::null_mut(), ptr::null_mut()) };
