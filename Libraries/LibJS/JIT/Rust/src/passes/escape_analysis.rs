@@ -150,11 +150,12 @@ fn analyze<'w>(graph: &Graph, work: &'w Zone, placed: &[NodeId], escaping: &[Nod
         }
     }
 
-    // NB: Code that calls run may read the legacy `arguments` of the frames
-    //     of inlined calls. The runtime creates the objects among them that
-    //     the code never allocated then, after nodes that guard against that
-    //     (see `Op::AssumeLegacyArgumentsUnread`), except where code read
-    //     them before: there, and after other nodes, they stay allocated.
+    // Only an inlined call to a non-strict function can expose these
+    // arguments. Avoid looking up which nodes can run code otherwise.
+    let has_legacy_arguments = graph
+        .frame_states
+        .iter()
+        .any(|frame| !frame.legacy_arguments.is_empty());
     let guarded = ZoneSet::from_iter_in(
         graph
             .legacy_arguments_guards
@@ -170,18 +171,6 @@ fn analyze<'w>(graph: &Graph, work: &'w Zone, placed: &[NodeId], escaping: &[Nod
             .map(|(executable, pc, _)| (*executable, *pc)),
         work,
     );
-    for node in placed {
-        let allocated_in = |frame_state: &FrameState| {
-            !guarded.contains(node) || read_before.contains(&(frame_state.executable, frame_state.pc))
-        };
-        for value in graph.legacy_argument_values_read_by(*node, allocated_in) {
-            if let Some(root) = roots[value.index()] {
-                escaped.insert(root.index());
-            }
-        }
-    }
-
-    let shapes_before = shapes_before_uses(graph, work, &candidates, roots, &mut escaped);
 
     // NB: Only closures escape from frame states.
     for node in placed.iter().filter(|_| !closures.is_empty()) {
@@ -219,14 +208,22 @@ fn analyze<'w>(graph: &Graph, work: &'w Zone, placed: &[NodeId], escaping: &[Nod
 
     // Values stored into candidates: (value's candidate, the candidate it is stored into).
     let mut stored_into = ZoneVec::new_in(work);
-    for node in placed {
-        let data = graph.node(*node);
+    // Loads of properties of candidates, as (candidate, offset).
+    let mut loaded = ZoneVec::new_in(work);
+
+    visit_with_shapes(graph, work, roots, &mut escaped, |node, shapes, escaped| {
+        let data = graph.node(node);
+        if let Op::LoadNamed { offset, .. } = data.op
+            && let Some(root) = roots[data.inputs[0].index()]
+        {
+            loaded.push((root, offset));
+        }
         for (index, input) in data.inputs.iter().enumerate() {
             let Some(root) = roots[input.index()] else {
                 continue;
             };
             // NB: Every use of a candidate is where it has a known shape.
-            let Some((shape, count)) = shapes_before.get(&(*node, root)).copied() else {
+            let Some((shape, count)) = shapes.get(&root).copied() else {
                 escaped.insert(root.index());
                 continue;
             };
@@ -255,26 +252,35 @@ fn analyze<'w>(graph: &Graph, work: &'w Zone, placed: &[NodeId], escaping: &[Nod
                 escaped.insert(root.index());
             }
         }
-        // A frame state that refers to a candidate describes it as a virtual object with the shape it has there,
-        // so it escapes where that shape isn't known: at a loop header that only a back edge reaches, e.g.
         if let Some(frame_state) = data.frame_state {
+            // A call can read a virtual object through legacy `arguments`.
+            // The runtime materializes it on demand where we guard against
+            // that (see `Op::AssumeLegacyArgumentsUnread`). Keep it allocated
+            // where there is no guard or an earlier read already took place.
+            if has_legacy_arguments {
+                let allocated_in = |frame_state: &FrameState| {
+                    !guarded.contains(&node) || read_before.contains(&(frame_state.executable, frame_state.pc))
+                };
+                for value in graph.legacy_argument_values_read_by(node, allocated_in) {
+                    if let Some(root) = roots[value.index()] {
+                        escaped.insert(root.index());
+                    }
+                }
+            }
+
+            // An exit describes the object with the shape it has here. It
+            // escapes where that shape is unknown, for example at a loop
+            // header reached only by a back edge.
             for value in frame_state_values(graph, frame_state) {
                 if let Some(root) = roots[value.index()]
-                    && !shapes_before.contains_key(&(*node, root))
+                    && !shapes.contains_key(&root)
                 {
                     escaped.insert(root.index());
                 }
             }
         }
-    }
-    // Loads of properties of candidates, as (candidate, offset).
-    let loaded = ZoneVec::from_iter_in(
-        placed.iter().filter_map(|node| match graph.node(*node).op {
-            Op::LoadNamed { offset, .. } => roots[graph.node(*node).inputs[0].index()].map(|root| (root, offset)),
-            _ => None,
-        }),
-        work,
-    );
+    });
+
     // An object stored into one that escapes escapes too. So does one stored
     // into a property that is loaded, which makes its value another value
     // standing for the object.
@@ -339,49 +345,46 @@ fn merge_shapes<'a, 'w: 'a>(
     merged
 }
 
-/// The shape and property count each object candidate has where each node
-/// uses it, or its frame state refers to it, as (node, candidate). Objects
-/// whose shapes differ between paths joining, or around a loop, escape.
-fn shapes_before_uses<'w>(
+/// Visit each node with the shapes known just before it. This lets us
+/// check all uses, including those in frame states, as we compute the shapes.
+/// Objects with different shapes on paths that join, or around a loop, escape.
+fn visit_with_shapes(
     graph: &Graph,
-    work: &'w Zone,
-    candidates: &ZoneSet<NodeId>,
+    work: &Zone,
     roots: &[Option<NodeId>],
     escaped: &mut ZoneBitSet,
-) -> ZoneMap<'w, (NodeId, NodeId), (ObjectShape, u32)> {
-    let mut before = ZoneMap::new_in(work);
-    let block_count = graph.blocks.len();
-    let mut entries: ZoneVec<Shapes> = ZoneVec::from_iter_in((0..block_count).map(|_| Shapes::new_in(work)), work);
-    let mut exits: ZoneVec<Option<Shapes>> = ZoneVec::from_iter_in((0..block_count).map(|_| None), work);
+    mut visit: impl FnMut(NodeId, &Shapes, &mut ZoneBitSet),
+) {
+    let mut exits: ZoneVec<Shapes> = ZoneVec::with_capacity_in(graph.blocks.len(), work);
+    let mut entries = ZoneVec::new_in(work);
     for (index, block) in graph.blocks.iter().enumerate() {
         let forward = block
             .predecessors
             .iter()
             .filter(|predecessor| predecessor.index() < index)
-            .filter_map(|predecessor| exits[predecessor.index()].as_ref());
+            .map(|predecessor| &exits[predecessor.index()]);
         let mut shapes = merge_shapes(forward, escaped, work);
-        entries[index] = shapes.clone();
+        // Save the shapes on entry only where we still have to check
+        // them against the shapes on a back edge.
+        if !shapes.is_empty()
+            && block
+                .predecessors
+                .iter()
+                .any(|predecessor| predecessor.index() >= index)
+        {
+            entries.push((index, shapes.clone()));
+        }
         for node in block.nodes() {
             let data = graph.node(node);
-            let referred = data
-                .frame_state
-                .into_iter()
-                .flat_map(|frame_state| frame_state_values(graph, frame_state));
-            for value in data.inputs.iter().copied().chain(referred) {
-                if let Some(root) = roots[value.index()]
-                    && let Some(shape) = shapes.get(&root)
-                {
-                    before.insert((node, root), *shape);
-                }
-            }
+            visit(node, &shapes, escaped);
             match data.op {
                 Op::AllocateObject {
                     shape, property_count, ..
-                } if candidates.contains(&node) => {
+                } => {
                     shapes.insert(node, (ObjectShape::Object(shape), property_count));
                 }
                 // NB: A closure has one shape, and no properties that this pass knows.
-                Op::AllocateFunction { sample_slot, .. } if candidates.contains(&node) => {
+                Op::AllocateFunction { sample_slot, .. } => {
                     shapes.insert(node, (ObjectShape::Closure(sample_slot), 0));
                 }
                 Op::AddNamed {
@@ -394,25 +397,22 @@ fn shapes_before_uses<'w>(
                 _ => {}
             }
         }
-        exits[index] = Some(shapes);
+        exits.push(shapes);
     }
-    for (index, block) in graph.blocks.iter().enumerate() {
-        for predecessor in block
+    for (index, entry) in entries {
+        for predecessor in graph.blocks[index]
             .predecessors
             .iter()
             .filter(|predecessor| predecessor.index() >= index)
         {
-            let Some(exit) = exits[predecessor.index()].as_ref() else {
-                continue;
-            };
-            for (object, shape) in entries[index].iter() {
+            let exit = &exits[predecessor.index()];
+            for (object, shape) in entry.iter() {
                 if exit.get(object).is_some_and(|other| other != shape) {
                     escaped.insert(object.index());
                 }
             }
         }
     }
-    before
 }
 
 /// The values the frame states in the chain `frame_state` starts refer to.
