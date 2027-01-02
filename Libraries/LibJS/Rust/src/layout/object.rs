@@ -56,6 +56,8 @@ pub enum IndexedStorageKind {
 pub mod array_flags {
     pub const LENGTH_NOT_WRITABLE: u8 = 1 << 0;
     pub const IS_PROXY_TARGET: u8 = 1 << 1;
+
+    const _: () = assert!((LENGTH_NOT_WRITABLE | IS_PROXY_TARGET) & super::typed_array_kind::TAG == 0);
 }
 
 /// Packed and holey indexed storage keeps its capacity in a header right in front of the first element.
@@ -76,9 +78,9 @@ pub struct Object {
     /// How many named property values the inline storage holds. It comes right after the object, in the cells of the
     /// classes that make room for it.
     pub inline_named_capacity: Cell<u8>,
-    /// What a class keeps in the object: the builtin of a function object plus one (zero for none),
-    /// ecmascript_function_flags for an ECMAScript function object, which have the highest bit set, or array_flags for
-    /// an array. Zero for other objects.
+    /// The builtin of a function object plus one (zero for none), ecmascript_function_flags for an ECMAScript
+    /// function object, array_flags for an array or typed_array_kind::TAG and the kind for a typed array.
+    /// Zero for other objects. Only typed arrays have both high bits set.
     pub class_bits: Cell<u8>,
     /// Points at the inline storage until the object needs more room.
     pub named_properties: Cell<*mut Value>,
@@ -102,6 +104,10 @@ const _: () = assert!(core::mem::offset_of!(Object, inline_named_storage) == siz
 
 /// Mirrors JS::TypedArrayBase::Kind, in the order of JS_ENUMERATE_TYPED_ARRAYS.
 pub mod typed_array_kind {
+    /// Distinguish typed arrays from all other objects in Object::class_bits. This lets a single comparison check
+    /// both that a value is a typed array and that it has the expected kind.
+    pub const TAG: u8 = 0xc0;
+
     pub const UINT8: u8 = 0;
     pub const UINT8_CLAMPED: u8 = 1;
     pub const UINT16: u8 = 2;
@@ -140,7 +146,8 @@ pub struct ViewWindow {
 pub struct TypedArrayBase {
     pub base: Object,
     pub window: ViewWindow,
-    pub kind: Cell<u8>,
+    /// The interpreter dispatches on the untagged kind.
+    pub kind: u8,
     pub element_size: Cell<u8>,
     pub storage: TypedArrayBaseStorage,
 }

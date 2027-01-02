@@ -25,7 +25,7 @@ use crate::layout::execution_context::{ExecutionContext, ScriptOrModule};
 pub use crate::layout::function_object::{EcmascriptFunctionObject, EcmascriptFunctionObjectWithRareData};
 use crate::layout::function_object::{RawNativeFunction, ecmascript_function_flags};
 use crate::layout::member::NullableMember;
-use crate::layout::object::{IndexedStorageKind, Object};
+use crate::layout::object::{IndexedStorageKind, Object, typed_array_kind};
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{create_unmapped_arguments_object, new_call_environment};
 use crate::runtime::class_field_definition::{ClassElementName, ClassFieldDefinition};
@@ -1041,6 +1041,8 @@ impl EcmascriptFunctionObject {
     }
 
     fn set_flag(&self, flag: u8, value: bool) {
+        // Only a typed array may have both high bits set in Object::class_bits.
+        assert_eq!(flag & typed_array_kind::TAG, 0);
         let flags = self.class_bits.get();
         self.class_bits.set(if value { flags | flag } else { flags & !flag });
     }

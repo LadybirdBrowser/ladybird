@@ -182,10 +182,11 @@ impl TypedArrayBase {
         let shape = realm.intrinsics().shape_for_new_typed_array(vm, prototype);
         let object = Object::new_with_shape(class, shape, MayInterfereWithIndexedPropertyAccess::Yes);
         object.set_is_typed_array();
+        object.class_bits.set(typed_array_kind::TAG | kind as u8);
         let typed_array = TypedArrayBase {
             base: object,
             window: ViewWindow::new(ByteLength::Length(0), 0),
-            kind: Cell::new(kind as u8),
+            kind: kind as u8,
             element_size: Cell::new(element_size),
             storage: TypedArrayBaseStorage {
                 viewed_array_buffer: RecordedCell::new(None),
@@ -268,7 +269,7 @@ impl TypedArrayBase {
 
     #[inline]
     pub fn kind(&self) -> Kind {
-        Kind::from_u8(self.kind.get())
+        Kind::from_u8(self.kind)
     }
 
     pub fn element_size(&self) -> usize {

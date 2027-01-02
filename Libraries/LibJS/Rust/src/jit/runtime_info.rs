@@ -247,6 +247,7 @@ fn runtime_layout() -> RuntimeLayout {
         typed_array_viewed_array_buffer: offset(offset_of!(TypedArrayBase, storage.viewed_array_buffer)),
         array_buffer_shared_store_data_offset: offset(offset_of!(ArrayBuffer, shared_store_data_offset)),
         typed_array_kind: offset(offset_of!(TypedArrayBase, kind)),
+        typed_array_kind_tag: typed_array_kind::TAG,
         typed_array_kind_uint8: typed_array_kind::UINT8,
         typed_array_kind_uint8_clamped: typed_array_kind::UINT8_CLAMPED,
         typed_array_kind_uint16: typed_array_kind::UINT16,
