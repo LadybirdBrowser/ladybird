@@ -8,11 +8,13 @@
 
 use ak::Utf16FlyString;
 use libjs_abi::value as nan_box;
-use libsnapshot_rust::{Field, Loader, Refusal, SnapshotField, Wire, Writer};
+use libsnapshot_rust::field::AtRest;
+use libsnapshot_rust::{Field, Loader, Refusal, SnapshotField, SnapshotInParts, Wire, Writer};
 
 use super::embedder::read_cell_with_class;
 use super::{RealmLoader, RealmWriter};
 use crate::gc::class::{Extends, GcCell};
+use crate::gc::embedder_cell::{EmbedderCell, EmbedderValue};
 use crate::gc::foreign::ForeignCellSlot;
 use crate::gc::gc_ref_cell::GcRefCell;
 use crate::layout::cell::{CellHeader, Gc};
@@ -331,6 +333,37 @@ impl<T: SnapshotField> SnapshotField for GcRefCell<T> {
 
     fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
         T::read(loader).map(Self::new)
+    }
+}
+
+impl<T: AtRest + Copy> AtRest for RecordedCell<T> {
+    fn is_at_rest(&self) -> bool {
+        self.get().is_at_rest()
+    }
+}
+
+/// For an object that only belongs to another one, and that no record refers to.
+impl<T: SnapshotInParts + EmbedderValue> SnapshotInParts for Gc<EmbedderCell<T>> {
+    fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
+        T::refuse_what_files_lack(self, writer);
+    }
+}
+
+impl<T: SnapshotInParts + Copy> SnapshotInParts for RecordedCell<T> {
+    fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
+        self.get().refuse_what_files_lack(writer);
+    }
+}
+
+impl<T: SnapshotInParts> SnapshotInParts for GcRefCell<T> {
+    fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
+        self.borrow().refuse_what_files_lack(writer);
+    }
+}
+
+impl<T: AtRest> AtRest for GcRefCell<T> {
+    fn is_at_rest(&self) -> bool {
+        self.borrow().is_at_rest()
     }
 }
 

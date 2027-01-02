@@ -14,6 +14,7 @@
 //! Rust/src/html/custom_element_registry.rs.
 
 use core::cell::{Cell, RefCell};
+use libsnapshot_rust::SnapshotInParts;
 use libweb_rust::dom::bindings::ScriptHook;
 
 use ak::{Utf16FlyString, Utf16String};
@@ -192,15 +193,17 @@ struct WhenDefinedPromise {
 }
 
 // https://html.spec.whatwg.org/multipage/custom-elements.html#customelementregistry
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 pub(crate) struct CustomElementRegistry {
     /// The Document whose custom element registry this is, for a global registry, whose relevant global object is the
     /// Window of the Document.
+    #[snapshot(made_again = "with the document")]
     global_document: Option<CppDocument>,
 
     // https://html.spec.whatwg.org/multipage/custom-elements.html#is-scoped
     // Every CustomElementRegistry has an is scoped, a boolean, initially false.
     #[gc(untraced)]
+    #[snapshot(refused = "a scoped custom element registry")]
     is_scoped: bool,
 
     // https://html.spec.whatwg.org/multipage/custom-elements.html#scoped-document-set
@@ -208,22 +211,26 @@ pub(crate) struct CustomElementRegistry {
     // NB: This is a "weak set", see https://github.com/whatwg/html/issues/12092#issuecomment-3769252677
     // NB: Keep association order when defining elements across documents.
     #[gc(untraced)]
+    #[snapshot(refused = "a scoped custom element registry")]
     scoped_documents: RefCell<Vec<WeakCppDocument>>,
 
     // https://html.spec.whatwg.org/multipage/custom-elements.html#custom-element-definition-set
     // Every CustomElementRegistry has a custom element definition set, a set of custom element definitions,
     // initially « ». Lookup of items in this set uses their name, local name, or constructor.
+    #[snapshot(refused = "a custom element that the page has defined")]
     custom_element_definitions: GcRefCell<Vec<DefinitionRef>>,
 
     // https://html.spec.whatwg.org/multipage/custom-elements.html#element-definition-is-running
     // Every CustomElementRegistry also has an element definition is running boolean which is used to prevent
     // reentrant invocations of element definition. It is initially false.
     #[gc(untraced)]
+    #[snapshot(waits_for = "a custom element that is being defined")]
     element_definition_is_running: Cell<bool>,
 
     // https://html.spec.whatwg.org/multipage/custom-elements.html#when-defined-promise-map
     // Every CustomElementRegistry also has a when-defined promise map, mapping valid custom element names to
     // promises. It is used to implement the whenDefined() method.
+    #[snapshot(refused = "a promise of customElements.whenDefined()")]
     when_defined_promise_map: GcRefCell<Vec<WhenDefinedPromise>>,
 }
 

@@ -7,6 +7,7 @@
 use crate::bindings::interface::cell_from_abi;
 use crate::bindings::world::on_main_thread;
 use core::cell::{Cell, RefCell};
+use libsnapshot_rust::SnapshotInParts;
 use libweb_rust::dom::bindings::EventTimingEntry;
 
 use ak::Utf16String;
@@ -30,38 +31,50 @@ use crate::ui_events::mouse_event::MouseEvent;
 use crate::ui_events::pointer_event::{MOUSE_POINTER_ID, NON_POINTER_ID, PointerEvent};
 
 /// https://w3c.github.io/event-timing/#sec-modifications-HTML
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 pub(crate) struct WindowEventTimingState {
     // entries to be queued, a list that stores PerformanceEventTiming objects, which will initially be empty.
     // NB: This and the pending key downs and pointer downs hold what the entries hold, see PendingEventTiming.
+    #[snapshot(waits_for = "the timing of an event")]
     entries_to_be_queued: GcRefCell<Vec<PendingEventTiming>>,
     // has dispatched input event, a boolean which is initially set to false.
+    #[snapshot(refused = "an event that the user has caused")]
     has_dispatched_input_event: Cell<bool>,
     // user interaction value, an integer which is initially set to a random integer between 100 and 10000.
+    #[snapshot(made_again = "a random number to count from")]
     user_interaction_value: Cell<u64>,
     // pending key downs, a map of integers to PerformanceEventTimings which is initially empty.
+    #[snapshot(waits_for = "a key that is down")]
     pending_key_downs: GcRefCell<Vec<(u32, PendingEventTiming)>>,
     // pointer interaction value map, a map of integers which is initially empty.
     #[gc(untraced)]
+    #[snapshot(refused = "an event that the user has caused")]
     pointer_interaction_value_map: RefCell<Vec<(i32, u64)>>,
     // pending pointer downs, a map of integers to PerformanceEventTimings which is initially empty.
+    #[snapshot(waits_for = "a pointer that is down")]
     pending_pointer_downs: GcRefCell<Vec<(i32, PendingEventTiming)>>,
     // is contextmenu triggered, a boolean which is initially set to false.
+    #[snapshot(refused = "an event that the user has caused")]
     is_contextmenu_triggered: Cell<bool>,
     // AD-HOC: The interactionId of the last keydown, which its keypress and a click that it simulates share.
     //         Spec issue: https://github.com/w3c/event-timing/issues/149
+    #[snapshot(refused = "an event that the user has caused")]
     last_key_down_interaction_value: Cell<Option<u64>>,
     // AD-HOC: The interactionId that the last click without a pointer took, which a keyup does not hand on again.
+    #[snapshot(refused = "an event that the user has caused")]
     last_click_interaction_value: Cell<Option<u64>>,
     // eventCounts, a map with entries of the form type → numEvents.
     // NB: This is created when it is first asked for.
+    #[snapshot(refused = "performance.eventCounts")]
     event_counts: RecordedCell<Option<Ref<EventCounts>>>,
     // interactionCount, an integer which counts the total number of distinct user interactions, for which there was a
     // unique interactionId computed via computing interactionId.
+    #[snapshot(refused = "an event that the user has caused")]
     interaction_count: Cell<u64>,
     // OPTIMIZATION: The targetSelector of the last timed event, which the next entry shares if its selector is the
     //               same, as the events of a row mostly go to one target.
     #[gc(untraced)]
+    #[snapshot(made_again = "a cache")]
     last_target_selector: RefCell<Utf16String>,
 }
 

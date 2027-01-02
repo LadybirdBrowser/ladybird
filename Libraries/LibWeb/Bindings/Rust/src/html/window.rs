@@ -22,6 +22,7 @@ use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, GcWeak, MarkedVec, PropertyDescriptor, PropertyKey,
     RecordedCell, Trace, Value, Vm, is_host_instance_of,
 };
+use libsnapshot_rust::SnapshotInParts;
 use liburl_rust::origin::Origin;
 use liburl_rust::{FfiOrigin, Url};
 use libweb_rust::NativeMediaList;
@@ -119,36 +120,46 @@ unsafe extern "C" {
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#window
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 pub(crate) struct Window {
+    #[snapshot(made_again = "with the realm")]
     window: CppWindow,
 
     // https://dom.spec.whatwg.org/#window-current-event
+    #[snapshot(waits_for = "an event that is dispatched")]
     current_event: RecordedCell<Option<AnyEvent>>,
     // AD-HOC: The current event of each world other than the main one, as script of a world sees an event only while a
     //         listener of its own world runs. At least one other browser keeps the current event for each world too.
+    #[snapshot(waits_for = "an event that is dispatched")]
     current_event_of_other_worlds: GcRefCell<Vec<(WrapperWorld, AnyEvent)>>,
 
     // https://w3c.github.io/mediacapture-main/#dom-navigator-mediadevices
+    #[snapshot(refused = "navigator.mediaDevices")]
     media_devices: RecordedCell<Option<Ref<MediaDevices>>>,
 
     // https://html.spec.whatwg.org/multipage/interaction.html#close-watcher-manager
+    #[snapshot(refused = "a close watcher")]
     close_watcher_manager: CloseWatcherManager,
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#window-navigation-api
+    #[snapshot(in_parts)]
     navigation: RecordedCell<Option<Ref<Navigation>>>,
 
     // https://html.spec.whatwg.org/multipage/interaction.html#user-activation-data-model
+    #[snapshot(made_again = "with has_sticky_activation, which refuses a page that had one")]
     last_activation_timestamp: Cell<f64>,
 
     // https://html.spec.whatwg.org/multipage/interaction.html#has-history-action-activation
+    #[snapshot(refused = "a page that the user has clicked or typed in")]
     has_history_action_activation: Cell<bool>,
 
     // https://html.spec.whatwg.org/multipage/interaction.html#has-sticky-activation
+    #[snapshot(refused = "a page that the user has clicked or typed in")]
     has_sticky_activation: Cell<bool>,
 
     // The system clipboard data that the paste event this window is dispatching pastes, if it pastes the clipboard.
     #[gc(untraced = "it holds no GC cells")]
+    #[snapshot(made_again = "while an event is dispatched, which current_event waits for")]
     system_clipboard_data_being_pasted: RefCell<Option<Rc<[SystemClipboardItem]>>>,
 }
 

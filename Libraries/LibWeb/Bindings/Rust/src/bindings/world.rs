@@ -397,6 +397,12 @@ impl<'w, T: ReturnValue<'w>> ReturnValue<'w> for Option<T> {
 #[repr(transparent)]
 pub(crate) struct StoredValue(raw::Value);
 
+impl libsnapshot_rust::field::AtRest for StoredValue {
+    fn is_at_rest(&self) -> bool {
+        self.0.is_nullish()
+    }
+}
+
 impl StoredValue {
     pub(crate) const UNDEFINED: Self = Self(raw::Value::UNDEFINED);
     pub(crate) const NULL: Self = Self(raw::Value::NULL);

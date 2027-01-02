@@ -848,6 +848,13 @@ pub(crate) struct ClientMessageQueue {
     messages: RefCell<std::collections::VecDeque<ClientMessage>>,
 }
 
+impl libsnapshot_rust::field::AtRest for ClientMessageQueue {
+    fn is_at_rest(&self) -> bool {
+        // NB: Once the loaded document has loaded, it takes messages as well.
+        self.messages.borrow().is_empty()
+    }
+}
+
 pub(crate) fn enable_client_message_queue(vm: &Vm, realm: Gc<Realm>) {
     let data = realm_data(vm, realm);
     let queue = &data.service_worker_client_message_queue;

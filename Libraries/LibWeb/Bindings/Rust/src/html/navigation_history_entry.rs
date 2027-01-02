@@ -13,6 +13,7 @@ use std::rc::Rc;
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
+use libsnapshot_rust::SnapshotInParts;
 use liburl_rust::url::ExcludeFragment;
 use libweb_rust::dom::node_directory::unique_id_of;
 use libweb_rust::html::session_history_entry::SessionHistoryEntry;
@@ -27,13 +28,16 @@ use crate::bindings::world::{self, BrandedCallContext, ToWorldValue, on_main_thr
 use crate::html::structured_serialize::structured_deserialize_for_storage;
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigationhistoryentry
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 pub(crate) struct NavigationHistoryEntry {
+    #[snapshot(in_parts)]
     event_target: CppEventTarget,
+    #[snapshot(made_again = "with the window")]
     window: CppWindow,
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#nhe-she
     #[gc(untraced = "a session history entry holds no cells")]
+    #[snapshot(made_again = "by the navigation to the loaded page")]
     session_history_entry: Rc<SessionHistoryEntry>,
 }
 

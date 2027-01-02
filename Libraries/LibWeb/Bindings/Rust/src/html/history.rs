@@ -14,6 +14,7 @@ use std::rc::Rc;
 
 use ak::Utf16String;
 use libjs_rust::api::{RecordedCell, Trace, Value, Vm};
+use libsnapshot_rust::SnapshotInParts;
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::html::navigable::NavigateParams;
 use libweb_rust::html::session_history_entry::{ScrollRestorationMode, SessionHistoryEntry};
@@ -67,19 +68,23 @@ impl From<HistoryHandlingBehavior> for NavigationType {
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#the-history-interface
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 pub(crate) struct History {
+    #[snapshot(made_again = "with the document")]
     document: CppDocument,
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-history-index
     #[gc(untraced)]
+    #[snapshot(made_again = "by the navigation to the loaded page")]
     index: Cell<u64>,
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-history-length
     #[gc(untraced)]
+    #[snapshot(made_again = "by the navigation to the loaded page")]
     length: Cell<u64>,
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-history-state
+    #[snapshot(refused = "history.state")]
     state: RecordedCell<StoredValue>,
 }
 
