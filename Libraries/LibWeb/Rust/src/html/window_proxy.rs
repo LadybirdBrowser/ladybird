@@ -181,6 +181,16 @@ impl WindowProxyCore {
         field.set(Some(entries));
     }
 
+    /// Forgets the WindowProxy of the wrapper world, which does not follow the [[Window]] any more.
+    pub fn remove_other_world_window_proxy(&self, wrapper_world: NonNull<c_void>) {
+        let field = &self.other_world_window_proxies.0;
+        let Some(mut entries) = field.take() else {
+            return;
+        };
+        entries.retain(|entry| entry.wrapper_world.cell() != Some(wrapper_world));
+        field.set(Some(entries));
+    }
+
     /// The live WindowProxies of the wrapper worlds other than the main one.
     ///
     /// # Safety

@@ -70,6 +70,9 @@ bool web_html_start_an_idle_period_if_due(bool last_idle_period_ran_out);
 // Called by Bindings/Rust/src/request_idle_callback/idle_periods.rs.
 u64 web_html_event_loop_task_generation();
 double web_html_event_loop_last_render_opportunity_time();
+
+// Called by Bindings/Rust/src/snapshot/mod.rs.
+void web_html_for_each_source_of_a_queued_task(void* context, void (*on_source)(void* context, i32 source));
 }
 
 GC_DEFINE_ALLOCATOR(EventLoop);
@@ -1986,6 +1989,15 @@ u64 web_html_event_loop_task_generation()
 double web_html_event_loop_last_render_opportunity_time()
 {
     return main_thread_event_loop().last_render_opportunity_time();
+}
+
+void web_html_for_each_source_of_a_queued_task(void* context, void (*on_source)(void* context, i32 source))
+{
+    main_thread_event_loop().task_queue().for_each_task([&](Task const& task) {
+        // NB: Any change of a page asks for a rendering update, which shows what is there.
+        if (task.source() != Task::Source::Rendering)
+            on_source(context, to_underlying(task.source()));
+    });
 }
 
 EventLoop::PauseHandle::PauseHandle(EventLoop& event_loop, EnvironmentSettingsObject const& global_settings_object, HighResolutionTime::DOMHighResTimeStamp time_before_pause)

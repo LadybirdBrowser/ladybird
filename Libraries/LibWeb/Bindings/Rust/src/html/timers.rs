@@ -11,12 +11,14 @@ use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use std::collections::{HashMap, HashSet};
 
+use crate::snapshot::timers::SavedTimers;
 use ak::Utf16String;
 use ak::time::{Duration, MonotonicTime};
 use libgc_api::visitor::EdgeStores;
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Object, Realm, Trace, Utf16View, Value, Visitor, Vm,
 };
+use libsnapshot_rust::SnapshotInParts;
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node_core::DocumentReadyState;
 
@@ -236,30 +238,43 @@ impl EmbedderValue for Timer {
 type TimerRef = Gc<EmbedderCell<Timer>>;
 
 /// What a global object keeps of its timers.
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 pub(crate) struct GlobalTimers {
     /// The relevant realm of the global, whose global object it is.
+    #[snapshot(made_again = "with the window")]
     realm: Gc<Realm>,
+    #[snapshot(made_again = "with the window")]
     window: Option<CppWindow>,
+    #[snapshot(in_part = SavedTimers::next_timer_id)]
     next_timer_id: Cell<i32>,
     /// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#map-of-active-timers
+    #[snapshot(refused = "a timer")]
     timers: GcRefCell<HashMap<i32, TimerRef>>,
     /// The keys of the timers of run steps after a timeout for other specifications.
     #[gc(untraced)]
+    #[snapshot(made_again = "each is among the timers")]
     internal_timer_ids: RefCell<HashSet<i32>>,
     /// Never after the earliest deadline of the timers that wait on the platform timer.
+    #[snapshot(made_again = "with the timers")]
     earliest_timer_deadline: Cell<f64>,
     /// The interval between the wake-ups a hidden document holds its delayed timers back to; a test can shorten it.
+    #[snapshot(made_again = "only a test changes it")]
     hidden_document_timer_wake_up_interval: Cell<f64>,
     /// The rarer wake-ups a hidden document holds its chained timers back to once it has been hidden for the grace
     /// period — a minute for a document that had finished loading when it hid, five for one that was still loading,
     /// which are the values of other browsers; a test can shorten all three.
+    #[snapshot(made_again = "only a test changes it")]
     intensive_timer_wake_up_interval: Cell<f64>,
+    #[snapshot(made_again = "only a test changes it")]
     intensive_timer_throttling_grace_period_once_loaded: Cell<f64>,
+    #[snapshot(made_again = "only a test changes it")]
     intensive_timer_throttling_grace_period_while_loading: Cell<f64>,
+    #[snapshot(made_again = "as the loaded page is hidden")]
     intensive_timer_throttling_grace_timer: GcRefCell<Option<CppTimer>>,
+    #[snapshot(made_again = "as the loaded page is hidden")]
     chained_timers_intensively_throttled: Cell<bool>,
     /// When a chained timer last ran while the document was hidden (see throttled_timer_delay()).
+    #[snapshot(made_again = "as the loaded page is hidden")]
     last_chained_timer_wake_up: Cell<Option<f64>>,
 }
 
@@ -418,6 +433,15 @@ fn queue_a_timer_task<C: Trace + Clone + 'static>(
 }
 
 impl GlobalTimers {
+    pub(crate) fn next_timer_id(&self) -> i32 {
+        self.next_timer_id.get()
+    }
+
+    /// For a page that is loaded from a file.
+    pub(crate) fn set_next_timer_id(&self, id: i32) {
+        self.next_timer_id.set(id);
+    }
+
     fn allocate_timer_id(&self) -> i32 {
         // NB: Timer IDs count up from 1, wrapping at the largest i32 and skipping any still in use, since pages clear
         //     "every timer" by counting down from the ID of a new one.

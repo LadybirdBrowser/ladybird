@@ -24,6 +24,7 @@ use crate::html::environments::agent_data;
 enum WrapperWorldType {
     Main,
     Extension,
+    PageSnapshot,
 }
 
 #[derive(Trace)]
@@ -69,7 +70,9 @@ impl WrapperWorld {
         static NEXT_ISOLATION_GROUP: AtomicU64 = AtomicU64::new(1);
         let isolation_group = match r#type {
             WrapperWorldType::Main => 0,
-            WrapperWorldType::Extension => NEXT_ISOLATION_GROUP.fetch_add(1, Ordering::Relaxed),
+            WrapperWorldType::Extension | WrapperWorldType::PageSnapshot => {
+                NEXT_ISOLATION_GROUP.fetch_add(1, Ordering::Relaxed)
+            }
         };
         Self(WRAPPER_WORLD_CLASS.allocate(vm, |_| WrapperWorldData {
             r#type,
@@ -96,6 +99,11 @@ impl WrapperWorld {
 
     pub(crate) fn is_main_world(self) -> bool {
         self.0.r#type == WrapperWorldType::Main
+    }
+
+    /// Whether the windows of the world have what those of the main world have from the start, for who compares the two.
+    pub(crate) fn has_what_the_main_world_starts_with(self) -> bool {
+        matches!(self.0.r#type, WrapperWorldType::Main | WrapperWorldType::PageSnapshot)
     }
 
     pub(crate) fn isolation_group(self) -> u64 {
@@ -145,6 +153,11 @@ pub(crate) fn main_world(vm: &Vm) -> WrapperWorld {
         agent_data.main_world.set(Some(world));
         world
     })
+}
+
+/// A new world whose realms show what scripts have changed in those of the main world. The agent does not keep it.
+pub(crate) fn world_to_compare_with_main_world(vm: &Vm) -> WrapperWorld {
+    WrapperWorld::create(vm, WrapperWorldType::PageSnapshot)
 }
 
 /// The world other than the main one of the name, as that of a browser extension, of the surrounding agent. The first

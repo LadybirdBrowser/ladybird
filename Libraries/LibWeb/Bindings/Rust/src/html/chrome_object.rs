@@ -277,7 +277,7 @@ fn app_object(vm: &Vm, realm: Gc<Realm>) -> Gc<Object> {
 pub(crate) fn realm_has_chrome_object(vm: &Vm, realm: Gc<Realm>) -> bool {
     // The pages of an extension and its content scripts get the extension API's chrome object instead.
     !web_extensions_process_hosts_extension_pages()
-        && wrapper_world_of(vm, realm).is_main_world()
+        && wrapper_world_of(vm, realm).has_what_the_main_world_starts_with()
         && navigator_compatibility_mode_is(NavigatorCompatibilityMode::Chrome)
 }
 
