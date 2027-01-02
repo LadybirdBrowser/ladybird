@@ -1,0 +1,9 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibHTTP/HSTS/ParsedHSTSPolicy.h>
+
+[ExistingCpp, RustDerive=Copy]
+struct HTTP::HSTS::ParsedHSTSPolicy {
+    AK::Duration max_age;
+    bool include_sub_domains;
+}

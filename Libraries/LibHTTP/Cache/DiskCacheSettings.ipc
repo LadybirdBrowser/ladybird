@@ -1,0 +1,8 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibHTTP/Cache/DiskCacheSettings.h>
+
+[ExistingCpp, RustDerive=Copy]
+struct HTTP::DiskCacheSettings {
+    u64 maximum_size;
+}

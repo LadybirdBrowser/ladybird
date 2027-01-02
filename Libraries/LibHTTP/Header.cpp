@@ -10,8 +10,6 @@
 #include <LibHTTP/HTTP.h>
 #include <LibHTTP/Header.h>
 #include <LibHTTP/RustFFI.h>
-#include <LibIPC/Decoder.h>
-#include <LibIPC/Encoder.h>
 #include <LibTextCodec/Decoder.h>
 #include <LibTextCodec/Encoder.h>
 
@@ -105,26 +103,6 @@ Optional<RangeHeaderValue> parse_single_range_header_value(StringView value, boo
         range.has_start ? Optional<u64> { range.start } : Optional<u64> {},
         range.has_end ? Optional<u64> { range.end } : Optional<u64> {},
     };
-}
-
-}
-
-namespace IPC {
-
-template<>
-ErrorOr<void> encode(Encoder& encoder, HTTP::Header const& header)
-{
-    TRY(encoder.encode(header.name));
-    TRY(encoder.encode(header.value));
-    return {};
-}
-
-template<>
-ErrorOr<HTTP::Header> decode(Decoder& decoder)
-{
-    auto name = TRY(decoder.decode<ByteString>());
-    auto value = TRY(decoder.decode<ByteString>());
-    return HTTP::Header { move(name), move(value) };
 }
 
 }

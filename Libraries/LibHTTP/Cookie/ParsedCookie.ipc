@@ -1,0 +1,16 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibHTTP/Cookie/ParsedCookie.h>
+
+[ExistingCpp]
+struct HTTP::Cookie::ParsedCookie {
+    String name;
+    String value;
+    HTTP::Cookie::SameSite same_site_attribute;
+    Optional<UnixDateTime> expiry_time_from_expires_attribute;
+    Optional<UnixDateTime> expiry_time_from_max_age_attribute;
+    Optional<String> domain;
+    Optional<String> path;
+    bool secure_attribute_present;
+    bool http_only_attribute_present;
+}

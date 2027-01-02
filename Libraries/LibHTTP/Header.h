@@ -10,7 +10,6 @@
 #include <AK/ByteString.h>
 #include <AK/String.h>
 #include <AK/StringView.h>
-#include <LibIPC/Forward.h>
 
 namespace HTTP {
 
@@ -43,12 +42,4 @@ Optional<RangeHeaderValue> parse_single_range_header_value(StringView, bool allo
 
 }
 
-namespace IPC {
-
-template<>
-ErrorOr<void> encode(Encoder& encoder, HTTP::Header const& header);
-
-template<>
-ErrorOr<HTTP::Header> decode(Decoder& decoder);
-
-}
+#include <LibHTTP/HeaderCodecs.h>

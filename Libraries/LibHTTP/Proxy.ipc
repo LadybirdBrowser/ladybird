@@ -1,0 +1,28 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibHTTP/Proxy.h>
+
+[ExistingCpp]
+enum HTTP::Proxy::Type : u8 {
+    HTTP,
+    HTTPS,
+    SOCKS4,
+    SOCKS4A,
+    SOCKS5,
+    SOCKS5Hostname,
+}
+
+[ExistingCpp]
+struct HTTP::Proxy {
+    HTTP::Proxy::Type type;
+    ByteString host;
+    u16 port;
+    ByteString userinfo;
+}
+
+[ExistingCpp, Accessors, RustDerive=Default]
+struct HTTP::ProxyConfiguration {
+    Optional<HTTP::Proxy> http_proxy;
+    Optional<HTTP::Proxy> https_proxy;
+    Vector<ByteString> no_proxy;
+}

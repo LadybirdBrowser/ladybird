@@ -9,8 +9,6 @@
 #include <AK/IPv6Address.h>
 #include <LibCore/Environment.h>
 #include <LibHTTP/Proxy.h>
-#include <LibIPC/Decoder.h>
-#include <LibIPC/Encoder.h>
 #include <LibURL/URL.h>
 
 namespace HTTP {
@@ -289,51 +287,6 @@ bool ProxyConfiguration::is_excluded(StringView host) const
     }
 
     return false;
-}
-
-}
-
-namespace IPC {
-
-template<>
-ErrorOr<void> encode(Encoder& encoder, HTTP::Proxy const& proxy)
-{
-    TRY(encoder.encode(proxy.type));
-    TRY(encoder.encode(proxy.host));
-    TRY(encoder.encode(proxy.port));
-    TRY(encoder.encode(proxy.userinfo));
-    return {};
-}
-
-template<>
-ErrorOr<HTTP::Proxy> decode(Decoder& decoder)
-{
-    auto type = TRY(decoder.decode<HTTP::Proxy::Type>());
-    if (to_underlying(type) > to_underlying(HTTP::Proxy::Type::SOCKS5Hostname))
-        return Error::from_string_literal("Invalid proxy type");
-
-    auto host = TRY(decoder.decode<ByteString>());
-    auto port = TRY(decoder.decode<u16>());
-    auto userinfo = TRY(decoder.decode<ByteString>());
-    return HTTP::Proxy { type, move(host), port, move(userinfo) };
-}
-
-template<>
-ErrorOr<void> encode(Encoder& encoder, HTTP::ProxyConfiguration const& configuration)
-{
-    TRY(encoder.encode(configuration.http_proxy()));
-    TRY(encoder.encode(configuration.https_proxy()));
-    TRY(encoder.encode(configuration.no_proxy()));
-    return {};
-}
-
-template<>
-ErrorOr<HTTP::ProxyConfiguration> decode(Decoder& decoder)
-{
-    auto http_proxy = TRY(decoder.decode<Optional<HTTP::Proxy>>());
-    auto https_proxy = TRY(decoder.decode<Optional<HTTP::Proxy>>());
-    auto no_proxy = TRY(decoder.decode<Vector<ByteString>>());
-    return HTTP::ProxyConfiguration { move(http_proxy), move(https_proxy), move(no_proxy) };
 }
 
 }

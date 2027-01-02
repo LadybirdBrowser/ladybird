@@ -10,7 +10,6 @@
 #include <AK/String.h>
 #include <AK/Time.h>
 #include <LibHTTP/Cookie/Cookie.h>
-#include <LibIPC/Forward.h>
 #include <LibURL/Forward.h>
 
 namespace HTTP::Cookie {
@@ -37,12 +36,4 @@ constexpr inline auto MAXIMUM_COOKIE_AGE = AK::Duration::from_seconds(400LL * 24
 
 }
 
-namespace IPC {
-
-template<>
-ErrorOr<void> encode(Encoder&, HTTP::Cookie::ParsedCookie const&);
-
-template<>
-ErrorOr<HTTP::Cookie::ParsedCookie> decode(Decoder&);
-
-}
+#include <LibHTTP/Cookie/ParsedCookieCodecs.h>

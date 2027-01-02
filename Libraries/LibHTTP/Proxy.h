@@ -10,7 +10,6 @@
 #include <AK/Function.h>
 #include <AK/Optional.h>
 #include <AK/Vector.h>
-#include <LibIPC/Forward.h>
 #include <LibURL/Forward.h>
 
 namespace HTTP {
@@ -74,18 +73,4 @@ private:
 
 }
 
-namespace IPC {
-
-template<>
-ErrorOr<void> encode(Encoder&, HTTP::Proxy const&);
-
-template<>
-ErrorOr<HTTP::Proxy> decode(Decoder&);
-
-template<>
-ErrorOr<void> encode(Encoder&, HTTP::ProxyConfiguration const&);
-
-template<>
-ErrorOr<HTTP::ProxyConfiguration> decode(Decoder&);
-
-}
+#include <LibHTTP/ProxyCodecs.h>

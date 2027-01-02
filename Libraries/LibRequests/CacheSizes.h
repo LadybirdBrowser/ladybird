@@ -8,7 +8,6 @@
 
 #include <AK/Time.h>
 #include <AK/Types.h>
-#include <LibIPC/Forward.h>
 
 namespace Requests {
 
@@ -25,18 +24,4 @@ struct CacheAccessBucket {
 
 }
 
-namespace IPC {
-
-template<>
-ErrorOr<void> encode(Encoder&, Requests::CacheSizes const&);
-
-template<>
-ErrorOr<Requests::CacheSizes> decode(Decoder&);
-
-template<>
-ErrorOr<void> encode(Encoder&, Requests::CacheAccessBucket const&);
-
-template<>
-ErrorOr<Requests::CacheAccessBucket> decode(Decoder&);
-
-}
+#include <LibRequests/CacheSizesCodecs.h>

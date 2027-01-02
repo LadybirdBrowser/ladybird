@@ -98,7 +98,7 @@ async fn answer_questions(socket: &UdpSocket, count: usize, mut exists: impl FnM
 #[test]
 fn a_configuration_change_before_the_probe_starts_prevents_dns_queries() {
     use super::harness::run_test_with_deferred_tasks;
-    use crate::ipc_types::{HTTP_Proxy, HTTP_ProxyConfiguration, HTTP_ProxyType};
+    use crate::ipc_types::{HTTP_Proxy, HTTP_Proxy_Type, HTTP_ProxyConfiguration};
 
     for set_proxy in [true, false] {
         run_test_with_deferred_tasks(async move |mut service, tasks| {
@@ -111,7 +111,7 @@ fn a_configuration_change_before_the_probe_starts_prevents_dns_queries() {
                 service.post(request_server_control::messages::SetProxyConfiguration {
                     proxy_configuration: HTTP_ProxyConfiguration {
                         http_proxy: Some(HTTP_Proxy {
-                            kind: HTTP_ProxyType::HTTP,
+                            r#type: HTTP_Proxy_Type::HTTP,
                             host: ByteString(b"127.0.0.1".to_vec()),
                             port: 8080,
                             userinfo: ByteString(Vec::new()),

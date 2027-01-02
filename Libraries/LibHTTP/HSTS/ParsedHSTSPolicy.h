@@ -10,7 +10,6 @@
 #include <AK/String.h>
 #include <AK/StringView.h>
 #include <AK/Time.h>
-#include <LibIPC/Forward.h>
 
 namespace HTTP::HSTS {
 
@@ -30,12 +29,4 @@ String canonicalize_domain_name(StringView);
 
 }
 
-namespace IPC {
-
-template<>
-ErrorOr<void> encode(Encoder&, HTTP::HSTS::ParsedHSTSPolicy const&);
-
-template<>
-ErrorOr<HTTP::HSTS::ParsedHSTSPolicy> decode(Decoder&);
-
-}
+#include <LibHTTP/HSTS/ParsedHSTSPolicyCodecs.h>
