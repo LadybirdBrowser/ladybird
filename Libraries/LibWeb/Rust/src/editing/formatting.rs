@@ -1889,10 +1889,14 @@ pub(crate) fn outdent(main_thread: &mut MayRunScript<'_>, node: NodeRef) {
             // 3. Let target be the child of current ancestor that is equal to either node or the last member of ancestor
             //    list.
             let last_member = (!ancestor_list.is_empty()).then(|| ancestor_list.last());
-            let target = current_ancestor
+            // AD-HOC: Indenting the siblings below can have removed node as an extraneous line break. Then there's nothing
+            //         left to keep apart from them.
+            let Some(target) = current_ancestor
                 .children()
                 .find(|&child| child == node || Some(child) == last_member)
-                .expect("current ancestor has the target as a child");
+            else {
+                break;
+            };
 
             // 4. If target is an inline node that is not a br, and its nextSibling is a br, remove target's nextSibling
             //    from its parent.
@@ -2329,6 +2333,11 @@ pub(crate) fn toggle_lists(main_thread: &mut MayRunScript<'_>, document: NodeRef
                 let sublist_start = first;
                 first += 1;
 
+                // AD-HOC: The steps for an earlier member can have removed this one as an extraneous line break.
+                if node_list.get(sublist_start).parent().is_none() {
+                    continue;
+                }
+
                 // 3. If the first member of sublist is an HTML element with local name tag name, outdent it and continue this
                 //    loop from the beginning.
                 if is_html_element_named_tag_name(node_list.get(sublist_start)) {
@@ -2378,6 +2387,12 @@ pub(crate) fn toggle_lists(main_thread: &mut MayRunScript<'_>, document: NodeRef
                     && (sublist.is_empty() || Some(node_list.get(first)) == sublist.last().next_sibling())
                 {
                     let first_member = node_list.get(first);
+
+                    // AD-HOC: As above, skip a member that an earlier step has removed.
+                    if first_member.parent().is_none() {
+                        first += 1;
+                        continue;
+                    }
 
                     // 1. If node list's first member is a p or div, set the tag name of node list's first member to "li",
                     //    and append the result to sublist. Remove the first member from node list.
