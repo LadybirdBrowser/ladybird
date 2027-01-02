@@ -103,3 +103,23 @@ test("functions with more names than 16 bits can index", () => {
     const f = compile(`const o = {${properties},last:42}; return o.last + o.p69999;`);
     expect(f()).toBe(42);
 });
+
+test("moves between narrow and wide slots on each side of a branch", () => {
+    const names = range(260).map(index => `v${index}`);
+    const move = compile(
+        names.join(","),
+        `let x = v258;
+         try {
+             if (v0) v258 = v259;
+             else v259 = x;
+             throw v258;
+         } catch (e) {
+             v1 = e;
+         }
+         return [v1, v258, v259];`
+    );
+    const values = range(260);
+    expect(move(...values)).toEqual([258, 258, 258]);
+    values[0] = 1;
+    expect(move(...values)).toEqual([259, 259, 259]);
+});
