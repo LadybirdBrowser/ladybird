@@ -1932,6 +1932,12 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                     return Ok(None);
                 }
             }
+            Instruction::CallWithRestArguments { arguments: [_, ..], .. }
+                if self.function.executable.rest_parameter_is_only_forwarded =>
+            {
+                self.prepare_generic_call(instruction);
+                return Ok(None);
+            }
             Instruction::CallConstruct { .. } => {
                 self.prepare_generic_call(instruction);
                 return self.build_first(&Self::CONSTRUCT_BUILDERS, instruction);
