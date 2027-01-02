@@ -1,0 +1,6 @@
+<!doctype html>
+<meta name="variant" content="?comes-back" />
+<script>
+    // A page hears that it is frozen before it is written to its file.
+    document.addEventListener("freeze", () => internals.panicRenderStateForTesting());
+</script>

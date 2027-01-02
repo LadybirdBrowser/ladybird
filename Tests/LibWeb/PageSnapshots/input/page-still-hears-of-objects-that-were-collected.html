@@ -1,0 +1,26 @@
+<!doctype html>
+<meta name="variant" content="?comes-back" />
+<script>
+    const heldValues = [];
+    // The registry keeps the other two for later once its callback throws. In a page that is not loaded from a file,
+    // that is when something else is collected.
+    const registry = new FinalizationRegistry(heldValue => {
+        heldValues.push(heldValue);
+        if (heldValues.length === 1) throw new Error("The callback throws once.");
+    });
+
+    function beforeSave() {
+        for (const heldValue of ["first", "second", "third"]) registry.register({}, heldValue);
+    }
+
+    function isReadyFor(step) {
+        const valuesNeeded = { save: 1, later: 3 }[step] ?? 0;
+        if (heldValues.length >= valuesNeeded) return true;
+        internals.gc();
+        return false;
+    }
+
+    function later() {
+        return heldValues.sort();
+    }
+</script>

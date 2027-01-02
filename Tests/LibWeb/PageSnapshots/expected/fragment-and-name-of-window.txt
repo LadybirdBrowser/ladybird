@@ -1,0 +1,2 @@
+afterLoad, fragment: "#changed-by-the-page"
+afterLoad, name: "given by the page"

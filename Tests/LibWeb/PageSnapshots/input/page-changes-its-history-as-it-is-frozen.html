@@ -1,14 +1,12 @@
-<!DOCTYPE html>
-<script src="../include.js"></script>
-<script src="unload-and-load.js"></script>
+<!doctype html>
 <script>
     document.addEventListener("freeze", () => {
         location.hash = "changed-by-the-listener";
         // The page is saved once this is settled. Otherwise, the browser may still wait for the page to take the step.
         internals.flushSessionHistoryTraversalQueue();
     });
-    promiseTest(async () => {
-        await unloadAndLoad();
-        println(`Fragment of its URL: ${location.hash}`);
-    });
+
+    function afterLoad() {
+        return location.hash;
+    }
 </script>

@@ -1,0 +1,10 @@
+<!doctype html>
+<meta name="variant" content="?tab-is-closed" />
+<script>
+    // A page hears that it is frozen before it is written to its file.
+    document.addEventListener("freeze", () => {
+        internals.tellTestHarness("The page is being saved.");
+        // The browser process answers this once it has closed the tab.
+        internals.getEchoServerHostname();
+    });
+</script>
