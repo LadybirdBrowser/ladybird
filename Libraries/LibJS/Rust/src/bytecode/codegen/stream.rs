@@ -1859,6 +1859,7 @@ impl Generator<'_> {
         match ident {
             Identifier::Local { slot, initialized, .. } => {
                 self.check_local_is_initialized(slot, initialized);
+                self.context.scope.note_local_read(slot);
                 self.push_value(slot, first_temporary);
             }
             Identifier::Global(name) => {
@@ -1898,6 +1899,7 @@ impl Generator<'_> {
         match ident {
             Identifier::Local { slot, initialized, .. } => {
                 self.check_local_is_initialized(slot, initialized);
+                self.context.scope.note_local_read(slot);
                 self.push_result_of(first_temporary, |dst| op::Typeof { dst, src: slot });
             }
             Identifier::Global(name) => {
@@ -3020,6 +3022,10 @@ impl Generator<'_> {
             self.put(op::ThrowConstAssignment {});
             return;
         }
+        // NB: After a branch or a change of exception handler, this store might never run.
+        if !self.context.stream.has_left_entry && !self.is_stream_dead() {
+            self.context.scope.note_unconditional_store(local);
+        }
         self.before_write_to_local(local);
         self.move_value_to(local, value);
     }
@@ -3090,6 +3096,7 @@ impl Generator<'_> {
         let value_first_temporary = self.next_temporary();
         let value = if let Target::Local { local, .. } = target {
             // NB: Whatever the right side does to the local, the old value is what counts.
+            self.context.scope.note_local_read(local);
             local
         } else {
             let dst = self.temporary();

@@ -22,24 +22,20 @@ block0:
   [  4a] End value:reg5
 
 
-run$80f6ec5a object-destructuring-rebinds-source-variable.js:2:5
+run$5f3c75b0 object-destructuring-rebinds-source-variable.js:2:5
   Registers: 7
   Blocks:    1
   Locals:    first~0, third~1
-  Constants:
-    [0] = Undefined
 
 block0:
   [   0] Enter
-  [   1] Mov dst:first~0, src:Undefined
-  [   4] Mov dst:third~1, src:Undefined
-  [   7] ThrowIfNullish src:arg0
-  [   9] Mov dst:reg5, src:arg0
-  [   c] GetById dst:first~0, base:reg5, `first`
-  [  13] GetById dst:arg0, base:reg5, `second`
-  [  1a] GetById dst:third~1, base:reg5, `third`
-  [  21] NewArray dst:reg5, elements:[first~0, arg0, third~1]
-  [  27] Return value:reg5
+  [   1] ThrowIfNullish src:arg0
+  [   3] Mov dst:reg5, src:arg0
+  [   6] GetById dst:first~0, base:reg5, `first`
+  [   d] GetById dst:arg0, base:reg5, `second`
+  [  14] GetById dst:third~1, base:reg5, `third`
+  [  1b] NewArray dst:reg5, elements:[first~0, arg0, third~1]
+  [  21] Return value:reg5
 
 
 Array [1, 2, 3]

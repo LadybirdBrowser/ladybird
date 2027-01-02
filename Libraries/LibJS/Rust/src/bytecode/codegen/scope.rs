@@ -141,14 +141,36 @@ struct BindingId(u32);
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 struct BlockId(u32);
 
+/// Only emit the initial write of `undefined` if a read needs it. A hoisted function
+/// or an unconditional store before the first read supplies the initial value instead.
+#[derive(Clone, Copy)]
+enum VarInitialization {
+    None,
+    Pending(SourceOffset),
+    Required(SourceOffset),
+}
+
+impl VarInitialization {
+    fn note_read(&mut self) {
+        if let Self::Pending(offset) = *self {
+            *self = Self::Required(offset);
+        }
+    }
+
+    fn note_store(&mut self) {
+        if matches!(self, Self::Pending(_)) {
+            *self = Self::None;
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct LocalSlot {
     name: Name,
     is_mutable: bool,
     is_lexical: bool,
     starts_undefined: bool,
-    /// Where to emit the initial write of undefined, unless a hoisted function supplies the value.
-    initialize_to_undefined: Option<SourceOffset>,
+    var_initialization: VarInitialization,
     /// Where in the source the block that declares it starts and ends, if a block does.
     block_range: Option<(u32, u32)>,
 }
@@ -434,6 +456,18 @@ impl CodeScope {
         name != Name(N_DOT_UNBOUND)
     }
 
+    pub(super) fn note_local_read(&mut self, slot: Operand) {
+        if slot.is_local() {
+            self.locals[slot.index() as usize].var_initialization.note_read();
+        }
+    }
+
+    pub(super) fn note_unconditional_store(&mut self, slot: Operand) {
+        if slot.is_local() {
+            self.locals[slot.index() as usize].var_initialization.note_store();
+        }
+    }
+
     fn add_local(&mut self, name: Name, kind: BindingKind) -> Operand {
         let index = self.local_count();
         self.locals.push(LocalSlot {
@@ -441,7 +475,7 @@ impl CodeScope {
             is_mutable: kind != BindingKind::Const,
             is_lexical: kind != BindingKind::Plain,
             starts_undefined: false,
-            initialize_to_undefined: None,
+            var_initialization: VarInitialization::None,
             block_range: None,
         });
         Operand::local(index)
@@ -950,7 +984,7 @@ impl Generator<'_> {
             // NB: A forward reference can reserve the slot before we see the function declaration.
             let local = &mut self.context.scope.locals[slot.index() as usize];
             local.starts_undefined = true;
-            local.initialize_to_undefined = Some(self.current_source_offset);
+            local.var_initialization = VarInitialization::Pending(self.current_source_offset);
         }
         let scope = &mut self.context.scope;
         if let Some(parameter) = parameter
@@ -1544,7 +1578,7 @@ impl Generator<'_> {
         self.in_head(|generator| {
             if let Identifier::Local { slot, .. } = ident {
                 if slot.is_local() {
-                    generator.context.scope.locals[slot.index() as usize].initialize_to_undefined = None;
+                    generator.context.scope.locals[slot.index() as usize].var_initialization = VarInitialization::None;
                 }
                 generator.put_new_function(slot, index, None);
             } else {
@@ -1890,7 +1924,8 @@ impl Generator<'_> {
     fn emit_var_initializers(&mut self) {
         self.in_head(|generator| {
             for index in 0..generator.context.scope.local_count() {
-                if let Some(offset) = generator.context.scope.locals[index as usize].initialize_to_undefined {
+                let local = &generator.context.scope.locals[index as usize];
+                if let VarInitialization::Required(offset) = local.var_initialization {
                     generator.current_source_offset = offset;
                     let undefined = generator.context.constants.add_undefined();
                     generator.emit_mov(Operand::local(index), undefined);

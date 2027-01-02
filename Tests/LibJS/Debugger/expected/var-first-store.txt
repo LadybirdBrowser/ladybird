@@ -1,0 +1,8 @@
+Paused at <ladybird>/Tests/LibJS/Debugger/input/var-first-store.js:8:1 (entry)
+Paused at <ladybird>/Tests/LibJS/Debugger/input/var-first-store.js:2:5 (debugger statement)
+undefined
+5
+Evaluation threw: [ReferenceError] Binding y is not initialized
+Paused at <ladybird>/Tests/LibJS/Debugger/input/var-first-store.js:5:5 (debugger statement)
+42
+1

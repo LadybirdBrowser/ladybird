@@ -13,26 +13,24 @@ block0:
   [  14] End value:reg5
 
 
-f$4b37ec3c delete-expression-register.js:2:9
+f$5ab32f09 delete-expression-register.js:2:9
   Registers: 6
   Blocks:    3
   Locals:    arguments~0, x~1
   Constants:
     [0] = Bool(false)
     [1] = Int32(0)
-    [2] = Undefined
 
 block0:
   [   0] Enter
   [   1] CreateArguments dst:arguments~0, kind:Mapped
-  [   4] Mov dst:x~1, src:Undefined
-  [   7] Mov dst:x~1, src:Bool(false)
-  [   a] Mov dst:reg5, src:x~1
-  [   d] JumpTrue condition:reg5, target:block2
+  [   4] Mov dst:x~1, src:Bool(false)
+  [   7] Mov dst:reg5, src:x~1
+  [   a] JumpTrue condition:reg5, target:block2
 
 block1:
-  [  13] DeleteByValue dst:reg5, base:arguments~0, property:Int32(0)
+  [  10] DeleteByValue dst:reg5, base:arguments~0, property:Int32(0)
 
 block2:
-  [  17] Mov dst:x~1, src:reg5
-  [  1a] Return value:x~1
+  [  14] Mov dst:x~1, src:reg5
+  [  17] Return value:x~1

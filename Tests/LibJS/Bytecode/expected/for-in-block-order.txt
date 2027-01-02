@@ -13,7 +13,7 @@ block0:
   [  18] End value:reg5
 
 
-foo$6c8afc5d for-in-block-order.js:2:14
+foo$dca95dae for-in-block-order.js:2:16
   Registers: 10
   Blocks:    5
   Locals:    k~0
@@ -23,21 +23,20 @@ foo$6c8afc5d for-in-block-order.js:2:14
 
 block0:
   [   0] Enter
-  [   1] Mov dst:k~0, src:Undefined
-  [   4] Mov dst:reg5, src:arg0
-  [   7] JumpNullish condition:reg5, true_target:block4, false_target:block1
+  [   1] Mov dst:reg5, src:arg0
+  [   4] JumpNullish condition:reg5, true_target:block4, false_target:block1
 
 block1:
-  [  11] GetObjectPropertyIterator dst_keys:reg6, dst_receiver:reg5, object:reg5
-  [  19] Mov dst:reg7, src:Int32(0)
+  [   e] GetObjectPropertyIterator dst_keys:reg6, dst_receiver:reg5, object:reg5
+  [  16] Mov dst:reg7, src:Int32(0)
 
 block2:
-  [  1c] ObjectPropertyIteratorNext dst_value:reg8, dst_done:reg9, receiver:reg5, keys:reg6, cursor:reg7
-  [  22] JumpTrue condition:reg9, target:block4
+  [  19] ObjectPropertyIteratorNext dst_value:reg8, dst_done:reg9, receiver:reg5, keys:reg6, cursor:reg7
+  [  1f] JumpTrue condition:reg9, target:block4
 
 block3:
-  [  28] Mov dst:k~0, src:reg8
-  [  2b] JumpLoop target:block2
+  [  25] Mov dst:k~0, src:reg8
+  [  28] JumpLoop target:block2
 
 block4:
-  [  30] End value:Undefined
+  [  2d] End value:Undefined

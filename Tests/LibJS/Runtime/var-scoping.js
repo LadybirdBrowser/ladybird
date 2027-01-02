@@ -72,3 +72,45 @@ test("direct eval can access variables in the entire scope chain", () => {
 
     expect(result).toBe(49);
 });
+
+test("a var can be read before or during its initializer", () => {
+    function run() {
+        var before = x;
+        var x = 1;
+        var self = self;
+        var type = typeof type;
+        var updated = ++updated;
+        return [before, x, self, type, updated];
+    }
+    expect(run()).toEqual([undefined, 1, undefined, "undefined", NaN]);
+});
+
+test("a var is undefined when its initializer is skipped or throws", () => {
+    function skipped(condition) {
+        if (condition) var x = 1;
+        return x;
+    }
+    function throws() {
+        throw 1;
+    }
+    function caught() {
+        try {
+            var x = throws();
+        } catch {
+            return x;
+        }
+    }
+    expect(skipped(false)).toBeUndefined();
+    expect(skipped(true)).toBe(1);
+    expect(caught()).toBeUndefined();
+});
+
+test("reads in a destructuring pattern or assignment see the initial var value", () => {
+    function run(o) {
+        var z;
+        z = z;
+        var { [key]: value, key, x = y, y } = o;
+        return [value, key, x, y, z];
+    }
+    expect(run({ undefined: 1, key: "k", y: 2 })).toEqual([1, "k", undefined, 2, undefined]);
+});
