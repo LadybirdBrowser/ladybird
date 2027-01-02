@@ -1030,6 +1030,8 @@ pub struct PropertyCacheEntrySnapshot {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AccessorFunctionSnapshot {
     pub function: CellId,
+    /// Whether other getter functions have been seen at this offset of this shape.
+    pub saw_different_getters: bool,
     /// Which intrinsic the function is, if it is one the compiler knows.
     pub intrinsic: Option<Intrinsic>,
     /// The index in `Snapshot::executables` of the function's executable,

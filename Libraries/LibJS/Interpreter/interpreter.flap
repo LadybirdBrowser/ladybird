@@ -3074,10 +3074,16 @@ handler GetById(
             guard executable.jit_compile_state != JIT_COMPILE_STATE_INSTALLED else invoke_accessor_slow;
             guard executable.dispatch_table_index == exec_ctx.executable.dispatch_table_index else invoke_accessor_slow;
         }
-        # Like get_by_id_cached_accessor, remember the last getter of an own property for the JIT. Each
-        # object of one shape can have a different getter.
+        # Like get_by_id_cached_accessor, remember the last getter of an own property and whether
+        # different objects of this shape have had different getters.
         if property_cache.prototype == 0 {
-            property_cache.getter = getter;
+            let previous = property_cache.getter;
+            if previous != getter {
+                if previous != 0 {
+                    property_cache.saw_different_getters = true;
+                }
+                property_cache.getter = getter;
+            }
         }
         let no_arguments: Sequence<u8> = alias(pb);
         enter_ecmascript_function_call(function, executable, metadata, dst, base, 0, no_arguments, invoke_accessor_slow);

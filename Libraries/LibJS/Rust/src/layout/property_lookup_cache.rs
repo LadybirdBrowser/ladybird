@@ -49,6 +49,8 @@ pub struct PropertyLookupCacheEntry {
     /// In the first entry, whether this site has only seen objects. Stays false after the
     /// first primitive access, even if a different receiver replaces the entry.
     pub base_is_object: Cell<bool>,
+    /// Whether this entry has seen more than one getter of an own property.
+    pub saw_different_getters: Cell<bool>,
     pub new_shape: Cell<Option<Gc<Shape>>>,
     pub shape: Cell<Option<Gc<Shape>>>,
     pub prototype: Cell<Option<Gc<Object>>>,

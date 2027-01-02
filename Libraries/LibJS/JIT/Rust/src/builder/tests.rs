@@ -1244,6 +1244,7 @@ pub(crate) mod property_access {
             entry.holds_accessor = true;
             entry.accessor_function = Some(AccessorFunctionSnapshot {
                 function: target.function,
+                saw_different_getters: false,
                 intrinsic: None,
                 inline_executable: None,
                 native: Some(target),
@@ -2006,6 +2007,7 @@ pub(crate) mod inlining {
             .map(|(index, getter)| PropertyCacheEntrySnapshot {
                 accessor_function: Some(AccessorFunctionSnapshot {
                     function: CellId::from_address(*getter),
+                    saw_different_getters: false,
                     intrinsic: None,
                     inline_executable: Some(1),
                     native: None,
@@ -2064,6 +2066,7 @@ pub(crate) mod inlining {
                 PropertyCacheEntrySnapshot {
                     accessor_function: Some(AccessorFunctionSnapshot {
                         function: getter,
+                        saw_different_getters: false,
                         intrinsic: None,
                         inline_executable: None,
                         native: None,
@@ -2121,6 +2124,7 @@ pub(crate) mod inlining {
                 .map(|index| PropertyCacheEntrySnapshot {
                     accessor_function: Some(AccessorFunctionSnapshot {
                         function: CellId::from_address(CALLEE_FUNCTION + index * 0x100),
+                        saw_different_getters: false,
                         intrinsic: None,
                         inline_executable: Some(1),
                         native: None,

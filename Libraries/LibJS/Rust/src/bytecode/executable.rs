@@ -84,6 +84,7 @@ pub struct PropertyLookupCacheEntryData {
     /// See PropertyLookupCacheEntry::key.
     pub key: u64,
     pub getter: Option<Gc<FunctionObject>>,
+    pub saw_different_getters: bool,
 }
 
 impl Default for PropertyLookupCacheEntryData {
@@ -98,6 +99,7 @@ impl Default for PropertyLookupCacheEntryData {
             prototype_chain_validity: None,
             key: 0,
             getter: None,
+            saw_different_getters: false,
         }
     }
 }
@@ -135,6 +137,7 @@ impl PropertyLookupCacheEntry {
             shape_dictionary_generation: Cell::new(0),
             writes_data_property: Cell::new(false),
             base_is_object: Cell::new(true),
+            saw_different_getters: Cell::new(false),
             new_shape: Cell::new(None),
             shape: Cell::new(None),
             prototype: Cell::new(None),
@@ -161,6 +164,7 @@ impl PropertyLookupCacheEntry {
             prototype_chain_validity: self.prototype_chain_validity.get(),
             key: self.key.get(),
             getter: self.getter.get(),
+            saw_different_getters: self.saw_different_getters.get(),
         }
     }
 
@@ -176,6 +180,7 @@ impl PropertyLookupCacheEntry {
         self.prototype_chain_validity.set(data.prototype_chain_validity);
         self.key.set(data.key);
         self.getter.set(data.getter);
+        self.saw_different_getters.set(data.saw_different_getters);
     }
 
     pub fn shape_key(&self) -> Option<ShapeKey> {
@@ -339,12 +344,16 @@ impl PropertyLookupCache {
     }
 
     pub fn remember_getter(&self, shape: Gc<Shape>, getter: Gc<FunctionObject>) {
-        if let Some(slot) = self
+        let Some(slot) = self
             .slots()
             .iter()
             .find(|slot| slot.shape_key() == Some(ShapeKey::of(shape)))
-        {
-            slot.getter.set(Some(getter));
+        else {
+            return;
+        };
+        let previous = slot.getter.replace(Some(getter));
+        if previous.is_some_and(|previous| previous != getter) {
+            slot.saw_different_getters.set(true);
         }
     }
 
@@ -673,6 +682,7 @@ impl KeyedPropertyLookup {
             prototype_chain_validity: self.prototype_chain_validity,
             key,
             getter: None,
+            saw_different_getters: false,
         }
     }
 }
