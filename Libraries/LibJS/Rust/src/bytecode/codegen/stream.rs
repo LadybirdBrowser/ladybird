@@ -303,6 +303,7 @@ impl Stream {
         loop {
             let needed = instructions
                 .iter()
+                .filter(|instruction| !instruction.is_move(&bytes))
                 .map(|instruction| {
                     let wide = fields_of(instruction)
                         .iter()
@@ -320,46 +321,52 @@ impl Stream {
         let mut result = Vec::with_capacity(bytes.len() + bytes.len() / 4);
         let mut edits: Vec<SpillEdit> = Vec::new();
         let mut writes_after = Vec::new();
-        let mut delta = 0;
         for instruction in &instructions {
             let (at, length, fields) = (instruction.at, instruction.length, fields_of(instruction));
-            let mut next_temporary = Register::RESERVED_COUNT;
-            for field in fields {
-                let slot = field.slot_with_temporaries(temporaries);
-                if slot < FIRST_WIDE_SLOT {
-                    write_slot(&mut bytes, field.at, slot);
-                    continue;
+            let before = u32_from_usize(result.len()) - at;
+            let copy;
+            let slot_of = |field: &SpilledField| field.slot_with_temporaries(temporaries);
+            // NB: MovWide can name both slots directly, without a temporary on either side of the move.
+            if instruction.is_move(&bytes) && fields.iter().any(|field| slot_of(field) >= FIRST_WIDE_SLOT) {
+                copy = before;
+                put_wide_move(&mut result, slot_of(&fields[0]), slot_of(&fields[1]));
+            } else {
+                let mut next_temporary = Register::RESERVED_COUNT;
+                for field in fields {
+                    let slot = slot_of(field);
+                    if slot < FIRST_WIDE_SLOT {
+                        write_slot(&mut bytes, field.at, slot);
+                        continue;
+                    }
+                    let temporary = next_temporary;
+                    next_temporary += 1;
+                    if field.reads {
+                        put_wide_move(&mut result, temporary, slot);
+                    }
+                    if field.writes {
+                        writes_after.push((slot, temporary));
+                    }
+                    write_slot(&mut bytes, field.at, temporary);
                 }
-                let temporary = next_temporary;
-                next_temporary += 1;
-                if field.reads {
-                    put_wide_move(&mut result, temporary, slot);
+                copy = u32_from_usize(result.len()) - at;
+                result.extend_from_slice(&bytes[at as usize..(at + length) as usize]);
+                for (slot, temporary) in writes_after.drain(..) {
+                    put_wide_move(&mut result, slot, temporary);
                 }
-                if field.writes {
-                    writes_after.push((slot, temporary));
-                }
-                write_slot(&mut bytes, field.at, temporary);
             }
-            let copy = u32_from_usize(result.len());
-            result.extend_from_slice(&bytes[at as usize..(at + length) as usize]);
-            let spilled = next_temporary != Register::RESERVED_COUNT;
-            for (slot, temporary) in writes_after.drain(..) {
-                put_wide_move(&mut result, slot, temporary);
-            }
-            if spilled {
-                let after = u32_from_usize(result.len()) - (at + length);
+            let after = u32_from_usize(result.len()) - (at + length);
+            if after != before {
                 edits.push(SpillEdit {
                     at,
                     length,
-                    before: delta,
-                    copy: copy - at,
+                    before,
+                    copy,
                     after,
                 });
-                delta = after;
             }
         }
 
-        // NB: Only instructions that got moves around them are in `edits`: the others moved with the one before them.
+        // NB: Only instructions that grew are in `edits`: the others moved with the one before them.
         let edit_of = |offset: u32| edits[..edits.partition_point(|edit| edit.at <= offset)].last();
         let start_of = |offset: u32| match edit_of(offset) {
             Some(edit) if edit.at == offset => offset + edit.before,
@@ -424,7 +431,7 @@ impl SpilledField {
     }
 }
 
-/// An instruction that got moves around it, and how far the code moved.
+/// An instruction that grew, and how far the code moved.
 struct SpillEdit {
     at: u32,
     length: u32,
@@ -441,6 +448,12 @@ struct SpilledInstruction {
     at: u32,
     length: u32,
     fields: core::ops::Range<usize>,
+}
+
+impl SpilledInstruction {
+    fn is_move(&self, bytes: &[u8]) -> bool {
+        bytes[self.at as usize] == OpCode::Mov as u8
+    }
 }
 
 /// The instructions of `bytes`, and the operands of all of them.
