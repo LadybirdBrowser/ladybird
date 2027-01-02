@@ -127,6 +127,7 @@ CUSTOM_VIEW_CALLS = {
     "save_screenshot",
     "request_selected_text",
     "request_page_dumps",
+    "add_page_to_snapshot_list",
     "request_close_preflight",
     "take_frame_snapshot",
     "load",

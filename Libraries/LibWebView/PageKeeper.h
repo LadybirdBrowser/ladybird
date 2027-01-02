@@ -40,6 +40,12 @@ public:
 
     bool is_saving() const { return m_is_saving; }
 
+    // The page goes on afterwards.
+    void add_page_to_snapshot_list(Function<void(Optional<String> why_not_added)> on_done);
+    // The page comes to the tab once that navigates to its URL.
+    void load_snapshot(NonnullRefPtr<SavedPage>);
+    void could_not_load_page(String const& why);
+
     RefPtr<SavedPage> page_of(Web::HTML::PendingSessionHistoryEntryDescriptor const&) const;
     void did_change_active_document();
 
@@ -49,6 +55,7 @@ private:
 
     ViewImplementation& m_view;
     RefPtr<SavedPage> m_page;
+    bool m_page_is_from_snapshot_list { false };
     bool m_is_saving { false };
     IPC::ReplyScope m_requests;
 };

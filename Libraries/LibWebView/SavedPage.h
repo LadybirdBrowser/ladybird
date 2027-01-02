@@ -21,8 +21,11 @@ namespace WebView {
 // comes back, and none from its file, which a renderer wrote.
 // NB: Shared, since navigation params can be copied, and a file can't.
 struct SavedPage final : public RefCounted<SavedPage> {
-    SavedPage(Utf16String history_entry_id, URL::URL creation_url, u16 response_status, NonnullRefPtr<HTTP::HeaderList const> response_headers, NonnullOwnPtr<Core::File> file, Web::SavedPageKey key)
-        : history_entry_id(move(history_entry_id))
+    // A page from the list of snapshots has no history entry yet, only the URL of the one it was saved in.
+    using HistoryEntryIdOrURL = Variant<Utf16String, URL::URL>;
+
+    SavedPage(HistoryEntryIdOrURL history_entry_id_or_url, URL::URL creation_url, u16 response_status, NonnullRefPtr<HTTP::HeaderList const> response_headers, NonnullOwnPtr<Core::File> file, Web::SavedPageKey key)
+        : history_entry_id_or_url(move(history_entry_id_or_url))
         , creation_url(move(creation_url))
         , response_status(response_status)
         , response_headers(move(response_headers))
@@ -36,7 +39,7 @@ struct SavedPage final : public RefCounted<SavedPage> {
         return { .url = move(url), .file = IPC::File::adopt_file(file.release_nonnull()), .key = key };
     }
 
-    Utf16String history_entry_id;
+    HistoryEntryIdOrURL history_entry_id_or_url;
     URL::URL creation_url;
     u16 response_status { 0 };
     NonnullRefPtr<HTTP::HeaderList const> response_headers;

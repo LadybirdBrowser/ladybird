@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/JsonArray.h>
+#include <AK/JsonObject.h>
 #include <AK/TemporaryChange.h>
 #include <LibCore/BrowserVersion.h>
 #include <LibCore/Environment.h>
@@ -28,14 +30,18 @@
 #include <QActionGroup>
 #include <QApplication>
 #include <QClipboard>
+#include <QCursor>
+#include <QDateTime>
 #include <QKeyEvent>
 #include <QLineEdit>
+#include <QLocale>
 #include <QMenu>
 #include <QMenuBar>
 #include <QPlainTextEdit>
 #include <QShortcut>
 #include <QThread>
 #include <QTimer>
+#include <QToolTip>
 
 namespace Ladybird {
 
@@ -786,6 +792,16 @@ void Application::create_debug_actions(PageOptions const& options)
     add_menu_action(*m_debug_menu, "Load Unloaded Page"sv, on_active_view([](auto& view) {
         HubConnection::the().async_view_load_if_deferred(view.view_id());
     }));
+    add_menu_action(*m_debug_menu, "Save Page Snapshot"sv, on_active_view([this](auto& view) {
+        HubConnection::the().async_view_add_page_to_snapshot_list(view.view_id(), [this](IPC::ReplyOr<bool> was_added) {
+            if (was_added.is_error() || !was_added.value())
+                return;
+            update_page_snapshot_menu();
+            QToolTip::showText(QCursor::pos(), "Page snapshot saved", active_window_if_any());
+        });
+    }));
+    m_page_snapshot_menu = m_debug_menu->addMenu("Load Page Snapshot");
+    update_page_snapshot_menu();
     m_debug_menu->addSeparator();
 
     auto* spoof_user_agent_menu = m_debug_menu->addMenu("Spoof User Agent");
@@ -840,6 +856,49 @@ void Application::create_debug_actions(PageOptions const& options)
 #endif
     add_menu_action(*m_debug_menu, "Simulate Restart After Update"sv, [this]() {
         offer_restart_after_update(WebView::UpdateCheckTrigger::Debug);
+    });
+}
+
+void Application::update_page_snapshot_menu()
+{
+    HubConnection::the().async_list_page_snapshots([this](IPC::ReplyOr<String> reply) {
+        m_page_snapshot_menu->clear();
+        auto snapshots = reply.is_error() ? JsonArray {} : MUST(JsonValue::from_string(reply.value())).as_array();
+        if (snapshots.is_empty()) {
+            m_page_snapshot_menu->addAction("No Snapshots")->setEnabled(false);
+            return;
+        }
+
+        snapshots.for_each([&](JsonValue const& value) {
+            auto const& snapshot = value.as_object();
+            auto saved_at = QDateTime::fromMSecsSinceEpoch(snapshot.get_i64("millisecondsSinceEpoch"sv).value_or(0));
+            auto title = qstring_from_ak_string(snapshot.get_string("title"sv).value_or({}));
+            if (title.isEmpty())
+                title = qstring_from_ak_string(snapshot.get_string("url"sv).value_or({}));
+            constexpr int longest_title = 60;
+            if (title.size() > longest_title)
+                title = title.left(longest_title) + QChar(0x2026);
+            // NB: A single ampersand would mark the key that chooses the menu item.
+            title.replace('&', "&&");
+
+            auto is_of_this_build = snapshot.get_bool("isOfThisBuild"sv).value_or(false);
+            auto size = QLocale().formattedDataSize(static_cast<qint64>(snapshot.get_u64("size"sv).value_or(0)));
+            auto text = QString("%1  %2  (%3)").arg(QLocale().toString(saved_at, QLocale::ShortFormat), title, is_of_this_build ? size : "made by another build");
+            auto* action = m_page_snapshot_menu->addAction(text);
+            action->setEnabled(is_of_this_build);
+            QObject::connect(action, &QAction::triggered, m_page_snapshot_menu, [this, name = snapshot.get_string("name"sv).value_or({})] {
+                auto* existing_window = non_private_window_if_any();
+                auto& window = existing_window ? *existing_window : open_new_window(WebView::IsPrivate::No);
+                auto& tab = window.create_new_tab(Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_current_tab());
+                HubConnection::the().async_view_load_page_snapshot(tab.view().view_id(), name);
+                window.bring_to_front();
+            });
+        });
+        m_page_snapshot_menu->addSeparator();
+        add_menu_action(*m_page_snapshot_menu, "Delete All Snapshots"sv, [this]() {
+            HubConnection::the().async_remove_all_page_snapshots();
+            update_page_snapshot_menu();
+        });
     });
 }
 

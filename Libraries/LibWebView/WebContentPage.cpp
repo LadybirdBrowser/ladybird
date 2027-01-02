@@ -1121,6 +1121,7 @@ void WebContentPage::could_not_load_saved_page(String why)
     if (!document.is_of_saved_page())
         return;
     dbgln("The page {} is loaded anew, as it could not be brought back: {}", document.creation_url(), why);
+    view().page_keeper().could_not_load_page(why);
     client().will_end_without_its_saved_page();
 }
 

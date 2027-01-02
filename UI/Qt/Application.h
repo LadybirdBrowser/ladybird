@@ -308,6 +308,7 @@ private:
     void create_history_actions();
     void create_debug_actions(PageOptions const&);
     void create_help_actions();
+    void update_page_snapshot_menu();
 
     void update_review_crash_reports_action();
     void update_devtools_action(bool enabled);
@@ -488,6 +489,7 @@ private:
     QMenu* m_history_menu { nullptr };
     QMenu* m_inspect_menu { nullptr };
     QMenu* m_debug_menu { nullptr };
+    QMenu* m_page_snapshot_menu { nullptr };
     QMenu* m_help_menu { nullptr };
 
     QAction* m_new_tab_action { nullptr };
