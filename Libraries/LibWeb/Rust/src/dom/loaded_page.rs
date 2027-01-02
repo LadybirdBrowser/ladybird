@@ -27,6 +27,7 @@ use super::bindings::may_run_script_and_node;
 use super::bindings::node;
 use super::document::body_element_may_have_changed;
 use super::element::is_custom;
+use super::element_core::ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK;
 use super::element_steps::is_supported_in_loaded_page;
 use super::event_handlers::is_event_handler_content_attribute;
 use super::insert::insert_children_of_loaded_page;
@@ -140,6 +141,17 @@ pub fn append_attributes(cx: impl OnMainThread, element: &NodeCell, attributes: 
         release_qualified_name(main_thread, attribute.name);
     }
     true
+}
+
+/// Says whether the style attribute of `element`, which has its attributes and is in no document yet, still awaits the
+/// check by a Content Security Policy. It does not if the element was in the document before, for one.
+pub fn set_style_attribute_awaits_check(cx: impl OnMainThread, element: &NodeCell, awaits_check: bool) {
+    let element = node(cx, element);
+    let core = element.element_core().expect("only an element has a style attribute");
+    core.set_state_flag(
+        ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK,
+        awaits_check,
+    );
 }
 
 /// Gives `document`, which has no nodes yet, the frozen base URL of its first base element with an href attribute. It

@@ -14,7 +14,9 @@ use libjs_rust::api::snapshot::{KindWithHead, header, next_cell};
 use libjs_rust::api::{CellHeader, Gc, block_class_pointer_at};
 use libsnapshot_rust::stream::{ByteReader, ByteWriter};
 use libsnapshot_rust::{AnyCell, Kind, Loader, Refusal, Rule, Snapshot, SnapshotField, Wire, Writer};
-use libweb_rust::dom::loaded_page::{append_attributes, append_child, insert_children};
+use libweb_rust::dom::loaded_page::{
+    append_attributes, append_child, insert_children, set_style_attribute_awaits_check,
+};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_ref::NodeRef;
 use libweb_rust::dom::page_snapshot::saved_node::{NodeToMake, SavedElement};
@@ -116,10 +118,12 @@ impl SavedCell for SavedNode {
         if let Some(element) = self.element {
             if !element.attributes.is_empty() {
                 page.in_stage(Stage::Attributes, move |page| {
-                    match append_attributes(on_main_thread(page.vm), node.cell(), &element.attributes) {
-                        true => Ok(()),
-                        false => Err(Refusal::damaged("no page has an element with these attributes")),
+                    let cx = on_main_thread(page.vm);
+                    if !append_attributes(cx, node.cell(), &element.attributes) {
+                        return Err(Refusal::damaged("no page has an element with these attributes"));
                     }
+                    set_style_attribute_awaits_check(cx, node.cell(), element.style_attribute_awaits_check);
+                    Ok(())
                 });
             }
             if let Some(inline_style) = element.inline_style {
