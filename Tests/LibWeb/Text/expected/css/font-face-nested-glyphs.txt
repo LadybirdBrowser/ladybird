@@ -1,0 +1,12 @@
+paints that are nested 10 deep: loaded
+paints that are nested 1000 deep: error
+a paint that uses its own glyph: loaded
+paints that take 2^5 uses of one paint: loaded
+paints that take 2^40 uses of one paint: error
+outlines that are nested 10 deep: loaded
+outlines that are nested 1000 deep: error
+outlines that are nested 1000 deep, with a loca table that is too short: error
+outlines that take 2^40 uses of one outline: error
+outlines and embedded bitmaps: loaded
+embedded bitmaps without outlines: error
+color bitmaps that take 2^40 uses of one bitmap: error

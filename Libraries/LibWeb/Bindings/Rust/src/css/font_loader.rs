@@ -57,7 +57,7 @@ pub(crate) fn load_font<T: WaitsForFont>(
         T::did_load_font(
             waiting,
             vm,
-            FontData::unpack(data).and_then(|font_data| font_data.typeface(0, None)),
+            FontData::unpack(data).and_then(|font_data| font_data.typeface_for_page(0)),
         );
         return;
     }
@@ -75,7 +75,7 @@ pub(crate) fn load_font<T: WaitsForFont>(
                 if let Some(document) = &document {
                     document.font_computer().flush_deferred_style_change_event(vm);
                 }
-                let typeface = font_data.and_then(|font_data| font_data.typeface(0, None));
+                let typeface = font_data.and_then(|font_data| font_data.typeface_for_page(0));
                 T::did_load_font(waiting, vm, typeface);
             });
         },
