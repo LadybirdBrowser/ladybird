@@ -59,8 +59,11 @@ impl<'w> Replacements<'w> {
     fn grow(&mut self, size: usize) {
         let start = self.map.len();
         self.map.resize(size, NodeId(0));
-        for (index, value) in self.map[start..].iter_mut().enumerate() {
-            *value = NodeId::from_index(start + index);
+        // ZoneVec keeps its length in a u32, so check the conversion once.
+        let mut next = NodeId::from_index(start);
+        for value in &mut self.map[start..] {
+            *value = next;
+            next.0 += 1;
         }
     }
 
