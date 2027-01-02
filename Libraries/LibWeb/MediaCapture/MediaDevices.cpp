@@ -9,9 +9,7 @@
 #include <LibCamera/StreamRequest.h>
 #include <LibGC/Heap.h>
 #include <LibGC/Root.h>
-#include <LibGC/Weak.h>
-#include <LibWeb/DOM/Document.h>
-#include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibGC/WeakInlines.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/MediaCapture/CameraVideoSource.h>
 #include <LibWeb/MediaCapture/MediaDevices.h>
@@ -63,7 +61,6 @@ void web_media_devices_ensure_watching_cameras();
 bool web_media_devices_has_camera_list();
 bool web_media_devices_request_fresh_camera_list();
 void web_media_devices_for_each_device(Bindings::MediaDeviceKind, void* devices, OnDevice);
-void web_media_devices_request_device_id_salt(HTML::Window*, void* salt, void (*on_salt)(void*, ReadonlySpan<u8>));
 void web_media_devices_tie_track(TrackMedia*, MediaDevices*, CaptureDeviceKind, FlatPtr platform_device_id);
 CaptureDeviceKind web_media_devices_capture_device_kind(TrackMedia const*);
 FlatPtr web_media_devices_platform_device_id(TrackMedia const*);
@@ -186,12 +183,6 @@ void web_media_devices_for_each_device(Bindings::MediaDeviceKind kind, void* dev
         return;
     }
     VERIFY_NOT_REACHED();
-}
-
-void web_media_devices_request_device_id_salt(HTML::Window* window, void* salt, void (*on_salt)(void*, ReadonlySpan<u8>))
-{
-    auto bytes = window->page().client().page_did_request_media_device_salt(HTML::relevant_settings_object(*window).id());
-    on_salt(salt, bytes.bytes());
 }
 
 void web_media_devices_tie_track(TrackMedia* track_media, MediaDevices* media_devices, CaptureDeviceKind kind, FlatPtr platform_device_id)

@@ -1863,7 +1863,6 @@ bool web_page_client_test_connection(PageClient&, IPC::FfiConnection* connection
 void web_page_client_request_from_browser(PageClient&, ReadonlyBytes request, ReadonlySpan<IPC::RawAttachment>, i32 response_message_id, IPC::ReplyScope*, void* context, void (*on_reply)(void* context, IPC::FfiRawMessage const*), void (*destroy_context)(void*));
 IPC::ReplyScope* web_page_client_create_request_scope();
 void web_page_client_delete_request_scope(IPC::ReplyScope*);
-bool web_page_client_has_user_verifying_platform_authenticator(PageClient&);
 double web_page_client_device_pixels_per_css_pixel(PageClient const&);
 u64 web_page_client_audio_playback_group(PageClient&);
 double web_page_client_maximum_frames_per_second(PageClient const&);
@@ -1876,7 +1875,6 @@ bool web_page_client_has_active_devtools_client(PageClient const&);
 void web_page_client_page_did_change_favicon(PageClient&, DOM::Document const&, URL::FFI::RustUrl const*, Gfx::DecodedImageFrame const*, HTML::FaviconChangeCause);
 void web_page_client_page_did_close_shared_worker(PageClient&);
 void web_page_client_page_did_update_session_history_entry_navigation_api_state(PageClient&, HTML::CrossProcessId const& navigable_id, HTML::SessionHistoryEntry const&, ReadonlyBytes navigation_api_state);
-u64 web_page_client_page_did_request_storage_usage(PageClient&, HTML::EnvironmentSettingsObject const&);
 void web_page_client_page_did_update_session_history_entry_scroll_restoration_mode(PageClient&, HTML::CrossProcessId const& navigable_id, HTML::SessionHistoryEntry const&);
 void web_page_client_page_did_import_service_worker_script(PageClient&, URL::FFI::RustUrl const&, Fetch::Infrastructure::ResponseView const&, Core::ImmutableBytes const& body);
 void web_page_client_page_did_use_service_worker_script(PageClient&, URL::FFI::RustUrl const&);
@@ -1994,11 +1992,6 @@ void web_page_client_delete_request_scope(IPC::ReplyScope* scope)
     delete scope;
 }
 
-bool web_page_client_has_user_verifying_platform_authenticator(PageClient& page_client)
-{
-    return page_client.page_did_request_is_user_verifying_platform_authenticator_available();
-}
-
 double web_page_client_device_pixels_per_css_pixel(PageClient const& page_client)
 {
     return page_client.device_pixels_per_css_pixel();
@@ -2063,11 +2056,6 @@ void web_page_client_page_did_close_shared_worker(PageClient& page_client)
 void web_page_client_page_did_update_session_history_entry_navigation_api_state(PageClient& page_client, HTML::CrossProcessId const& navigable_id, HTML::SessionHistoryEntry const& entry, ReadonlyBytes navigation_api_state)
 {
     page_client.page_did_update_session_history_entry_navigation_api_state(navigable_id, HTML::session_history_entry_identity(entry), HTML::StorageSerializationRecord { MUST(ByteBuffer::copy(navigation_api_state)) });
-}
-
-u64 web_page_client_page_did_request_storage_usage(PageClient& page_client, HTML::EnvironmentSettingsObject const& environment)
-{
-    return page_client.page_did_request_storage_usage(environment.id());
 }
 
 void web_page_client_page_did_update_session_history_entry_scroll_restoration_mode(PageClient& page_client, HTML::CrossProcessId const& navigable_id, HTML::SessionHistoryEntry const& entry)

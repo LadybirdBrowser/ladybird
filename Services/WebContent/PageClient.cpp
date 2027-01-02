@@ -1370,11 +1370,6 @@ void PageClient::page_did_focus_web_authentication_field(Web::HTML::CrossProcess
     client().async_did_focus_web_authentication_field(m_id, document_id);
 }
 
-bool PageClient::page_did_request_is_user_verifying_platform_authenticator_available()
-{
-    return client().did_request_is_user_verifying_platform_authenticator_available(m_id);
-}
-
 void PageClient::set_browser_zoom_for_testing(double factor)
 {
     // NB: The zoom level arrives from the UI process with every page it shows the tab in, and with any viewport it sent
@@ -1581,22 +1576,6 @@ void PageClient::page_did_lose_request_server_connection(Optional<Utf16String> c
     auto end = response->take_end();
     if (end.has_value() && client().on_request_server_connection)
         client().on_request_server_connection(*end, response->client_id(), top_level_site);
-}
-
-ByteString PageClient::page_did_request_media_device_salt(Web::HTML::EnvironmentId const& environment_id)
-{
-    auto response = client().send_sync_but_allow_failure<Messages::WebContentClient::DidRequestMediaDeviceSalt>(m_id, environment_id);
-    return response ? response->salt() : ByteString {};
-}
-
-u64 PageClient::page_did_request_storage_usage(Web::HTML::EnvironmentId const& environment_id)
-{
-    auto response = client().send_sync_but_allow_failure<Messages::WebContentClient::DidRequestStorageUsage>(m_id, environment_id);
-    if (!response) {
-        dbgln("WebContent client disconnected during DidRequestStorageUsage. Exiting peacefully.");
-        Core::Process::terminate_immediately(0);
-    }
-    return response->usage();
 }
 
 void PageClient::page_did_post_broadcast_channel_message(Web::HTML::PostedBroadcastChannelMessage const& message)
