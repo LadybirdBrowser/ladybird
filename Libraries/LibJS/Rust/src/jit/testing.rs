@@ -32,11 +32,17 @@
 //! - `jit.helperDeclineCount()`: how often a runtime helper that takes the steps of a builtin where they run no code
 //!   declined, so that JIT code called the builtin, in this VM so far. Only the helpers that decline through
 //!   `declined()` in helper_calls.rs count; other helpers decline without counting.
+//! - `jit.attachDebugger(onPause)`: attaches a debugger, which continues after each pause. First, it calls `onPause`, if
+//!   that is given, with the paused frames from the innermost out, each as an object with the name of its `function` and
+//!   its `variables`, an object with those that are initialized. `onPause` may return an array of pairs of the index of
+//!   a frame and source text, which the debugger then evaluates in the frame, where it can assign variables.
+//! - `jit.detachDebugger()`: detaches the debugger again. Throws while execution is paused.
 
 use super::code::CompileState;
 use super::feedback_dump::describe_feedback;
 use super::tier_up;
-use crate::gc::root::MarkedVec;
+use crate::debugger::{PauseInfo, ResumeMode, UpdateOriginalBindings};
+use crate::gc::root::{CellRoot, MarkedVec};
 use crate::interpreter::vm::Vm;
 use crate::jit::InterpreterTier;
 use crate::jit_hints::RefusalReason;
@@ -45,14 +51,16 @@ use crate::layout::function_object::EcmascriptFunctionObject;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
+use crate::runtime::abstract_operations::{call, length_of_array_like};
 use crate::runtime::array::Array;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::native_function::raw_native;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
+use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::utf16::Utf16View;
 use ak::Utf16FlyString;
 
 const FUNCTIONS: &[(&str, RawNativeFunctionPointer, i32)] = &[
@@ -67,6 +75,8 @@ const FUNCTIONS: &[(&str, RawNativeFunctionPointer, i32)] = &[
     ("discardCount", raw_native!(discard_count), 1),
     ("inCompiledCode", raw_native!(in_compiled_code), 0),
     ("helperDeclineCount", raw_native!(helper_decline_count), 0),
+    ("attachDebugger", raw_native!(attach_debugger), 1),
+    ("detachDebugger", raw_native!(detach_debugger), 0),
 ];
 
 fn key(name: &str) -> PropertyKey {
@@ -235,4 +245,86 @@ fn in_compiled_code(vm: &Vm) -> ThrowCompletionOr<Value> {
 #[allow(clippy::unnecessary_wraps, reason = "native functions return a completion")]
 fn helper_decline_count(vm: &Vm) -> ThrowCompletionOr<Value> {
     Ok(Value::from_f64(vm.jit.helper_decline_count() as f64))
+}
+
+#[allow(clippy::unnecessary_wraps, reason = "native functions return a completion")]
+fn attach_debugger(vm: &Vm) -> ThrowCompletionOr<Value> {
+    let on_pause = vm.argument(0);
+    let on_pause = on_pause.is_function().then(|| CellRoot::new(on_pause.as_object()));
+    vm.enable_debugging();
+    let debugger = vm.debugger().expect("debugging was just enabled");
+    debugger.set_pause_callback(move |vm, pause| {
+        if let Some(on_pause) = &on_pause {
+            let frames = describe_paused_frames(vm, pause);
+            // NB: Nothing can catch what this throws.
+            let _ = call(vm, Value::from_object(on_pause.cell()), Value::UNDEFINED, &[frames])
+                .and_then(|evaluations| evaluate_in_paused_frames(vm, pause, evaluations));
+        }
+        vm.debugger()
+            .expect("execution is paused in the debugger")
+            .continue_execution(ResumeMode::Continue);
+    });
+    Ok(Value::UNDEFINED)
+}
+
+/// The indices in the stack trace of the frames that run JavaScript.
+fn described_frames<'a>(pause: &'a PauseInfo<'_>) -> impl Iterator<Item = usize> + 'a {
+    (0..pause.stack_trace.len()).filter(|index| pause.stack_trace[*index].executable.is_some())
+}
+
+/// Evaluates source text in paused frames, for an array of pairs of the index of a frame among the described ones and
+/// source text.
+fn evaluate_in_paused_frames(vm: &Vm, pause: &PauseInfo<'_>, evaluations: Value) -> ThrowCompletionOr<()> {
+    if !evaluations.is_object() {
+        return Ok(());
+    }
+    let debugger = vm.debugger().expect("execution is paused in the debugger");
+    let evaluations = evaluations.as_object();
+    for index in 0..length_of_array_like(vm, &evaluations)? {
+        let evaluation = evaluations.get(vm, &PropertyKey::from_number(index))?.to_object(vm)?;
+        let frame = evaluation.get(vm, &PropertyKey::from_number(0u64))?.to_length(vm)? as usize;
+        let source_text = evaluation
+            .get(vm, &PropertyKey::from_number(1u64))?
+            .to_utf16_string(vm)?;
+        let frame = described_frames(pause).nth(frame).expect("the pause has the frame");
+        debugger.evaluate_in_frame(
+            vm,
+            pause.execution_context(frame),
+            Utf16View::of_string(&source_text),
+            UpdateOriginalBindings::Yes,
+        )?;
+    }
+    Ok(())
+}
+
+fn describe_paused_frames(vm: &Vm, pause: &PauseInfo<'_>) -> Value {
+    let realm = vm.current_realm().expect("the paused code runs in a realm");
+    let debugger = vm.debugger().expect("execution is paused in the debugger");
+    let object_prototype = realm.intrinsics().object_prototype(vm);
+    let frames = MarkedVec::new(vm);
+    for index in described_frames(pause) {
+        let context = pause.execution_context(index);
+        let variables = Object::create(vm, realm, Some(object_prototype));
+        for binding in debugger.bindings_for_frame(vm, context).values().iter() {
+            if !binding.value.is_empty() {
+                let name = PropertyKey::from(binding.name.clone());
+                variables.define_direct_property(vm, &name, binding.value, DEFAULT_ATTRIBUTES);
+            }
+        }
+        let frame = Object::create(vm, realm, Some(object_prototype));
+        frames.push(Value::from_object(frame));
+        let function = Value::from_utf16_string(vm, context.function_name().into());
+        frame.define_direct_property(vm, &key("function"), function, DEFAULT_ATTRIBUTES);
+        let variables = Value::from_object(variables);
+        frame.define_direct_property(vm, &key("variables"), variables, DEFAULT_ATTRIBUTES);
+    }
+    Value::from_object(Array::create_from_list(vm, realm, &frames))
+}
+
+fn detach_debugger(vm: &Vm) -> ThrowCompletionOr<Value> {
+    if vm.debugger().is_some_and(|debugger| debugger.is_paused()) {
+        return vm.throw_completion_with_message(ErrorKind::TypeError, "The debugger is paused".into());
+    }
+    vm.disable_debugging();
+    Ok(Value::UNDEFINED)
 }

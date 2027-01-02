@@ -1,0 +1,35 @@
+# Copyright (c) 2026-present, the Ladybird developers.
+#
+# SPDX-License-Identifier: BSD-2-Clause
+
+[package]
+name = "libdevtools_rust"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[features]
+allocator = ["dep:ladybird_allocator"]
+
+[dependencies]
+ak = { path = "../../../AK/Rust" }
+ladybird_allocator = { path = "../../RustAllocator", optional = true }
+libcore_rust = { path = "../../LibCore/Rust" }
+libhttp_rust = { path = "../../LibHTTP/Rust" }
+liburl_rust = { path = "../../LibURL/Rust", default-features = false }
+libwebcommon_rust = { path = "../../LibWebCommon/Rust" }
+rustc-demangle = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "unbounded_depth"] }
+
+[dev-dependencies]
+libcore_rust = { path = "../../LibCore/Rust", features = ["test-support"] }
+
+[build-dependencies]
+ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
+
+[lints]
+workspace = true

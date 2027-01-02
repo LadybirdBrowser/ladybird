@@ -237,6 +237,7 @@ impl Decode for ChunkId {
 }
 
 include!(concat!(env!("OUT_DIR"), "/AsyncScrollNodeStableID.rs"));
+include!(concat!(env!("OUT_DIR"), "/CompositorLayerNode.rs"));
 include!(concat!(env!("OUT_DIR"), "/CrossProcessId.rs"));
 include!(concat!(env!("OUT_DIR"), "/InputEvent.rs"));
 include!(concat!(env!("OUT_DIR"), "/InputRoutingDecision.rs"));

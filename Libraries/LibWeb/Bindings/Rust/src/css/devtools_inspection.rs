@@ -10,6 +10,7 @@
 use ak::Utf16String;
 use libcompositing_rust::css_pixels::CssPixels;
 use libjs_rust::api::Vm;
+use libweb_rust::NativeRuleType;
 use libweb_rust::applied_rules::{
     AppliedDeclaration, AppliedRule, AppliedRuleOrigin, AppliedRulesOptions, StyleSheetIdentifier, StyleSheetOwnerType,
     applied_rules,
@@ -19,10 +20,9 @@ use libweb_rust::inspected_style::{
     ComputedProperty, InspectedBox, InspectedLayout, UsedFont, inspected_computed_style, inspected_layout,
     prepare_to_inspect, used_fonts,
 };
-use libweb_rust::{NativeRuleType, NativeStyleSheet};
 
-use super::css_rule::on_main_thread;
-use super::css_style_sheet::CSSStyleSheet;
+use super::css_rule::{AnyCSSRule, on_main_thread};
+use super::devtools_requests::rule_at_path;
 use crate::webdriver::json::{Json, JsonBuilder, JsonObject};
 
 fn json_of_string(string: &Utf16String) -> Json {
@@ -31,6 +31,10 @@ fn json_of_string(string: &Utf16String) -> Json {
 
 fn json_of_length(length: usize) -> Json {
     Json::Integer(i64::try_from(length).expect("a length fits"))
+}
+
+fn json_of_identity(identity: u64) -> Json {
+    Json::Integer(i64::try_from(identity).expect("identities count up from 1"))
 }
 
 fn json_of_declaration(declaration: &AppliedDeclaration) -> Json {
@@ -68,20 +72,14 @@ fn json_of_style_sheet_identifier(identifier: &StyleSheetIdentifier) -> Json {
     Json::Object(object)
 }
 
-/// The cssText of the rule that `path` leads to from `sheet`, as script reads it.
-fn css_text(vm: &Vm, sheet: &NativeStyleSheet, path: &[usize]) -> Utf16String {
-    let (&index, path) = path.split_first().expect("a path leads to a rule");
-    let mut rule = CSSStyleSheet::of_native(vm, sheet).rule_list(vm).rule_at(vm, index);
-    for &index in path {
-        rule = rule
-            .child_rules(vm)
-            .expect("a path goes through rules with child rules")
-            .rule_at(vm, index);
-    }
-    rule.serialized(vm)
+/// Whether what tells of a rule has what names it in a request to edit it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TellIdentity {
+    No,
+    Yes,
 }
 
-fn json_of_rule(vm: &Vm, rule: &AppliedRule) -> Json {
+fn json_of_rule(vm: &Vm, rule: &AppliedRule, tell_identity: TellIdentity) -> Json {
     /// The type that stands for a style attribute, which is no rule of CSSOM.
     const STYLE_ATTRIBUTE: i64 = 100;
 
@@ -98,6 +96,8 @@ fn json_of_rule(vm: &Vm, rule: &AppliedRule) -> Json {
             path,
             rule_type,
             selectors,
+            identity,
+            source_position,
             ..
         } => {
             let class_name = if *rule_type == NativeRuleType::Style {
@@ -129,9 +129,32 @@ fn json_of_rule(vm: &Vm, rule: &AppliedRule) -> Json {
                 .filter(|&index| selectors[index].matches)
                 .map(json_of_length)
                 .collect();
-            object.set("cssText", json_of_string(&css_text(vm, sheet, path)));
+            let css_rule = rule_at_path(vm, sheet, path);
+            object.set("cssText", json_of_string(&css_rule.serialized(vm)));
+            if let AnyCSSRule::CSSStyleRule(style_rule) = css_rule {
+                object.set("selectorText", json_of_string(&style_rule.serialized_selector_text()));
+            }
+            if let Some((line, column)) = source_position {
+                object.set("line", Json::Integer(i64::from(*line) + 1));
+                object.set("column", Json::Integer(i64::from(*column) + 1));
+            }
+            if tell_identity == TellIdentity::Yes
+                && let Some(identity) = identity
+            {
+                let mut json = JsonObject::default();
+                json.set("sheet", json_of_identity(identity.sheet));
+                json.set("rule", json_of_identity(identity.rule));
+                object.set("identity", Json::Object(json));
+            }
         }
     }
+    let is_system = matches!(
+        rule.origin,
+        AppliedRuleOrigin::StyleRule {
+            is_user_agent_rule: true,
+            ..
+        }
+    );
     object.set("authoredText", json_of_string(&rule.authored_text));
     object.set(
         "declarations",
@@ -144,14 +167,14 @@ fn json_of_rule(vm: &Vm, rule: &AppliedRule) -> Json {
         }
         AppliedRuleOrigin::StyleRule { sheet_identifier, .. } => {
             if let Some(identifier) = sheet_identifier {
-                object.set("ruleId", json_of_style_sheet_identifier(identifier));
+                object.set("styleSheet", json_of_style_sheet_identifier(identifier));
             }
         }
     }
 
     let mut entry = JsonObject::default();
     entry.set("rule", Json::Object(object));
-    entry.set("isSystem", Json::Boolean(false));
+    entry.set("isSystem", Json::Boolean(is_system));
     entry.set("matchedSelectorIndexes", Json::Array(matched_selector_indexes));
     match rule.inherited_node_id {
         Some(node_id) => entry.set("inheritedNodeId", Json::Integer(node_id)),
@@ -160,7 +183,12 @@ fn json_of_rule(vm: &Vm, rule: &AppliedRule) -> Json {
     Json::Object(entry)
 }
 
-fn json_of_applied_rules(element: &NodeCell, pseudo_element: Option<u8>, options: AppliedRulesOptions) -> Json {
+fn json_of_applied_rules(
+    element: &NodeCell,
+    pseudo_element: Option<u8>,
+    options: AppliedRulesOptions,
+    tell_identity: TellIdentity,
+) -> Json {
     let vm = Vm::of_this_thread();
     #[cfg_attr(
         ladybird_gc_lints,
@@ -170,7 +198,7 @@ fn json_of_applied_rules(element: &NodeCell, pseudo_element: Option<u8>, options
         )
     )]
     let rules = applied_rules(on_main_thread(), element, pseudo_element, options);
-    Json::Array(rules.iter().map(|rule| json_of_rule(vm, rule)).collect())
+    Json::Array(rules.iter().map(|rule| json_of_rule(vm, rule, tell_identity)).collect())
 }
 
 fn json_of_properties(properties: Vec<ComputedProperty>) -> JsonObject {
@@ -222,7 +250,8 @@ pub enum InspectedProperties {
 }
 
 /// Appends to the builder what is asked about the element, or about its pseudo-element unless that is u8::MAX: null for
-/// one without what is asked.
+/// one without what is asked. Each style rule has what names it in a request to edit it, see devtools_requests.rs, where
+/// `tell_identity` is set.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_css_inspect_element(
     element: &NodeCell,
@@ -230,6 +259,7 @@ pub extern "C" fn web_css_inspect_element(
     asked: InspectedProperties,
     include_inherited_rules: bool,
     include_user_agent_rules: bool,
+    tell_identity: bool,
     builder: &JsonBuilder,
 ) {
     let pseudo_element = u8::try_from(pseudo_element)
@@ -246,6 +276,11 @@ pub extern "C" fn web_css_inspect_element(
                 AppliedRulesOptions {
                     include_inherited: include_inherited_rules,
                     include_user_agent_styles: include_user_agent_rules,
+                },
+                if tell_identity {
+                    TellIdentity::Yes
+                } else {
+                    TellIdentity::No
                 },
             ),
             InspectedProperties::ComputedStyle => inspected_computed_style(cx, element, pseudo_element)

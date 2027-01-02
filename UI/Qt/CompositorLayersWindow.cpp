@@ -106,9 +106,22 @@ public:
 #endif
 
 // What the dump and the name of a layer call the node.
-QString name_of_node(Compositing::CompositorLayerNodeDescription const& node)
+QString name_of_node(Compositing::CompositorLayerNodeDescription const& description)
 {
-    return QString("%1%2").arg(node.kind == Compositing::VisualContextNodeKind::Spatial ? 's' : 'e').arg(node.index);
+    auto const& node = description.node;
+    switch (node.kind) {
+    case Web::CompositorLayerNodeKind::Spatial:
+        return QString("s%1").arg(node.id);
+    case Web::CompositorLayerNodeKind::Effect:
+        return QString("e%1").arg(node.id);
+    case Web::CompositorLayerNodeKind::Canvas:
+        return QString("canvas %1").arg(node.id);
+    case Web::CompositorLayerNodeKind::Video:
+        return QString("video %1").arg(node.id);
+    case Web::CompositorLayerNodeKind::NestedContext:
+        return QString("context %1").arg(node.id);
+    }
+    VERIFY_NOT_REACHED();
 }
 
 // What the names of the layers above it and the dump call the layer.
@@ -121,7 +134,7 @@ QString elements_of_layer(Compositing::CompositorLayerDescription const& layer)
 {
     QStringList elements;
     for (auto const& node : layer.nodes) {
-        auto element = qstring_from_ak_string(node.element);
+        auto element = qstring_from_ak_string(node.owner.description);
         if (!element.isEmpty() && !elements.contains(element))
             elements.append(element);
     }
@@ -132,7 +145,7 @@ QString nodes_of_layer_with_elements(Compositing::CompositorLayerDescription con
 {
     QStringList lines;
     for (auto const& node : layer.nodes) {
-        auto element = qstring_from_ak_string(node.element);
+        auto element = qstring_from_ak_string(node.owner.description);
         lines.append(QString("%1: %2").arg(name_of_node(node), element.isEmpty() ? "no live element" : element));
     }
     return lines.join('\n');

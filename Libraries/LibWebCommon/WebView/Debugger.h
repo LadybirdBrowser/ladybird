@@ -91,6 +91,8 @@ struct DebuggerObjectProperties {
 struct DebuggerEvaluationResult {
     DebuggerValue value;
     bool is_throw { false };
+    // The text of what was thrown, such as "TypeError: x is not a function".
+    Optional<Utf16String> exception_message {};
 };
 
 enum class DebuggerEnvironmentType : u8 {

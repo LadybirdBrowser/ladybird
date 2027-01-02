@@ -110,7 +110,6 @@
 #include <LibWebCommon/WebExtensions/ExtensionViewType.h>
 #include <LibWebCommon/WebView/AccessibilityNodeData.h>
 #include <LibWebCommon/WebView/DictionaryLookup.h>
-#include <LibWebCommon/WebView/Mutation.h>
 #include <LibWebCommon/WebView/StorageSetResult.h>
 
 class ServiceWorkerFetchClientEndpoint;
@@ -498,8 +497,9 @@ public:
 
     GC::Ref<GC::ForeignCell> state() const { return m_state; }
 
-    bool listen_for_dom_mutations() const { return m_listen_for_dom_mutations; }
-    void set_listen_for_dom_mutations(bool);
+    // Whether DevTools hears of the changes to the DOM of the page, each of a node without what is below it.
+    bool listen_for_dom_changes() const { return m_listen_for_dom_changes; }
+    void set_listen_for_dom_changes(bool);
 
     // True once an assistive technology has asked for the accessibility tree. Gates whether focus changes and DOM
     // changes reach the UI, so that only assistive-technology users pay for the focus reports and whole-tree rebuilds.
@@ -643,7 +643,7 @@ private:
     // NOTE: This value also impacts the navigation processing model.
     bool m_pdf_viewer_supported { true };
 
-    bool m_listen_for_dom_mutations { false };
+    bool m_listen_for_dom_changes { false };
     bool m_accessibility_interested { false };
     Optional<CSS::PreferredColorScheme> m_preferred_color_scheme_override_for_testing;
     bool m_force_dark_for_local_roots { false };
@@ -941,8 +941,7 @@ public:
     virtual void close_worker_agent([[maybe_unused]] HTML::WorkerAgentId agent_id, [[maybe_unused]] HTML::WorkerAgentOwnerToken owner_token) { }
     virtual void did_terminate_dedicated_worker([[maybe_unused]] HTML::WorkerAgentOwnerToken owner_token) { }
 
-    virtual void page_did_mutate_dom([[maybe_unused]] DOM::Node const& target, [[maybe_unused]] WebView::Mutation::Type) { }
-    virtual void flush_pending_dom_mutations() { }
+    virtual void page_did_change_dom([[maybe_unused]] String changes) { }
     virtual void page_did_change_accessibility_tree() { }
 
     virtual void page_did_cancel_screenshot(Compositing::ScreenshotRequestId) { }

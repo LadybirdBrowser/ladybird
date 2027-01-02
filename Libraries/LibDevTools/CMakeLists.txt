@@ -1,46 +1,8 @@
 set(SOURCES
-    Actor.cpp
-    Actors/AccessibilityActor.cpp
-    Actors/AccessibilityNodeActor.cpp
-    Actors/AccessibilityWalkerActor.cpp
-    Actors/BlackboxingActor.cpp
-    Actors/BreakpointListActor.cpp
-    Actors/ConsoleActor.cpp
-    Actors/CookiesActor.cpp
-    Actors/CSSPropertiesActor.cpp
-    Actors/DebuggerFrameActor.cpp
-    Actors/DeviceActor.cpp
-    Actors/EnvironmentActor.cpp
-    Actors/FrameActor.cpp
-    Actors/HighlighterActor.cpp
-    Actors/IndexedDBActor.cpp
-    Actors/InspectorActor.cpp
-    Actors/LayoutInspectorActor.cpp
-    Actors/NetworkEventActor.cpp
-    Actors/NetworkParentActor.cpp
-    Actors/NodeActor.cpp
-    Actors/ObjectActor.cpp
-    Actors/PageStyleActor.cpp
-    Actors/ParentAccessibilityActor.cpp
-    Actors/PreferenceActor.cpp
-    Actors/ProcessActor.cpp
-    Actors/PropertyIteratorActor.cpp
-    Actors/RootActor.cpp
-    Actors/SourceActor.cpp
-    Actors/StyleRuleActor.cpp
-    Actors/StyleSheetsActor.cpp
-    Actors/SymbolIteratorActor.cpp
-    Actors/StorageActor.cpp
-    Actors/TabActor.cpp
-    Actors/TargetConfigurationActor.cpp
-    Actors/ThreadActor.cpp
-    Actors/ThreadConfigurationActor.cpp
-    Actors/WalkerActor.cpp
-    Actors/WatcherActor.cpp
     Connection.cpp
+    DevToolsHost.cpp
     DevToolsServer.cpp
     FirefoxClient.cpp
-    StorageHelpers.cpp
 )
 
 if (APPLE)
@@ -49,7 +11,13 @@ if (APPLE)
 endif()
 
 ladybird_lib(LibDevTools devtools EXPLICIT_SYMBOL_EXPORT)
-target_link_libraries(LibDevTools PRIVATE LibCore LibFileSystem LibHTTP LibTextCodec LibURL LibWebCommon)
+target_link_libraries(LibDevTools PRIVATE libdevtools_rust LibCore LibFileSystem LibHTTP LibIPC LibRequests LibTextCodec LibUnicode LibURL LibWebCommon)
+
+import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libdevtools_rust FEATURES allocator FFI_HEADER RustFFI.h)
+if ((LINUX OR BSD) AND BUILD_SHARED_LIBS)
+    target_link_options(LibDevTools PRIVATE LINKER:--exclude-libs=liblibdevtools_rust.a)
+endif()
+test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libdevtools_rust LINKS_AK)
 
 if (APPLE)
     target_link_libraries(LibDevTools PRIVATE "-framework AppKit")

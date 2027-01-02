@@ -24,6 +24,8 @@ static constexpr auto s_pages = to_array<WebUI::Page>({
     { "about"sv, "About URLs"sv, WebUI::PageType::Dynamic },
     { "certificate"sv, "Certificate Warning"sv, WebUI::PageType::Dynamic },
     { "crashes"sv, "Crash Reports"sv, WebUI::PageType::Dynamic },
+    // NB: These are of no use in a tab of their own, as only the UI can open them for a tab.
+    { .host = "devtools"sv, .title = "Developer Tools"sv, .type = WebUI::PageType::Application, .is_listed = false },
     { "extensions"sv, "Extensions"sv, WebUI::PageType::Dynamic },
     { "licenses"sv, "Licenses"sv, WebUI::PageType::Static },
     { "newtab"sv, "New Tab"sv, WebUI::PageType::Static },
@@ -47,8 +49,10 @@ Vector<WebUI::Page> WebUI::pages()
 {
     Vector<Page> pages;
     pages.ensure_capacity(s_pages.size() + application_pages().size());
-    for (auto const& page : s_pages)
-        pages.unchecked_append(page);
+    for (auto const& page : s_pages) {
+        if (page.is_listed)
+            pages.unchecked_append(page);
+    }
     for (auto const& page : application_pages())
         pages.unchecked_append({ page.host, page.title, PageType::Application });
     return pages;

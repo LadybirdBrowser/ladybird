@@ -61,12 +61,11 @@ WEB_API Utf16String serialize_painting_dump(Layout::BegunRead const&, DOM::Docum
 struct OwnersOfVisualContextNodes {
     // Zero for a document without a visual context tree.
     u64 structural_epoch { 0 };
-    // By the position of each node among the spatial nodes and then the effect nodes asked of, empty for a node without
-    // a live owner.
-    Vector<String> owners;
+    // By the position of each node among those asked of, empty for a node without a live owner.
+    Vector<Web::CompositorLayerNodeOwner> owners;
 };
-// Describes the boxes that own the nodes of the document's visual context tree, as the boxes describe themselves.
-WEB_API OwnersOfVisualContextNodes describe_owners_of_visual_context_nodes(DOM::Document const&, ReadonlySpan<u32> spatial_node_indices, ReadonlySpan<u32> effect_node_indices);
+// Describes the boxes that own the nodes, which are of the document's visual context tree or shown by its boxes.
+WEB_API OwnersOfVisualContextNodes describe_owners_of_visual_context_nodes(DOM::Document const&, ReadonlySpan<Web::CompositorLayerNode>);
 
 // Has the compositor rasterize one image frame drawn into the destination rectangle, in device pixels, into `target`.
 WEB_API bool rasterize_image_frame(Compositor::CompositorHost const&, Gfx::DecodedImageFrame const&, Gfx::FloatRect const& dest_rect, Gfx::ScalingMode, NonnullRefPtr<Gfx::Bitmap> target);

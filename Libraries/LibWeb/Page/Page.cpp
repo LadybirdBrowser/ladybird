@@ -2220,9 +2220,9 @@ NonnullRefPtr<Audio::RecordStream::CreatePromise> PageClient::create_audio_recor
     VERIFY_NOT_REACHED();
 }
 
-void Page::set_listen_for_dom_mutations(bool listen_for_dom_mutations)
+void Page::set_listen_for_dom_changes(bool listen_for_dom_changes)
 {
-    m_listen_for_dom_mutations = listen_for_dom_mutations;
+    m_listen_for_dom_changes = listen_for_dom_changes;
     update_documents_with_mutation_listeners();
 }
 
@@ -2239,6 +2239,11 @@ void Page::update_documents_with_mutation_listeners()
     });
     for (auto& document : documents)
         document->update_has_mutation_listener();
+}
+
+void DOM::RustFFI::web_page_did_change_dom(DOM::Node* document, ReadonlySpan<u8> changes)
+{
+    document->document().page().client().page_did_change_dom(String::from_utf8_without_validation(changes));
 }
 
 void DOM::RustFFI::web_page_invalidate_compositor_wheel_event_listener_state(DOM::Node* document)

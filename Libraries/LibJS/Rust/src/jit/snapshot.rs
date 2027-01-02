@@ -1082,6 +1082,9 @@ impl SnapshotBuilder<'_> {
             return None;
         }
         let executable = builtin.shared_data().executable()?;
+        if executable.has_debugger_breakpoints() {
+            return None;
+        }
         // NB: A callee still in WarmingUp has collected no feedback, so inlining it would only fill the caller with
         //     NoFeedback exits. Its own calls warm it up.
         if executable.interpreter_tier() == super::InterpreterTier::WarmingUp {
@@ -1106,6 +1109,9 @@ impl SnapshotBuilder<'_> {
             return Some(*index);
         }
         let executable = function.bytecode_executable()?;
+        if executable.has_debugger_breakpoints() {
+            return None;
+        }
         // NB: A callee still in WarmingUp has collected no feedback, so inlining it would only fill the caller with
         //     NoFeedback exits. Its own calls warm it up.
         if executable.interpreter_tier() == super::InterpreterTier::WarmingUp {
@@ -1941,6 +1947,27 @@ impl SnapshotBuilder<'_> {
                 number_of_constants: executable.constant_count(),
                 number_of_arguments: executable.number_of_arguments(),
             },
+            variable_ranges: if vm.debugging_enabled() {
+                let list = self.snapshot.begin();
+                let first_local = executable.number_of_registers();
+                self.snapshot
+                    .extend((0..executable.local_variable_names().len()).map(|index| {
+                        let (start, end) = executable.local_variable_range(index);
+                        (first_local + index as u32, start, end)
+                    }));
+                // NB: The register of the environment around that one is reserved, so it is always live.
+                let variable_environment = executable
+                    .lazy_environment()
+                    .and_then(|environment| environment.variable_environment.as_ref());
+                self.snapshot.extend(
+                    variable_environment
+                        .iter()
+                        .map(|variables| (variables.register, variables.body_start, u32::MAX)),
+                );
+                self.snapshot.end(list)
+            } else {
+                List::empty()
+            },
             constants: {
                 for &constant in executable.constants() {
                     self.value_bits(constant);
@@ -2515,6 +2542,7 @@ pub(super) fn capture_snapshot<'d>(
             verify_ir: options.verify_ir,
             osr_pc,
             runs_once: matches!(target, CompileTarget::TopLevel),
+            is_debuggable: vm.debugging_enabled(),
             inlining: InliningLimits {
                 always_inlined_instructions: ALWAYS_INLINED_INSTRUCTION_COUNT,
                 max_instructions: options.inline_max_size,

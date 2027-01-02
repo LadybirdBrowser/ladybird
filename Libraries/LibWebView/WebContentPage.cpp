@@ -1276,11 +1276,11 @@ void WebContentPage::did_add_devtools_source(Web::HTML::ScriptRegistryDescriptio
 
 void WebContentPage::did_pause_debugger(DebuggerPause pause)
 {
-    if (displays_tab()) {
-        view().did_pause_debugger({});
-        if (view().on_debugger_paused)
-            view().on_debugger_paused(move(pause));
-    }
+    // NB: DevTools inspects the page that displays the tab, and no other, so nobody would let this one go on.
+    if (displays_tab())
+        view().did_pause_debugger({}, move(pause));
+    else
+        async_resume_debugger(DebuggerResumeMode::Continue);
 }
 
 void WebContentPage::did_resume_debugger()
@@ -3602,12 +3602,10 @@ void WebContentPage::did_request_close_of_traversable(Web::HTML::CrossProcessId 
     endpoint->async_close_traversable_from_script(navigable_id);
 }
 
-void WebContentPage::did_mutate_dom(Mutation mutation)
+void WebContentPage::did_change_dom(String changes)
 {
-    if (displays_tab()) {
-        if (view().on_dom_mutation_received)
-            view().on_dom_mutation_received(move(mutation));
-    }
+    if (displays_tab() && view().on_dom_changes_received)
+        view().on_dom_changes_received(move(changes));
 }
 
 void WebContentPage::did_receive_network_response_headers(u64 request_id, u32 status_code, Optional<String> reason_phrase, Vector<HTTP::Header> response_headers, Requests::CacheState cache_state)

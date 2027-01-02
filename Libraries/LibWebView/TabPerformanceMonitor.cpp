@@ -34,6 +34,17 @@ static WebContentClient* process_holding_request_server_client(int client_id)
     return WorkerAgentManager::the().host_of_request_server_client(client_id);
 }
 
+// NB: What the developer tools use is not what their tab uses.
+static bool hosts_developer_tools(WebContentClient const& client)
+{
+    bool found = false;
+    ViewImplementation::for_each_view([&](ViewImplementation& view) {
+        found = view.shows_developer_tools() && &view.page().client() == &client;
+        return found ? IterationDecision::Break : IterationDecision::Continue;
+    });
+    return found;
+}
+
 static Optional<u64> navigation_client_performance_owner(int client_id)
 {
     Optional<u64> owner;
@@ -77,6 +88,8 @@ void TabPerformanceMonitor::configure(Requests::RequestControlClient& requests, 
                     s_monitor->m_tabs.ensure(*owner).add_network_bytes(now, interval_microseconds, entry.download_bytes, entry.upload_bytes);
                 continue;
             }
+            if (hosts_developer_tools(*process))
+                continue;
             Optional<u64> owner;
             // NB: What a worker on a thread of the process uses comes with no page.
             if (auto* page = process->page(entry.page_id)) {
@@ -136,7 +149,7 @@ void TabPerformanceMonitor::sample(Optional<MonotonicTime> sample_time)
         if (process.type() != ProcessType::WebContent)
             return;
         auto client = process.client<WebContentClient>();
-        if (!client)
+        if (!client || hosts_developer_tools(*client))
             return;
         auto owners = client->performance_owners();
         if (owners.is_empty())

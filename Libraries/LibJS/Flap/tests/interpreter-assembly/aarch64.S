@@ -1629,17 +1629,19 @@ asm_debugger_trampoline:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_debugger_check_breakpoint)
+    mov x12, x0
     ldr x28, [x20]
     ldr x9, [x28, #88]
     ldr x26, [x9, #40]
     add x27, x28, #136
+    ldrb w10, [x9, #56]
+    and w10, w10, #7
+    add x9, x20, #144
+    ldr x19, [x9, x10, lsl #3]
     ldr w9, [x28, #64]
     add x21, x26, w9, uxtw
     ldrb w9, [x21]
-    adrp x10, asm_dispatch_table
-    add x10, x10, :lo12:asm_dispatch_table
-    ldr x10, [x10, x9, lsl #3]
-    br x10
+    br x12
 
 .p2align 4
 asm_handler_fallback:
@@ -16599,6 +16601,10 @@ asm_assertion_failure_traps:
     ldr x9, [x28, #88]
     ldr x26, [x9, #40]
     add x27, x28, #136
+    ldrb w10, [x9, #56]
+    and w10, w10, #7
+    add x9, x20, #144
+    ldr x19, [x9, x10, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]

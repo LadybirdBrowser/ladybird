@@ -40,7 +40,7 @@ impl CSSStyleRule {
         })
     }
 
-    fn serialized_selector_text(&self) -> Utf16String {
+    pub(crate) fn serialized_selector_text(&self) -> Utf16String {
         // The selectorText attribute, on getting, must return the result of serializing the associated group of
         // selectors.
         let sheet_rules = self.rules_of_parent_sheet();
@@ -58,17 +58,17 @@ impl CSSStyleRule {
         Ok(())
     }
 
+    /// Sets the selectorText attribute, and answers whether the value is a group of selectors.
     // https://drafts.csswg.org/cssom-1/#dom-cssstylerule-selectortext
-    pub(crate) fn replace_selectors(&self, value: &Utf16String) {
+    pub(crate) fn replace_selectors(&self, value: &Utf16String) -> bool {
         // 1. Run the parse a group of selectors algorithm on the given value.
         let sheet_rules = self.rules_of_parent_sheet();
 
         // 2. If the algorithm returns a non-null value replace the associated group of selectors with the returned
         //    value.
         let native_rule = self.native_rule();
-        if native_rule.cssom_set_selector_text(value, sheet_rules.as_deref())
-            && let Some(sheet) = self.parent_sheet()
-        {
+        let is_group_of_selectors = native_rule.cssom_set_selector_text(value, sheet_rules.as_deref());
+        if is_group_of_selectors && let Some(sheet) = self.parent_sheet() {
             libweb_rust::sheet_input::style_rule_selector_changed(
                 super::css_rule::on_main_thread(),
                 sheet.native(),
@@ -77,6 +77,7 @@ impl CSSStyleRule {
         }
 
         // 3. Otherwise, if the algorithm returns a null value, do nothing.
+        is_group_of_selectors
     }
 
     // https://drafts.csswg.org/cssom-1/#dom-cssstylerule-style

@@ -40,8 +40,10 @@ public:
         StringView host;
         StringView title;
         PageType type;
+        bool is_listed { true };
     };
 
+    // The pages that the browser suggests and lists to the user.
     static Vector<Page> pages();
     static Optional<Page> page_for_host(StringView);
 

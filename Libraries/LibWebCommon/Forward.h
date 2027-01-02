@@ -144,7 +144,6 @@ struct DebuggerSourcePosition;
 struct DebuggerValue;
 struct DictionaryLookup;
 struct DictionaryLookupTextStyle;
-struct Mutation;
 
 }
 

@@ -71,7 +71,8 @@ Optional<ScriptRegistry::Content> ScriptRegistry::script_content(u64 script_id, 
     FlatPtr text = 0;
     if (!web_html_script_sources_text(m_sources, script_id, &text))
         return {};
-    return Content { .content_type = script->value.content_type, .text = Utf16String::adopt_raw(text) };
+    // NB: For an inline script whose document is not read to its end yet, this is only the script.
+    return Content { .content_type = "text/javascript"_utf16, .text = Utf16String::adopt_raw(text) };
 }
 
 ReadonlySpan<ScriptRegistry::BreakpointPosition> ScriptRegistry::breakpoint_positions(u64 script_id) const

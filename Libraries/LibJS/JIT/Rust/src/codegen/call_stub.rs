@@ -143,6 +143,7 @@ pub(super) fn generate_stub<M: PortableMacroAssembler>(
             graph: &graph,
             allocation: &allocation,
             snapshot,
+            has_debug_sites: false,
             work: &zone,
             decoded_instructions: ZoneMap::new_in(&zone),
             runtime,

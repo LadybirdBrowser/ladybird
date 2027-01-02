@@ -1544,6 +1544,29 @@ impl CompositorCore {
         presenting.borrow_mut().presented_frame_for_snapshot(&environment)
     }
 
+    pub fn picture_of_layer(
+        &self,
+        context_id: CompositorContextId,
+        layer_id: u64,
+        maximum_size: u32,
+        now: MonotonicTime,
+    ) -> Option<(Rc<PaintingSurface>, IntRect)> {
+        let _entered = self.enter();
+
+        let presenting = self.presenting_of(context_id)?;
+        let presenting = presenting.borrow();
+        if !presenting.presents_to_client {
+            return None;
+        }
+        let nested_contexts = ContextsNestedIn {
+            core: self,
+            parent_context_id: context_id,
+            now,
+        };
+        let environment = self.environment(context_id, &presenting, now, &nested_contexts);
+        presenting.picture_of_layer(&environment, layer_id, maximum_size)
+    }
+
     // A video, canvas or image that the context draws changed, so its next frame shows the change.
     pub(super) fn present_changed_live_content(&self, context_id: CompositorContextId, now: MonotonicTime) {
         if !self.context_is_effectively_visible_inner(context_id) {

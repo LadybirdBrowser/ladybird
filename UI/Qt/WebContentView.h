@@ -104,6 +104,8 @@ struct WebContentViewInitialState {
     Optional<u64> owner_view_id;
     // The page host that the Hub makes the view in, which is the one that the view is added to afterwards.
     Optional<u64> id_of_page_host_in_hub;
+    // The WebUI that the view loads first.
+    Optional<String> web_ui_host {};
     bool is_tab { true };
     bool wait_for_window_report { false };
     Optional<u64> restore_extension_values_from {};
@@ -212,6 +214,9 @@ public:
     // The host of the page that has the pointer locked, empty for an opaque origin, while the view keeps it locked.
     Optional<QString> const& pointer_lock_host() const { return m_pointer_lock_host; }
     bool pointer_is_locked() const { return m_pointer_lock_host.has_value(); }
+    // Set while a debugger has the page paused. The page takes no keys until it goes on, so they come here, except for the
+    // shortcuts of the browser.
+    Function<void(QKeyEvent const&)> on_key_press_while_paused;
 
     enum class PaletteMode {
         Default,

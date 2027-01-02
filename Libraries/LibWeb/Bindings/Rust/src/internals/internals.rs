@@ -348,7 +348,7 @@ unsafe extern "C" {
     fn web_internals_simulate_drag_move(window: *mut c_void, x: f64, y: f64);
     fn web_internals_simulate_drop(window: *mut c_void, x: f64, y: f64);
     fn web_internals_set_accessibility_interested(window: *mut c_void);
-    fn web_internals_set_listen_for_dom_mutations(window: *mut c_void);
+    fn web_internals_set_listen_for_dom_changes(window: *mut c_void);
     fn web_internals_delete_all_cookies(window: *mut c_void) -> *mut c_void;
     safe fn web_internals_set_http_memory_cache_enabled(enabled: bool) -> bool;
     fn web_internals_compiled_script_cache_contains(window: *mut c_void, url: usize) -> bool;
@@ -3128,9 +3128,9 @@ impl Internals {
         Ok(())
     }
 
-    pub(crate) fn set_listen_for_dom_mutations(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    pub(crate) fn set_listen_for_dom_changes(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // SAFETY: The window is live.
-        unsafe { web_internals_set_listen_for_dom_mutations(self.window.as_ptr()) };
+        unsafe { web_internals_set_listen_for_dom_changes(self.window.as_ptr()) };
         Ok(())
     }
 

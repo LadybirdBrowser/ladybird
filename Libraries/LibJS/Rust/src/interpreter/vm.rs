@@ -12,6 +12,7 @@ use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering,
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::collections::VecDeque;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use ak::waiter_list::AgentWaiter;
@@ -1558,18 +1559,18 @@ impl Vm {
         if self.debugger.borrow().is_some() {
             return;
         }
-        let debugger: *const Debugger = self.debugger.borrow_mut().insert(Box::new(Debugger::new())).as_ref();
+        #[cfg_attr(
+            ladybird_gc_lints,
+            expect(gc_container_on_stack, reason = "a new debugger holds no copies of frames")
+        )]
+        let debugger = Box::new(Debugger::new(self));
+        for executable in self.executables.borrow().iter() {
+            debugger.register_executable(*executable);
+        }
+        let debugger: *const Debugger = self.debugger.borrow_mut().insert(debugger).as_ref();
         self.head.debugger.set(debugger.cast_mut().cast());
         self.update_dispatch_tables();
-        // NB: Debuggers step through bytecode, so nothing enters JIT code while one is attached, not even JIT code
-        //     that runs already, which calls other JIT code only through the entries of executables.
-        let executables = MarkedVec::new(self);
-        executables.extend_from_slice(&self.executables.borrow());
-        for executable in executables.values().iter() {
-            if executable.jit_compile_state() == crate::jit::code::CompileState::Installed {
-                executable.discard_jit_code(self);
-            }
-        }
+        crate::jit::debugging::did_attach_or_detach_debugger(self);
     }
 
     /// Detaches the debugger, which must not be paused. Nothing may hold the debugger meanwhile.
@@ -1580,11 +1581,18 @@ impl Vm {
         *debugger = None;
         drop(debugger);
         self.update_dispatch_tables();
+        crate::jit::debugging::did_attach_or_detach_debugger(self);
     }
 
     #[inline]
     pub fn debugging_enabled(&self) -> bool {
         !self.head.debugger.get().is_null()
+    }
+
+    /// Whether a debugger keeps code from running in JIT code (see `Debugger::must_interpret()`).
+    #[inline]
+    pub fn must_interpret_for_debugger(&self) -> bool {
+        self.debugging_enabled() && self.debugger().is_some_and(|debugger| debugger.must_interpret())
     }
 
     /// Lends the attached debugger, which cannot be detached while it is lent.
@@ -1929,6 +1937,7 @@ impl Vm {
             stack_trace.push(StackTraceElement {
                 execution_context: NonNull::from(frame.execution_context),
                 function: frame.function,
+                executable: frame.executable,
                 source_range: frame.source_range(),
             });
             ControlFlow::Continue(())
@@ -3110,8 +3119,22 @@ pub struct StackTraceElement {
     #[gc(untraced)]
     pub execution_context: NonNull<ExecutionContext>,
     pub function: Option<Gc<FunctionObject>>,
+    pub executable: Option<Gc<Executable>>,
     #[gc(untraced)]
     pub source_range: Option<SourceRange>,
+}
+
+impl StackTraceElement {
+    /// The name of the function or script that the frame runs, as call stacks show it, or the empty string for a frame
+    /// that runs no executable.
+    pub fn function_name(&self) -> Utf16FlyString {
+        self.executable.map(|executable| executable.name()).unwrap_or_default()
+    }
+
+    /// The source code of the executable that the frame runs, if it runs one that has source code.
+    pub fn source_code(&self) -> Option<Rc<SourceCode>> {
+        self.executable?.source_code().cloned()
+    }
 }
 
 /// A frame of VM::for_each_stack_frame_top_to_bottom(): an execution context, or a frame of a call that JIT code

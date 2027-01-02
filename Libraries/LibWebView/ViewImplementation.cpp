@@ -75,6 +75,7 @@
 #include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebDriverBiDi.h>
+#include <LibWebView/WebUI/ApplicationWebUI.h>
 #include <LibWebView/WebUI/SettingsUI.h>
 #include <math.h>
 
@@ -152,6 +153,14 @@ void ViewImplementation::set_owner_view(ViewImplementation& owner_view)
     ++owner_view.m_owned_view_count;
     m_counts_as_owned_view = true;
     owner_view.did_change_activity();
+}
+
+bool ViewImplementation::shows_developer_tools() const
+{
+    if (!m_owner_view_id.has_value() || !has_traversable())
+        return false;
+    auto page = traversable().display_page();
+    return page && page->client().hosted_web_ui() == "devtools"sv;
 }
 
 void ViewImplementation::stop_counting_as_owned_view()
@@ -246,6 +255,11 @@ void ViewImplementation::leave_browser()
     // location in every view that shows the site, and this one is on its way out.
     unregister_view();
     session().permission_manager->remove_view(view_id());
+    // The sessions that end with this view close their clients, which can be views as well.
+    Core::deferred_invoke([view_id = view_id()] {
+        if (Application::is_initialized())
+            Application::the().view_was_destroyed(view_id);
+    });
     // NB: The view has left the views, so the sharing that ends with the tab is not shown on its way out.
     DisplayCaptureManager::the().tab_will_close(view_id());
     if (m_top_level_traversable)
@@ -611,6 +625,7 @@ void ViewImplementation::did_change_active_document(Badge<CanonicalTraversable>)
 {
     m_page_translation->did_change_active_document();
     m_page_keeper->did_change_active_document();
+    forget_inspected_element();
     // A prompt the document that asked has left behind goes unanswered: the user ignored it.
     ignore_pending_permission_prompts();
     cancel_paste_confirmation();
@@ -937,8 +952,13 @@ DiscardBlockers ViewImplementation::discard_blockers_of_activity(MonotonicTime n
         blockers |= DiscardBlockers::SharingDisplay;
 
     // A view that this one owns, such as a Picture-in-Picture window, shows the user what the tab does.
-    if (m_owned_view_count > 0)
-        blockers |= DiscardBlockers::OwnsAView;
+    if (m_owned_view_count > 0) {
+        for_each_view([&](ViewImplementation const& view) {
+            if (view.m_owner_view_id == m_view_id && view.m_counts_as_owned_view)
+                blockers |= view.shows_developer_tools() ? DiscardBlockers::DevToolsConnected : DiscardBlockers::OwnsAView;
+            return IterationDecision::Continue;
+        });
+    }
     return blockers;
 }
 
@@ -1473,9 +1493,12 @@ void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation
             m_browser_ui_load_timer->stop();
         start_browser_ui_load_timer();
     }
+    leave_paused_page();
     traversable().begin_navigation(move(navigation), move(initiator));
     if (traversable().has_uncommitted_navigation())
         set_loading_state(true);
+    else
+        m_is_leaving_paused_page = false;
     dump_session_history("load"sv);
 }
 
@@ -1734,6 +1757,7 @@ void ViewImplementation::reload(BypassCache bypass_cache, Optional<Web::HTML::Cr
         return;
     }
 
+    leave_paused_page();
     traversable().reload(bypass_cache, {}, only_document);
     update_navigation_action_state();
     dump_session_history("reload-mark-current-entry-reload-pending"sv);
@@ -1753,6 +1777,7 @@ void ViewImplementation::reload_for_webdriver_bidi(BypassCache bypass_cache, Utf
         return;
     }
     set_loading_state(true);
+    leave_paused_page();
     traversable().reload(bypass_cache, move(navigation_id));
     update_navigation_action_state();
     dump_session_history("reload-mark-current-entry-reload-pending"sv);
@@ -1825,6 +1850,7 @@ void ViewImplementation::traverse_the_history_to_step(i32 step, Function<void()>
 
 void ViewImplementation::will_apply_history_traversal_step(Web::HTML::CrossProcessId operation_id)
 {
+    leave_paused_page();
     if (m_webdriver_navigation_observation.has_value()
         && m_webdriver_navigation_observation->completion_source == WebDriverNavigationCompletionSource::CrashRecovery) {
         m_webdriver_navigation_observation->history_operation_id = operation_id;
@@ -1863,6 +1889,8 @@ void ViewImplementation::did_not_apply_reload()
 
 void ViewImplementation::did_commit_history_step()
 {
+    m_is_leaving_paused_page = false;
+
     // A pending certificate warning belongs to the about:certificate page that shows it.
     if (m_certificate_warning.has_value() && !url().equals(URL::about_certificate(), URL::ExcludeFragment::Yes))
         m_certificate_warning.clear();
@@ -1880,6 +1908,7 @@ void ViewImplementation::did_resume_history_traversal(size_t previous_step_index
 
 void ViewImplementation::did_finish_history_traversal(Web::HTML::CrossProcessId operation_id)
 {
+    m_is_leaving_paused_page = false;
     m_history_input_step_index = traversable().effective_current_session_history_step_index();
     complete_webdriver_history_traversal(operation_id);
     update_navigation_action_state();
@@ -3270,7 +3299,7 @@ void ViewImplementation::report_website_issue()
         on_request_website_issue_report();
 }
 
-void ViewImplementation::inspect_dom_tree(DevTools::DevToolsDelegate::OnTabInspectionComplete on_complete)
+void ViewImplementation::inspect_dom_tree(Function<void(ErrorOr<JsonValue>)> on_complete)
 {
     page().async_inspect_dom_tree(m_page_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<String> reply) {
         if (reply.is_error())
@@ -3278,6 +3307,11 @@ void ViewImplementation::inspect_dom_tree(DevTools::DevToolsDelegate::OnTabInspe
         else
             on_complete(JsonValue::from_string(reply.value()));
     }));
+}
+
+void ViewImplementation::answer_devtools_request(String const& request, DevTools::DevToolsDelegate::OnRequestAnswered on_complete)
+{
+    page().async_answer_devtools_request(request, m_page_requests.track(IPC::settling(move(on_complete))));
 }
 
 void ViewImplementation::inspect_storage(Web::StorageAPI::StorageEndpointType storage_endpoint, DevTools::DevToolsDelegate::OnStorageItemsReceived on_complete)
@@ -3344,44 +3378,75 @@ void ViewImplementation::perform_accessibility_action(i64 node_id, String action
     host->async_perform_accessibility_press(Web::UniqueNodeID(node_id), move(on_reply));
 }
 
+void ViewImplementation::start_point_picker(DevTools::DevToolsDelegate::OnPointPickerEvent on_point_picker_event)
+{
+    node_picker_cancel();
+    m_on_node_picker_event = nullptr;
+    clear_highlighted_dom_node();
+    m_node_picker_hovered_node_id.clear();
+    ++m_node_picker_generation;
+    m_node_picker_active = true;
+    m_on_point_picker_event = move(on_point_picker_event);
+    did_change_state();
+}
+
+void ViewImplementation::stop_point_picker()
+{
+    if (!m_on_point_picker_event)
+        return;
+    m_on_point_picker_event = nullptr;
+    m_node_picker_active = false;
+    did_change_state();
+}
+
 void ViewImplementation::start_node_picker(DevTools::DevToolsDelegate::OnNodePickerEvent on_node_picker_event)
 {
+    if (m_on_point_picker_event) {
+        node_picker_cancel();
+        m_on_point_picker_event = nullptr;
+    }
     m_node_picker_active = true;
     m_node_picker_hovered_node_id.clear();
     ++m_node_picker_generation;
     m_on_node_picker_event = move(on_node_picker_event);
+    did_change_state();
 }
 
 void ViewImplementation::stop_node_picker()
 {
-    if (!m_node_picker_active)
+    if (!m_node_picker_active || m_on_point_picker_event)
         return;
 
     clear_node_picker();
     m_node_picker_active = false;
     ++m_node_picker_generation;
     m_on_node_picker_event = nullptr;
+    did_change_state();
 }
 
 void ViewImplementation::clear_node_picker()
 {
+    if (m_on_point_picker_event) {
+        m_on_point_picker_event({ .type = DevTools::DevToolsDelegate::NodePickerEvent::Type::Hovered, .position = {} });
+        return;
+    }
     m_node_picker_hovered_node_id.clear();
     clear_highlighted_dom_node();
 }
 
 void ViewImplementation::node_picker_hover(Web::DevicePixelPoint position)
 {
-    request_node_picker_hit_test(NodePickerRequestType::Hovered, position);
+    request_node_picker_hit_test(NodePickerEventType::Hovered, position);
 }
 
 void ViewImplementation::node_picker_pick(Web::DevicePixelPoint position)
 {
-    request_node_picker_hit_test(NodePickerRequestType::Picked, position);
+    request_node_picker_hit_test(NodePickerEventType::Picked, position);
 }
 
 void ViewImplementation::node_picker_preview(Web::DevicePixelPoint position)
 {
-    request_node_picker_hit_test(NodePickerRequestType::Previewed, position);
+    request_node_picker_hit_test(NodePickerEventType::Previewed, position);
 }
 
 void ViewImplementation::node_picker_cancel()
@@ -3389,6 +3454,8 @@ void ViewImplementation::node_picker_cancel()
     if (!m_node_picker_active)
         return;
 
+    if (m_on_point_picker_event)
+        m_on_point_picker_event({ .type = DevTools::DevToolsDelegate::NodePickerEvent::Type::Canceled, .position = {} });
     if (m_on_node_picker_event) {
         m_on_node_picker_event({
             .type = DevTools::DevToolsDelegate::NodePickerEvent::Type::Canceled,
@@ -3397,10 +3464,17 @@ void ViewImplementation::node_picker_cancel()
     }
 }
 
-void ViewImplementation::request_node_picker_hit_test(NodePickerRequestType type, Web::DevicePixelPoint position)
+void ViewImplementation::request_node_picker_hit_test(NodePickerEventType type, Web::DevicePixelPoint position)
 {
     if (!m_node_picker_active)
         return;
+
+    if (m_on_point_picker_event) {
+        if (type == NodePickerEventType::Picked)
+            ApplicationWebUI::bring_devtools_to_front(m_view_id);
+        m_on_point_picker_event({ .type = type, .position = position.to_type<int>() });
+        return;
+    }
 
     page().async_get_node_id_at_position(position, m_page_requests.track([this, generation = m_node_picker_generation, type](IPC::ReplyOr<Web::UniqueNodeID> node_id) {
         if (!node_id.is_error() && generation == m_node_picker_generation)
@@ -3408,9 +3482,9 @@ void ViewImplementation::request_node_picker_hit_test(NodePickerRequestType type
     }));
 }
 
-void ViewImplementation::did_receive_node_picker_hit_test(NodePickerRequestType request_type, Web::UniqueNodeID node_id)
+void ViewImplementation::did_receive_node_picker_hit_test(NodePickerEventType type, Web::UniqueNodeID node_id)
 {
-    if (request_type == NodePickerRequestType::Hovered) {
+    if (type == NodePickerEventType::Hovered) {
         if (node_id == m_node_picker_hovered_node_id.value_or(0))
             return;
 
@@ -3426,21 +3500,10 @@ void ViewImplementation::did_receive_node_picker_hit_test(NodePickerRequestType 
     if (!m_on_node_picker_event)
         return;
 
-    DevTools::DevToolsDelegate::NodePickerEvent::Type event_type;
-    switch (request_type) {
-    case NodePickerRequestType::Hovered:
-        event_type = DevTools::DevToolsDelegate::NodePickerEvent::Type::Hovered;
-        break;
-    case NodePickerRequestType::Picked:
-        event_type = DevTools::DevToolsDelegate::NodePickerEvent::Type::Picked;
-        break;
-    case NodePickerRequestType::Previewed:
-        event_type = DevTools::DevToolsDelegate::NodePickerEvent::Type::Previewed;
-        break;
-    }
-
+    if (type == NodePickerEventType::Picked)
+        ApplicationWebUI::bring_devtools_to_front(m_view_id);
     m_on_node_picker_event({
-        .type = event_type,
+        .type = type,
         .node_id = node_id,
     });
 }
@@ -3515,18 +3578,66 @@ void ViewImplementation::attach_debugger(DevTools::DevToolsDelegate::OnDebuggerP
     page().async_attach_debugger();
 }
 
+static bool page_is_privileged(WebContentPage const& page)
+{
+    auto const& key = page.client().isolation_key();
+    return key.has_value() && key->is_privileged();
+}
+
+void ViewImplementation::send_debugger_state_to_page(WebContentPage& page)
+{
+    if (!m_debugger_is_attached)
+        return;
+    // NB: The tools of a website may not follow the tab to such a page, and breakpoints can have code to run in it. A
+    //     client that may follow attaches the debugger again once the tab displays the page.
+    if (page_is_privileged(page))
+        return;
+
+    page.async_attach_debugger();
+    if (m_debugger_configuration.has_value())
+        page.async_configure_debugger(*m_debugger_configuration);
+    for (auto const& [url, state] : m_debugger_blackboxing) {
+        if (!state.fully_blackboxed) {
+            page.async_update_debugger_blackboxing(url, state.blackboxed_ranges, DebuggerBlackboxingOperation::Blackbox);
+            continue;
+        }
+        page.async_update_debugger_blackboxing(url, {}, DebuggerBlackboxingOperation::Blackbox);
+        if (!state.unblackboxed_ranges.is_empty())
+            page.async_update_debugger_blackboxing(url, state.unblackboxed_ranges, DebuggerBlackboxingOperation::Unblackbox);
+    }
+    for (auto const& breakpoint : m_debugger_breakpoints) {
+        // NB: The same source has another ID in another page, where only its name can find it.
+        if (breakpoint.location.filename.is_empty())
+            continue;
+        auto location = breakpoint.location;
+        location.source_id = {};
+        page.async_set_debugger_breakpoint(move(location), breakpoint.options, m_debugger_requests.track([](IPC::ReplyOr<bool>) { }));
+    }
+}
+
 void ViewImplementation::configure_debugger(DebuggerConfiguration configuration)
 {
+    m_debugger_configuration = configuration;
     page().async_configure_debugger(configuration);
 }
 
 void ViewImplementation::detach_debugger()
 {
-    m_debugger_requests.cancel_all();
     m_debugger_is_attached = false;
+    m_debugger_requests.cancel_all();
+    m_debugger_configuration.clear();
+    m_debugger_breakpoints.clear();
+    m_debugger_blackboxing.clear();
+    m_is_leaving_paused_page = false;
     on_debugger_paused = nullptr;
     on_debugger_resumed = nullptr;
-    page().async_detach_debugger();
+
+    // NB: A page that was to host a document of the tab can have the debugger too, even if it never came to display it.
+    WebContentClient::for_each_client([&](WebContentClient& client) {
+        if (auto page = client.page_for_traversable(traversable()))
+            page->async_detach_debugger();
+        return IterationDecision::Continue;
+    });
 }
 
 void ViewImplementation::interrupt_debugger()
@@ -3554,15 +3665,34 @@ void ViewImplementation::cancel_page_requests()
     }
 }
 
-void ViewImplementation::did_pause_debugger(Badge<WebContentPage>)
+void ViewImplementation::leave_paused_page()
 {
+    if (!m_debugger_paused)
+        return;
+    m_is_leaving_paused_page = true;
+    resume_debugger(DebuggerResumeMode::Continue);
+}
+
+void ViewImplementation::did_pause_debugger(Badge<WebContentPage>, DebuggerPause pause)
+{
+    if (m_is_leaving_paused_page) {
+        resume_debugger(DebuggerResumeMode::Continue);
+        return;
+    }
     set_debugger_paused(true);
+    // A step ends in a pause too, and the user may watch its effect in the page.
+    if (pause.reason != DebuggerPauseReason::ResumeLimit)
+        ApplicationWebUI::bring_devtools_to_front(m_view_id);
+    if (on_debugger_paused)
+        on_debugger_paused(move(pause));
 }
 
 void ViewImplementation::did_resume_debugger(Badge<WebContentPage>)
 {
+    // NB: Nobody has heard of the pauses that the page is not to make any more.
+    auto was_unheard_of = m_is_leaving_paused_page && !m_debugger_paused;
     set_debugger_paused(false);
-    if (on_debugger_resumed)
+    if (on_debugger_resumed && !was_unheard_of)
         on_debugger_resumed();
 }
 
@@ -3777,27 +3907,104 @@ void ViewImplementation::update_ui_overlays()
             .hovered_control = m_picture_in_picture_controls_pointer_state.hovered_action(),
         };
     }
-    if (Application::the().shows_compositor_layers()) {
-        overlays.compositor_layers = Compositing::CompositorLayersOverlayState {
-            .font_family = Application::the().ui_font_family(),
-            .hidden_layer_ids = m_ids_of_hidden_compositor_layers,
-            .selected_layer_ids = m_ids_of_selected_compositor_layers,
-            .hovered_layer_id = m_id_of_hovered_compositor_layer,
-            .raster_count_reset_generation = m_compositor_layer_raster_count_reset_generation,
-        };
-    } else {
+    auto window_shows_layers = Application::the().shows_compositor_layers();
+    if (!window_shows_layers) {
         m_ids_of_hidden_compositor_layers.clear();
         m_ids_of_selected_compositor_layers.clear();
         m_id_of_hovered_compositor_layer.clear();
+    }
+    if (window_shows_layers || m_on_compositor_layers_for_devtools) {
+        auto const& options = m_compositor_layers_options_of_devtools;
+        auto shows_borders = window_shows_layers || options.shows_borders;
+        auto append_missing = [](Vector<u64>& ids, Vector<u64> const& more_ids) {
+            for (auto id : more_ids) {
+                if (!ids.contains_slow(id))
+                    ids.append(id);
+            }
+        };
+        auto hidden_layer_ids = m_ids_of_hidden_compositor_layers;
+        append_missing(hidden_layer_ids, options.hidden_layer_ids);
+        auto selected_layer_ids = m_ids_of_selected_compositor_layers;
+        if (options.shows_borders || options.shows_tiles)
+            append_missing(selected_layer_ids, options.selected_layer_ids);
+        overlays.compositor_layers = Compositing::CompositorLayersOverlayState {
+            .font_family = Application::the().ui_font_family(),
+            .hidden_layer_ids = move(hidden_layer_ids),
+            .selected_layer_ids = move(selected_layer_ids),
+            .hovered_layer_id = m_id_of_hovered_compositor_layer.has_value() ? m_id_of_hovered_compositor_layer : options.hovered_layer_id,
+            .raster_count_reset_generation = m_compositor_layer_raster_count_reset_generation,
+            .shows_borders = shows_borders,
+            .shows_tiles = options.shows_tiles,
+            .flashes_rastered_tiles = window_shows_layers || options.flashes_rastered_tiles,
+            .ids_of_layers_described_with_tiles = options.selected_layer_ids,
+            // The window calls the layers what the compositor does.
+            .layer_names = window_shows_layers ? Vector<Compositing::CompositorLayerName> {} : options.layer_names,
+        };
+    } else {
         m_latest_compositor_layers.clear();
         m_owners_of_visual_context_nodes = {};
     }
     Application::the().update_compositor_ui_overlays(page().compositor_context_id(), overlays);
 }
 
-static u64 key_of_visual_context_node(Compositing::VisualContextNodeKind kind, u32 index)
+void ViewImplementation::listen_for_compositor_layers(DevTools::DevToolsDelegate::OnCompositorLayers on_compositor_layers)
 {
-    return (static_cast<u64>(kind) << 32) | index;
+    m_on_compositor_layers_for_devtools = move(on_compositor_layers);
+    m_compositor_layers_options_of_devtools = {};
+    update_ui_overlays();
+    // The compositor says nothing of layers that did not change since it described them to the window that shows them.
+    tell_of_compositor_layers_with_owners_of_nodes();
+}
+
+void ViewImplementation::stop_listening_for_compositor_layers()
+{
+    m_on_compositor_layers_for_devtools = nullptr;
+    m_compositor_layers_options_of_devtools = {};
+    update_ui_overlays();
+}
+
+void ViewImplementation::set_compositor_layers_options(DevTools::DevToolsDelegate::CompositorLayersOptions options)
+{
+    if (!m_on_compositor_layers_for_devtools)
+        return;
+    // NB: The names come from the page of the tools or a remote client. The compositor has a name of its own for a layer.
+    options.layer_names.remove_all_matching([](auto const& layer) {
+        return layer.name.bytes().size() > Compositing::MAXIMUM_COMPOSITOR_LAYER_NAME_SIZE;
+    });
+    m_compositor_layers_options_of_devtools = move(options);
+    update_ui_overlays();
+}
+
+static ErrorOr<Optional<DevTools::DevToolsDelegate::CompositorLayerPicture>> encode_picture_of_layer(Gfx::ShareableBitmap const& picture, Gfx::IntRect const& rect, u32 maximum_size)
+{
+    auto const* bitmap = picture.bitmap();
+    if (!bitmap)
+        return OptionalNone {};
+    if (static_cast<u32>(bitmap->width()) > maximum_size || static_cast<u32>(bitmap->height()) > maximum_size)
+        return Error::from_string_literal("The picture is larger than asked for");
+    Gfx::PNGWriter::Options options;
+    options.compression = Gfx::PNGCompression::Fast;
+    auto png = TRY(Gfx::PNGWriter::encode(*bitmap, options));
+    return DevTools::DevToolsDelegate::CompositorLayerPicture {
+        .rect = rect,
+        .size = bitmap->size(),
+        .png_as_base64 = TRY(encode_base64(png)),
+    };
+}
+
+void ViewImplementation::take_compositor_layer_picture(u64 layer_id, u32 maximum_size, DevTools::DevToolsDelegate::OnCompositorLayerPicture on_picture)
+{
+    if (!m_on_compositor_layers_for_devtools) {
+        on_picture(Error::from_string_literal("The layers are not shown"));
+        return;
+    }
+    Application::the().take_compositor_layer_picture(page().compositor_context_id(), layer_id, maximum_size, [maximum_size, on_picture = move(on_picture)](Optional<Gfx::ShareableBitmap> picture, Gfx::IntRect rect) {
+        if (!picture.has_value()) {
+            on_picture(OptionalNone {});
+            return;
+        }
+        on_picture(encode_picture_of_layer(*picture, rect, maximum_size));
+    });
 }
 
 void ViewImplementation::set_compositor_layer_hidden(u64 layer_id, bool hidden)
@@ -3853,6 +4060,17 @@ void ViewImplementation::reset_compositor_layer_raster_counts()
     update_ui_overlays();
 }
 
+template<typename Callback>
+static void for_each_node_with_owner(Compositing::CompositorLayersDescription& layers, Callback callback)
+{
+    for (auto& layer : layers.layers) {
+        for (auto& node : layer.nodes)
+            callback(node.node, node.owner);
+    }
+    for (auto& group : layers.effect_groups)
+        callback(Web::CompositorLayerNode { .kind = Web::CompositorLayerNodeKind::Effect, .id = group.effect_node_index }, group.owner);
+}
+
 void ViewImplementation::did_update_compositor_layers(Badge<WebContentPage>, Compositing::CompositorLayersDescription const& layers)
 {
     auto describes_layer = [&](u64 id) {
@@ -3860,11 +4078,15 @@ void ViewImplementation::did_update_compositor_layers(Badge<WebContentPage>, Com
     };
     // A layer the compositor no longer keeps would stay hidden or selected unseen if it ever came back under the same id,
     // so the compositor forgets it too.
-    auto forgets_layers = m_ids_of_hidden_compositor_layers.remove_all_matching([&](auto id) { return !describes_layer(id); });
-    forgets_layers |= m_ids_of_selected_compositor_layers.remove_all_matching([&](auto id) { return !describes_layer(id); });
-    if (m_id_of_hovered_compositor_layer.has_value() && !describes_layer(*m_id_of_hovered_compositor_layer)) {
-        m_id_of_hovered_compositor_layer.clear();
-        forgets_layers = true;
+    auto forgets_layers = false;
+    auto& options = m_compositor_layers_options_of_devtools;
+    for (auto* ids : { &m_ids_of_hidden_compositor_layers, &m_ids_of_selected_compositor_layers, &options.hidden_layer_ids, &options.selected_layer_ids })
+        forgets_layers |= ids->remove_all_matching([&](auto id) { return !describes_layer(id); });
+    for (auto* id : { &m_id_of_hovered_compositor_layer, &options.hovered_layer_id }) {
+        if (id->has_value() && !describes_layer(**id)) {
+            id->clear();
+            forgets_layers = true;
+        }
     }
     if (forgets_layers)
         update_ui_overlays();
@@ -3877,40 +4099,36 @@ void ViewImplementation::did_update_compositor_layers(Badge<WebContentPage>, Com
         owners = {};
         owners.structural_epoch = layers.visual_context_tree_structural_epoch;
     }
-    Vector<u32> spatial_node_indices;
-    Vector<u32> effect_node_indices;
-    for (auto const& layer : layers.layers) {
-        for (auto const& node : layer.nodes) {
-            auto key = key_of_visual_context_node(node.kind, node.index);
-            if (owners.owner_by_node.contains(key) || owners.nodes_asked.contains(key))
-                continue;
-            owners.nodes_asked.set(key);
-            (node.kind == Compositing::VisualContextNodeKind::Spatial ? spatial_node_indices : effect_node_indices).append(node.index);
-        }
-    }
-    if (!spatial_node_indices.is_empty() || !effect_node_indices.is_empty()) {
-        page().async_describe_owners_of_visual_context_nodes(spatial_node_indices, effect_node_indices, m_page_requests.track([this, epoch = owners.structural_epoch, spatial_node_indices, effect_node_indices](IPC::ReplyOr<Messages::WebContentServer::DescribeOwnersOfVisualContextNodesResponse> reply) {
+    // NB: The page chooses the ids of its canvases, videos and nested contexts, and can name others in each frame.
+    HashTable<Web::CompositorLayerNode> nodes_named;
+    for_each_node_with_owner(*m_latest_compositor_layers, [&](auto const& node, auto const&) { nodes_named.set(node); });
+    owners.owner_by_node.remove_all_matching([&](auto const& node, auto const&) { return !nodes_named.contains(node); });
+    owners.nodes_asked.remove_all_matching([&](auto const& node) { return !nodes_named.contains(node); });
+
+    Vector<Web::CompositorLayerNode> nodes;
+    for_each_node_with_owner(*m_latest_compositor_layers, [&](auto const& node, auto const&) {
+        if (owners.owner_by_node.contains(node) || owners.nodes_asked.contains(node))
+            return;
+        owners.nodes_asked.set(node);
+        nodes.append(node);
+    });
+    if (!nodes.is_empty()) {
+        page().async_describe_owners_of_visual_context_nodes(nodes, m_page_requests.track([this, epoch = owners.structural_epoch, nodes](IPC::ReplyOr<Messages::WebContentServer::DescribeOwnersOfVisualContextNodesResponse> reply) {
             auto& owners = m_owners_of_visual_context_nodes;
             if (owners.structural_epoch != epoch)
                 return;
-            if (!reply.is_error() && reply.value().owners().size() != spatial_node_indices.size() + effect_node_indices.size()) {
+            if (!reply.is_error() && reply.value().owners().size() != nodes.size()) {
                 page().client().did_misbehave("describe_owners_of_visual_context_nodes"sv, "an owner for each node asked of"sv);
                 return;
             }
 
             // Ask again with the next layers if the page described a different tree.
             auto describes_tree_of_layers = !reply.is_error() && reply.value().structural_epoch() == epoch;
-            size_t owner_index = 0;
-            auto take_owners_of = [&](Compositing::VisualContextNodeKind kind, Vector<u32> const& indices) {
-                for (auto index : indices) {
-                    auto key = key_of_visual_context_node(kind, index);
-                    owners.nodes_asked.remove(key);
-                    if (describes_tree_of_layers)
-                        owners.owner_by_node.set(key, reply.value().owners()[owner_index++]);
-                }
-            };
-            take_owners_of(Compositing::VisualContextNodeKind::Spatial, spatial_node_indices);
-            take_owners_of(Compositing::VisualContextNodeKind::Effect, effect_node_indices);
+            for (size_t i = 0; i < nodes.size(); ++i) {
+                // The layers may not name the node any more.
+                if (owners.nodes_asked.remove(nodes[i]) && describes_tree_of_layers)
+                    owners.owner_by_node.set(nodes[i], reply.value().owners()[i]);
+            }
             if (describes_tree_of_layers)
                 tell_of_compositor_layers_with_owners_of_nodes();
         }));
@@ -3921,37 +4139,55 @@ void ViewImplementation::did_update_compositor_layers(Badge<WebContentPage>, Com
 
 void ViewImplementation::tell_of_compositor_layers_with_owners_of_nodes()
 {
-    if (!on_compositor_layers_change || !m_latest_compositor_layers.has_value())
+    if (!m_latest_compositor_layers.has_value())
         return;
     auto layers = *m_latest_compositor_layers;
-    for (auto& layer : layers.layers) {
-        for (auto& node : layer.nodes) {
-            if (auto owner = m_owners_of_visual_context_nodes.owner_by_node.get(key_of_visual_context_node(node.kind, node.index)); owner.has_value())
-                node.element = *owner;
-        }
-    }
-    on_compositor_layers_change(layers);
+    for_each_node_with_owner(layers, [&](auto const& node, auto& owner) {
+        if (auto owner_of_node = m_owners_of_visual_context_nodes.owner_by_node.get(node); owner_of_node.has_value())
+            owner = *owner_of_node;
+    });
+    layers.device_pixels_per_css_pixel = device_pixel_ratio() * zoom_level();
+    if (on_compositor_layers_change && Application::the().shows_compositor_layers())
+        on_compositor_layers_change(layers);
+    if (m_on_compositor_layers_for_devtools)
+        m_on_compositor_layers_for_devtools(layers);
 }
 
 void ViewImplementation::update_debugger_blackboxing(Utf16String url, Vector<DebuggerBlackboxRange> ranges, DebuggerBlackboxingOperation operation)
 {
+    auto& state = m_debugger_blackboxing.ensure(url);
+    state.update(ranges, operation);
+    if (state.is_empty())
+        m_debugger_blackboxing.remove(url);
     page().async_update_debugger_blackboxing(move(url), move(ranges), operation);
 }
 
 void ViewImplementation::set_debugger_breakpoint(DebuggerBreakpointLocation location, DebuggerBreakpointOptions options, DevTools::DevToolsDelegate::OnDebuggerBreakpointOperationComplete on_complete)
 {
-    page().async_set_debugger_breakpoint(move(location), move(options), m_debugger_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<bool> reply) {
-        if (reply.is_error())
+    page().async_set_debugger_breakpoint(location, options, m_debugger_requests.track([this, location, options, on_complete = move(on_complete)](IPC::ReplyOr<bool> reply) mutable {
+        // NB: If the page went away meanwhile, the next one still gets a breakpoint that it can find the source of.
+        auto is_for_next_page = reply.is_error() && m_debugger_is_attached && !location.filename.is_empty();
+        if (reply.is_error() && !is_for_next_page) {
             on_complete(IPC::error_from_reply_error(reply.error()));
-        else if (!reply.value())
+            return;
+        }
+        if (!reply.is_error() && !reply.value()) {
             on_complete(Error::from_string_literal("Debugger breakpoint operation failed"));
-        else
-            on_complete({});
+            return;
+        }
+        m_debugger_breakpoints.remove_all_matching([&](auto const& breakpoint) {
+            return breakpoint.location.represents_same_breakpoint_as(location);
+        });
+        m_debugger_breakpoints.append({ move(location), move(options) });
+        on_complete({});
     }));
 }
 
 void ViewImplementation::remove_debugger_breakpoint(DebuggerBreakpointLocation location, DevTools::DevToolsDelegate::OnDebuggerBreakpointOperationComplete on_complete)
 {
+    m_debugger_breakpoints.remove_all_matching([&](auto const& breakpoint) {
+        return breakpoint.location.represents_same_breakpoint_as(location);
+    });
     page().async_remove_debugger_breakpoint(move(location), m_debugger_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<bool> reply) {
         if (reply.is_error())
             on_complete(IPC::error_from_reply_error(reply.error()));
@@ -4053,9 +4289,16 @@ void ViewImplementation::clear_grid_highlight(Web::UniqueNodeID node_id)
     page().async_clear_grid_highlight(node_id);
 }
 
-void ViewImplementation::set_listen_for_dom_mutations(bool listen_for_dom_mutations)
+void ViewImplementation::listen_for_dom_changes(Function<void(String)> on_changes)
 {
-    page().async_set_listen_for_dom_mutations(listen_for_dom_mutations);
+    on_dom_changes_received = move(on_changes);
+    page().async_set_listen_for_dom_changes(true);
+}
+
+void ViewImplementation::stop_listening_for_dom_changes()
+{
+    on_dom_changes_received = nullptr;
+    page().async_set_listen_for_dom_changes(false);
 }
 
 void ViewImplementation::did_connect_devtools_client()
@@ -4230,6 +4473,11 @@ void ViewImplementation::run_javascript(String const& js_source)
 void ViewImplementation::js_console_input(String const& js_source, DevTools::DevToolsDelegate::OnScriptEvaluationComplete on_complete)
 {
     page().async_js_console_input(js_source, m_page_requests.track(IPC::settling(move(on_complete))));
+}
+
+void ViewImplementation::evaluate_console_input(String const& source, DevTools::DevToolsDelegate::OnConsoleInputEvaluated on_complete)
+{
+    page().async_evaluate_console_input(source, m_page_requests.track(IPC::settling(move(on_complete))));
 }
 
 void ViewImplementation::exit_fullscreen()
@@ -5273,6 +5521,8 @@ void ViewImplementation::did_finish_navigation()
 
 void ViewImplementation::set_loading_state(bool is_loading)
 {
+    if (!is_loading)
+        m_is_leaving_paused_page = false;
     if (m_is_loading == is_loading)
         return;
     m_is_loading = is_loading;
@@ -5546,8 +5796,6 @@ void ViewImplementation::prepare_page_for_navigable(WebContentPage& page)
 {
     send_tab_state(page);
     page.async_set_document_cookie_version_buffer(m_document_cookie_version_buffer);
-    if (m_debugger_is_attached)
-        page.async_attach_debugger();
     // The page's sound plays while it hosts the tab's documents, unless the tab is muted.
     page.client().set_audio_playback_mute_state(page.id(), m_mute_state);
     page.client().authorize_audio_playback(page.id());
@@ -5578,8 +5826,19 @@ void ViewImplementation::prepare_page_for_tab(WebContentPage& page)
     Application::the().update_compositor_viewport(page.compositor_context_id(), viewport_size().to_type<int>(), m_device_pixel_ratio);
 }
 
+void ViewImplementation::did_choose_page_to_display_document(Badge<CanonicalNavigable>, WebContentPage& page)
+{
+    // NB: The page that displays the tab already has it. Setting the breakpoints again would only double them, as they
+    //     go by the names of their sources here.
+    if (traversable().display_page() != &page)
+        send_debugger_state_to_page(page);
+}
+
 void ViewImplementation::did_change_display_page(Badge<CanonicalNavigable>, RefPtr<WebContentPage> previous_page)
 {
+    // NB: The configuration may have changed since the page was chosen to display the document.
+    if (m_debugger_is_attached && m_debugger_configuration.has_value() && !page_is_privileged(page()))
+        page().async_configure_debugger(*m_debugger_configuration);
     display_page_changed(move(previous_page));
 }
 
@@ -5604,17 +5863,37 @@ void ViewImplementation::display_page_changed(RefPtr<WebContentPage> previous_pa
         pending_screenshot->reject(Error::from_string_literal("The displayed page changed before taking the screenshot"));
 
     cancel_page_requests();
+    m_is_leaving_paused_page = false;
+    // NB: The nodes of the outgoing page mean nothing to another one.
+    forget_inspected_element();
+    // Neither do its layers and the nodes that own them, and another page may use the same numbers for its own.
+    if (auto layers = exchange(m_latest_compositor_layers, {}); layers.has_value() && m_on_compositor_layers_for_devtools) {
+        layers->layers.clear();
+        layers->effect_groups.clear();
+        m_on_compositor_layers_for_devtools(*layers);
+    }
+    m_owners_of_visual_context_nodes = {};
+    m_ids_of_hidden_compositor_layers.clear();
+    m_ids_of_selected_compositor_layers.clear();
+    m_id_of_hovered_compositor_layer.clear();
+    auto& layers_options = m_compositor_layers_options_of_devtools;
+    layers_options.hidden_layer_ids.clear();
+    layers_options.selected_layer_ids.clear();
+    layers_options.hovered_layer_id.clear();
+    layers_options.layer_names.clear();
+
+    // NB: There is no previous page after a crash, which ends a pause too.
+    if (m_debugger_paused) {
+        set_debugger_paused(false);
+        if (on_debugger_resumed)
+            on_debugger_resumed();
+    }
 
     auto& page = this->page();
     if (previous_page) {
         // NB: The page has no hovered link and cannot clear the outgoing page's status label.
         if (on_link_unhover)
             on_link_unhover();
-        if (m_debugger_paused) {
-            set_debugger_paused(false);
-            if (on_debugger_resumed)
-                on_debugger_resumed();
-        }
         m_debugger_overlay_pointer_state.reset();
         reset_page_media_state();
 
@@ -5623,6 +5902,10 @@ void ViewImplementation::display_page_changed(RefPtr<WebContentPage> previous_pa
         if (previous_page->is_open()) {
             Application::the().update_compositor_context_visibility(previous_page->compositor_context_id(), Web::HTML::VisibilityState::Hidden);
             previous_page->async_set_has_devtools_client(false);
+            if (m_debugger_is_attached)
+                previous_page->async_detach_debugger();
+            if (on_dom_changes_received)
+                previous_page->async_set_listen_for_dom_changes(false);
         }
     }
     m_backing_stores->clear();
@@ -5656,6 +5939,8 @@ void ViewImplementation::display_page_changed(RefPtr<WebContentPage> previous_pa
     // DevTools inspects the page that displays the tab, and no other. A client that took the console's messages or
     // errors takes those of this page too.
     page.async_set_has_devtools_client(m_devtools_connected);
+    if (on_dom_changes_received)
+        page.async_set_listen_for_dom_changes(true);
     if (m_devtools_takes_console_messages || m_devtools_takes_console_errors)
         page.async_start_sending_console_output(m_devtools_takes_console_messages, m_devtools_takes_console_errors);
     handle_resize();
@@ -6722,6 +7007,7 @@ bool ViewImplementation::create_page_for_lost_document()
         return false;
     }
     traversable().set_page_standing_in_for_lost_document({}, page.release_value());
+    send_debugger_state_to_page(this->page());
     display_page_changed({});
     return true;
 }
@@ -7373,7 +7659,8 @@ ErrorOr<LexicalPath> ViewImplementation::dump_gc_graph()
 void ViewImplementation::send_context_menu_request(ContextMenuRequest request, Gfx::IntPoint content_position, Optional<String> const& selected_text, Optional<Web::PageId> selection_page)
 {
     request.widget_position = to_widget_position(content_position);
-    request.can_inspect_element = static_cast<bool>(on_inspect_element_request);
+    request.can_inspect_element = can_inspect_element();
+    request.is_inspected_by_another_program = Application::the().is_inspected_by_another_program(m_view_id);
 
     request.id = m_context_menu_request_id;
     if (m_pending_context_menu) {
@@ -7391,8 +7678,50 @@ void ViewImplementation::inspect_context_menu_element()
 {
     if (m_inspect_element_hit_test_pending)
         m_inspect_element_activated_before_hit_test = true;
-    else if (m_inspect_element_node_id.has_value() && on_inspect_element_request)
-        on_inspect_element_request(*m_inspect_element_node_id);
+    else if (m_inspect_element_node_id.has_value())
+        request_inspecting_element(*m_inspect_element_node_id);
+}
+
+bool ViewImplementation::can_inspect_element() const
+{
+    // NB: The browser has developer tools for its tabs, which it opens once the user chose an element.
+    return m_on_inspect_element_request || !m_owner_view_id.has_value();
+}
+
+void ViewImplementation::request_inspecting_element(Web::UniqueNodeID node_id)
+{
+    if (m_on_inspect_element_request)
+        m_on_inspect_element_request(node_id);
+    else
+        m_element_to_inspect_with_next_client = node_id;
+}
+
+void ViewImplementation::forget_inspected_element()
+{
+    m_inspect_element_node_id.clear();
+    m_element_to_inspect_with_next_client.clear();
+    m_inspect_element_activated_before_hit_test = false;
+    m_inspect_element_hit_test_pending = false;
+    ++m_inspect_element_generation;
+}
+
+void ViewImplementation::listen_for_inspect_element_requests(DevTools::DevToolsDelegate::OnInspectElementRequest on_request)
+{
+    m_on_inspect_element_request = move(on_request);
+
+    // The user may have chosen an element in order to open the tools. They hear of it once they know of the page, which
+    // is after this returns.
+    Core::deferred_invoke([weak_this = make_weak_ptr()] {
+        if (!weak_this || !weak_this->m_on_inspect_element_request)
+            return;
+        if (auto node_id = exchange(weak_this->m_element_to_inspect_with_next_client, {}); node_id.has_value())
+            weak_this->request_inspecting_element(*node_id);
+    });
+}
+
+void ViewImplementation::stop_listening_for_inspect_element_requests()
+{
+    m_on_inspect_element_request = nullptr;
 }
 
 void ViewImplementation::replace_context_menu_misspelling(Utf16String const& replacement)
@@ -7637,10 +7966,8 @@ void ViewImplementation::request_text_fragment_url(Optional<u64> generation_id)
 
 void ViewImplementation::prepare_inspect_element(Gfx::IntPoint content_position)
 {
-    m_inspect_element_node_id.clear();
-    m_inspect_element_activated_before_hit_test = false;
-    ++m_inspect_element_generation;
-    m_inspect_element_hit_test_pending = !!on_inspect_element_request;
+    forget_inspected_element();
+    m_inspect_element_hit_test_pending = can_inspect_element();
     if (!m_inspect_element_hit_test_pending)
         return;
 
@@ -7652,8 +7979,8 @@ void ViewImplementation::prepare_inspect_element(Gfx::IntPoint content_position)
             m_inspect_element_node_id = node_id.value();
 
         // The user chose Inspect Element before the hit test came back.
-        if (exchange(m_inspect_element_activated_before_hit_test, false) && m_inspect_element_node_id.has_value() && on_inspect_element_request)
-            on_inspect_element_request(*m_inspect_element_node_id);
+        if (exchange(m_inspect_element_activated_before_hit_test, false) && m_inspect_element_node_id.has_value())
+            request_inspecting_element(*m_inspect_element_node_id);
     }));
 }
 

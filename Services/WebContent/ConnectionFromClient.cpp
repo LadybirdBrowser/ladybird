@@ -1095,6 +1095,13 @@ void ConnectionFromClient::finish_key_events_for_closed_page(Web::PageId page_id
     dispatch_ready_input();
 }
 
+void ConnectionFromClient::page_did_close(PageClient& page)
+{
+    // NB: A page that stayed attached would keep the scripts of every other page here in debug mode.
+    if (m_devtools_debugger)
+        m_devtools_debugger->detach(page);
+}
+
 void ConnectionFromClient::finish_keyboard_scroll(u64 dispatch_id, KeyboardScrollResult result)
 {
     if (dispatch_id < m_next_keyboard_dispatch_id)
@@ -1535,6 +1542,14 @@ void ConnectionFromClient::inspect_dom_tree(Web::PageId page_id, IPC::Reply<Stri
     }
 }
 
+void ConnectionFromClient::answer_devtools_request(Web::PageId page_id, String request, IPC::Reply<String> reply)
+{
+    if (auto page = this->page(page_id); page.has_value()) {
+        if (auto document = page->page().local_top_level_document())
+            reply(Web::answer_devtools_request(*document, request));
+    }
+}
+
 void ConnectionFromClient::inspect_storage(Web::PageId page_id, Web::StorageAPI::StorageEndpointType storage_endpoint, IPC::Reply<JsonValue> reply)
 {
     auto page = this->page(page_id);
@@ -1651,7 +1666,8 @@ void ConnectionFromClient::inspect_dom_node(Web::PageId page_id, WebView::DOMNod
     auto const& options = options_value.is_object() ? options_value.as_object() : empty_options;
     auto include_inherited_rules = options.get_bool("inherited"sv).value_or(false);
     auto include_user_agent_rules = options.get_string("filter"sv).map([](auto const& filter) { return filter == "ua"sv; }).value_or(false);
-    reply(Web::inspect_element(element, pseudo_element, property_type, include_inherited_rules, include_user_agent_rules));
+    auto tell_rule_identity = options.get_bool("ruleIdentity"sv).value_or(false);
+    reply(Web::inspect_element(element, pseudo_element, property_type, include_inherited_rules, include_user_agent_rules, tell_rule_identity));
 }
 
 void ConnectionFromClient::inspect_grid_layouts(Web::PageId page_id, Web::UniqueNodeID root_node_id, IPC::Reply<JsonValue> reply)
@@ -1850,7 +1866,7 @@ void ConnectionFromClient::request_accessibility_tree(Web::PageId page_id)
 {
     // Only an assistive technology asks for the tree (the UIs ask on its behalf once one uses the platform
     // accessibility API), so from here on, focus changes and DOM changes reach it as well: see
-    // report_accessibility_focus() in Rust and the mutation_side_effects hook of LibWeb/DOM/Node.cpp. Users without an
+    // report_accessibility_focus() in Rust and the accessibility_tree_changed hook of LibWeb/DOM/Node.cpp. Users without an
     // assistive technology never reach this path, so they pay for neither.
     if (auto page = this->page(page_id); page.has_value()) {
         page->page().set_accessibility_interested(true);
@@ -2110,15 +2126,10 @@ void ConnectionFromClient::resolve_dom_node_url(Web::PageId page_id, Optional<We
     reply(move(resolved_url));
 }
 
-void ConnectionFromClient::set_listen_for_dom_mutations(Web::PageId page_id, bool listen_for_dom_mutations)
+void ConnectionFromClient::set_listen_for_dom_changes(Web::PageId page_id, bool listen_for_dom_changes)
 {
-    auto page = this->page(page_id);
-    if (!page.has_value())
-        return;
-
-    page->page().set_listen_for_dom_mutations(listen_for_dom_mutations);
-    if (!listen_for_dom_mutations)
-        page->clear_pending_dom_mutations();
+    if (auto page = this->page(page_id); page.has_value())
+        page->page().set_listen_for_dom_changes(listen_for_dom_changes);
 }
 
 void ConnectionFromClient::set_has_devtools_client(Web::PageId page_id, bool has_devtools_client)
@@ -2302,14 +2313,14 @@ static void append_gc_graph(StringBuilder& builder)
     gc_graph.serialize(builder);
 }
 
-void ConnectionFromClient::describe_owners_of_visual_context_nodes(Web::PageId page_id, Vector<u32> spatial_node_indices, Vector<u32> effect_node_indices, IPC::Reply<u64, Vector<String>> reply)
+void ConnectionFromClient::describe_owners_of_visual_context_nodes(Web::PageId page_id, Vector<Web::CompositorLayerNode> nodes, IPC::Reply<u64, Vector<Web::CompositorLayerNodeOwner>> reply)
 {
     Web::Painting::OwnersOfVisualContextNodes owners;
     auto page = this->page(page_id);
     if (auto document = page.has_value() && page->page().has_local_traversable() ? page->page().local_traversable()->active_document() : nullptr)
-        owners = Web::Painting::describe_owners_of_visual_context_nodes(*document, spatial_node_indices, effect_node_indices);
+        owners = Web::Painting::describe_owners_of_visual_context_nodes(*document, nodes);
     else
-        owners.owners.resize(spatial_node_indices.size() + effect_node_indices.size());
+        owners.owners.resize(nodes.size());
     reply(owners.structural_epoch, owners.owners);
 }
 
@@ -2876,6 +2887,16 @@ void ConnectionFromClient::js_console_input(Web::PageId page_id, String js_sourc
 
     if (auto result = page->js_console_input(js_source); result.has_value())
         reply(*result);
+}
+
+void ConnectionFromClient::evaluate_console_input(Web::PageId page_id, String source, IPC::Reply<WebView::DebuggerEvaluationResult> reply)
+{
+    auto page = this->page(page_id);
+    if (!page.has_value())
+        return;
+
+    if (auto result = page->evaluate_console_input(source); result.has_value())
+        reply(result.release_value());
 }
 
 void ConnectionFromClient::complete_js_console_input(Web::PageId page_id, String input, IPC::Reply<Optional<Vector<String>>, String> reply)

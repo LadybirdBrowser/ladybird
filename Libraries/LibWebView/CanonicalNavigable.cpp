@@ -1253,6 +1253,10 @@ ErrorOr<NonnullRefPtr<WebContentPage>> CanonicalNavigable::obtain_page_to_host(C
     // NB: The page took the view's preferences before it hosted the WebUI, so it now takes the interface theme.
     if (document.web_ui_host().has_value())
         page->async_set_preferred_color_scheme(Application::the().interface_color_scheme());
+    if (!parent()) {
+        if (auto view = top_level_traversable().view(); view.has_value())
+            view->did_choose_page_to_display_document({}, page);
+    }
     return page;
 }
 

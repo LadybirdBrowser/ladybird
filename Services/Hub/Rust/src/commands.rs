@@ -558,6 +558,7 @@ impl Handler for Rc<Service> {
     application_commands! {
         add_web_ui_page => AddWebUiPage,
         send_web_ui_message => SendWebUiMessage,
+        attach_devtools => AttachDevtools,
         toggle_devtools_enabled => ToggleDevtoolsEnabled,
         check_for_updates => CheckForUpdates,
         skip_update_version => SkipUpdateVersion,

@@ -1,0 +1,409 @@
+/* The Elements panel. */
+
+.elements-panel,
+.tree-area,
+.tree-host,
+.side-area,
+.side-content {
+    display: grid;
+    min-width: 0;
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr);
+}
+.elements-panel,
+.tree-host,
+.side-content {
+    grid-template-rows: minmax(0, 1fr);
+}
+.elements-panel .split-pane {
+    overflow: hidden;
+}
+.tree-area {
+    grid-template-rows: auto minmax(0, 1fr) 26px;
+}
+.tree-area > .tree-host {
+    grid-row: 2;
+}
+.side-area {
+    grid-template-rows: auto minmax(0, 1fr);
+}
+
+/* The tree. */
+.elements-panel .row.hidden-node > .row-content {
+    opacity: 0.6;
+}
+.elements-panel .row-content [data-part="attribute"] .s {
+    white-space: pre;
+}
+.elements-panel .row.changed > .row-content {
+    animation: element-changed 0.7s ease-out;
+    border-radius: 4px;
+}
+@keyframes element-changed {
+    from {
+        background: var(--match);
+    }
+}
+.elements-panel .pill {
+    border: 0;
+    vertical-align: 1px;
+}
+.elements-panel button.pill:hover {
+    filter: brightness(0.96);
+    box-shadow: 0 0 0 1px var(--badge-text);
+}
+.elements-panel button.pill[aria-pressed="true"] {
+    background: var(--badge-text);
+    color: var(--page);
+}
+.elements-panel .pill.quiet {
+    display: inline-block;
+    background: var(--control);
+    color: var(--muted);
+}
+.elements-panel .note {
+    margin-left: 8px;
+    color: var(--muted);
+    font: 11px system-ui;
+}
+.elements-panel .show-more {
+    color: var(--link);
+}
+.elements-panel .dragging {
+    cursor: grabbing;
+}
+.drop-line {
+    position: absolute;
+    z-index: 2;
+    right: 8px;
+    height: 2px;
+    margin-top: -1px;
+    border-radius: 1px;
+    background: var(--accent);
+    pointer-events: none;
+}
+.elements-panel .inline-editor::selection {
+    background: color-mix(in srgb, var(--accent) 30%, transparent);
+    color: inherit;
+}
+.inline-editor.html-editor.mono:is(input, textarea) {
+    max-height: min(50vh, 420px);
+    padding: 5px 8px;
+    border-radius: 6px;
+    overflow: auto;
+    line-height: 17px;
+}
+
+/* Where the selected element is. */
+.crumb-bar {
+    display: flex;
+    grid-row: 3;
+    align-items: center;
+    min-width: 0;
+    padding-right: 4px;
+    border-top: 1px solid var(--separator-soft);
+}
+.tree-area.unavailable > :is(.crumb-bar, .search-bar) {
+    display: none;
+}
+.crumbs {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.crumb {
+    position: relative;
+    flex: none;
+    max-width: 220px;
+    overflow: hidden;
+    padding: 0 7px;
+    border: 0;
+    background: transparent;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.crumb * {
+    font-size: 11px;
+}
+.crumb:hover {
+    background: var(--row-hover);
+}
+.crumb[aria-current] {
+    background: var(--selected);
+}
+.crumb-bar .tool {
+    height: 22px;
+    color: var(--muted);
+}
+.crumb-bar .tool svg {
+    width: 14px;
+    height: 14px;
+}
+.search-bar .filter {
+    max-width: none;
+}
+.search-bar .tool {
+    color: var(--muted);
+}
+
+/* The areas next to the tree. */
+.side-bar .tab-bar {
+    flex: 0 0 158px;
+    margin: 0;
+}
+.side-bar .filter {
+    max-width: none;
+}
+.side-bar.without-filter .tool {
+    display: none;
+}
+.styles-pane,
+.computed-pane {
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+.computed-pane.out {
+    display: none;
+}
+.elements-panel .nothing {
+    padding: 14px 12px;
+    color: var(--muted);
+    font: 12px/1.5 system-ui;
+}
+
+/* Rules. */
+.styles-pane .rule {
+    padding: 7px 10px 8px;
+}
+.styles-pane .rule-head {
+    gap: 14px;
+}
+.styles-pane .selector {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.styles-pane .unmatched {
+    color: var(--syntax-dim);
+}
+.styles-pane .source {
+    flex: none;
+    max-width: 50%;
+    height: 18px;
+    overflow: hidden;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.styles-pane button.source:hover {
+    color: var(--link);
+    text-decoration: underline;
+}
+.styles-pane .decl {
+    position: relative;
+    padding-left: 18px;
+    border-radius: 3px;
+    overflow-wrap: anywhere;
+}
+.styles-pane .editable .decl:hover {
+    background: var(--row-hover);
+}
+.styles-pane .decl.off {
+    opacity: 1;
+    text-decoration: none;
+}
+.styles-pane .decl.off > :is(.name, .value) {
+    opacity: 0.6;
+    text-decoration: line-through;
+}
+.styles-pane .decl.disabled > :is(.name, .value) {
+    opacity: 0.55;
+}
+.styles-pane .decl.match {
+    background: var(--match);
+}
+.styles-pane .decl.revealed {
+    animation: element-changed 1.2s ease-out;
+}
+.styles-pane .decl > input[type="checkbox"] {
+    position: absolute;
+    top: 3px;
+    left: 0;
+    width: 12px;
+    height: 12px;
+    margin: 0;
+    border-radius: 3.5px;
+    opacity: 0;
+}
+.styles-pane .rule:hover .decl > input[type="checkbox"],
+.styles-pane .decl:focus-within > input[type="checkbox"],
+.styles-pane .decl.disabled > input[type="checkbox"] {
+    opacity: 1;
+}
+.styles-pane .editable [data-part] {
+    border-radius: 3px;
+    cursor: text;
+}
+.styles-pane .editable [data-part]:hover {
+    box-shadow: 0 1px 0 var(--syntax-dim);
+}
+.styles-pane .editable [data-part]:focus-visible {
+    outline: none;
+    box-shadow:
+        0 0 0 1px var(--focus-edge),
+        0 0 0 3px var(--focus-ring);
+}
+.styles-pane .swatch {
+    margin-right: 4px;
+}
+.styles-pane .unset {
+    text-decoration: underline wavy var(--warning);
+}
+.styles-pane .problem {
+    display: inline-flex;
+    margin-left: 6px;
+    color: var(--warning);
+    vertical-align: -2px;
+}
+.problem svg {
+    width: 13px;
+    height: 13px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.styles-pane .show-more {
+    display: block;
+    margin-left: 18px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--link);
+}
+.inherited {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    height: 24px;
+    padding: 0 10px;
+    border-bottom: 1px solid var(--separator-soft);
+    background: var(--tile);
+    color: var(--muted);
+    font: 11px system-ui;
+    white-space: nowrap;
+}
+.node-link {
+    overflow: hidden;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-size: 11px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.node-link:hover {
+    text-decoration: underline;
+}
+
+/* The box. */
+.computed-pane .box {
+    container-type: inline-size;
+    margin: 10px 10px 8px;
+}
+.box .ring {
+    display: grid;
+    grid-template: auto auto auto / minmax(17px, auto) minmax(min-content, 1fr) minmax(17px, auto);
+    align-items: center;
+    justify-items: center;
+    padding: 4px;
+    border-radius: 7px;
+    font-size: 11px;
+    line-height: 15px;
+}
+.box .ring > i {
+    top: 3px;
+    left: 7px;
+}
+.box .ring > .top {
+    grid-area: 1 / 2;
+}
+.box .ring > .right {
+    grid-area: 2 / 3;
+}
+.box .ring > .bottom {
+    grid-area: 3 / 2;
+}
+.box .ring > .left {
+    grid-area: 2 / 1;
+}
+.box .ring > div {
+    grid-area: 2 / 2;
+    justify-self: stretch;
+}
+.box .ring > .side {
+    color: var(--text);
+}
+.box .ring > .side.zero {
+    color: var(--muted);
+}
+.box .c {
+    padding: 7px 4px;
+}
+@container (width < 230px) {
+    .box .ring {
+        padding-top: 16px;
+    }
+}
+.computed-pane .overlay-toggle {
+    margin: 0 10px 8px;
+    background: var(--control);
+}
+
+/* Computed values. */
+.subbar.sticky {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--page);
+}
+.computed {
+    padding: 5px 0 10px;
+    line-height: 17px;
+}
+.computed > div {
+    display: grid;
+    grid-template-columns: min(var(--name-length), 50%) minmax(0, 1fr);
+    gap: 8px;
+    padding: 1px 12px;
+}
+.computed > div:hover {
+    background: var(--row-hover);
+}
+.computed dt {
+    overflow: hidden;
+    color: var(--muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.computed .set dt {
+    color: var(--syntax-name);
+}
+.computed .set dt:hover {
+    text-decoration: underline;
+}
+.computed dd {
+    overflow-wrap: anywhere;
+    user-select: text;
+}

@@ -108,6 +108,9 @@ pub struct ExecutionContext {
     pub is_resumed_async_function: Cell<bool>,
     /// Only valid in frames of code that can yield or await.
     pub yield_continuation: Cell<u32>,
+    /// Non-standard: The low half of the frame pointer of the JIT frame that runs the frame, which only code compiled for
+    /// a debugger stores (see jit::debugging). Only valid while `runs_jit_code` is set.
+    pub jit_frame_pointer_low_half: Cell<u32>,
     /// The empty value means the frame has no this value.
     pub this_value: Cell<Value>,
     pub executable: Cell<Option<Gc<ExecutableHead>>>,

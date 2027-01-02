@@ -1,0 +1,183 @@
+/* The network panel. */
+
+.network {
+    display: grid;
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+}
+.network-summary {
+    overflow: hidden;
+    min-width: 0;
+    margin-right: 6px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+@container (width < 860px) {
+    .network-summary {
+        display: none;
+    }
+}
+.network-list {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.network .split-pane {
+    overflow: hidden;
+}
+.network-list > * {
+    grid-area: 1 / 1;
+    min-height: 0;
+}
+.network-empty {
+    z-index: 1;
+    margin-top: 26px;
+}
+.network .method {
+    margin-left: 8px;
+    color: var(--muted);
+    font-size: 11px;
+}
+.network .row.failed .method {
+    color: inherit;
+}
+.network .table .fall span {
+    min-width: 2px;
+}
+
+/* The selected request. */
+.request-details {
+    display: grid;
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+}
+.request-details > .subbar .tab-bar {
+    margin-left: 0;
+}
+.request-content {
+    overflow: auto;
+    outline: none;
+}
+.request-content:has(> :is(.request-body, .request-payload)) {
+    overflow: hidden;
+}
+.request-content .section {
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--separator-soft);
+}
+.request-content .section:last-child {
+    border-bottom: 0;
+}
+.request-content .section:not([open]) {
+    padding-bottom: 0;
+}
+.request-content summary {
+    display: flex;
+    align-items: center;
+    height: 32px;
+    padding: 0 8px 0 14px;
+    font-weight: 600;
+    list-style: none;
+}
+.request-content summary::before {
+    content: "";
+    flex: none;
+    width: 5px;
+    height: 5px;
+    margin: 0 9px 0 1px;
+    border: solid var(--muted);
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(-45deg);
+}
+.request-content [open] > summary::before {
+    transform: translateY(-1px) rotate(45deg);
+}
+.request-content summary .tool {
+    margin-left: auto;
+    color: var(--muted);
+}
+.request-content .facts {
+    grid-template-columns: fit-content(45%) minmax(0, 1fr);
+    margin: 0;
+    padding: 0 14px 0 29px;
+    line-height: 17px;
+}
+.request-content .facts dt {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.request-content .facts dd {
+    margin: 0;
+}
+.request-content .none {
+    margin: 0;
+    padding: 0 14px 0 29px;
+    color: var(--muted);
+}
+.request-body {
+    display: grid;
+    height: 100%;
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+}
+.request-payload {
+    display: grid;
+    height: 100%;
+    grid-template: fit-content(45%) minmax(0, 1fr) / minmax(0, 1fr);
+}
+.request-payload > .section {
+    overflow: auto;
+}
+.request-image {
+    display: grid;
+    height: 100%;
+    margin: 0;
+    padding: 16px;
+    grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+    gap: 12px;
+    color: var(--muted);
+    text-align: center;
+}
+.request-image > div {
+    display: grid;
+    min-height: 0;
+    place-items: center;
+}
+/* The squares show where an image is clear. */
+.request-image img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    background: repeating-conic-gradient(var(--tile) 0% 25%, var(--page) 0% 50%) 0 0 / 16px 16px;
+}
+.request-timing {
+    padding: 12px 14px;
+}
+.request-timing .phase {
+    display: grid;
+    align-items: center;
+    height: 24px;
+    grid-template-columns: 92px minmax(0, 1fr) 64px;
+    gap: 10px;
+}
+.request-timing .phase.none {
+    padding: 0;
+}
+.request-timing .fall {
+    border-radius: 2px;
+    background: var(--hover-faint);
+}
+.request-timing .fall span {
+    min-width: 1px;
+}
+.request-timing .time {
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+.request-timing .total {
+    margin-top: 4px;
+    border-top: 1px solid var(--separator-soft);
+    height: 32px;
+    font-weight: 600;
+}
+.request-timing p.none {
+    padding: 6px 0;
+}

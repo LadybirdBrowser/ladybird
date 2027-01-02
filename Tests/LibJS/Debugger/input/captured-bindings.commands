@@ -14,7 +14,6 @@ p value + doubled
 print doubled = 60
 p closure()
 c
-c
 p value
 print value = 7
 p value
@@ -23,9 +22,7 @@ p value
 print value = 8
 p value
 c
-c
 p local + typeof closure
-c
 c
 p value
 c

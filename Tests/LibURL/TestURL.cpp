@@ -235,6 +235,7 @@ TEST_CASE(webui_url)
     EXPECT(is_webui_url("about:settings#privacy"sv));
     EXPECT(is_webui_url("about:settings?query"sv));
     EXPECT(is_webui_url("about:settings?query#privacy"sv));
+    EXPECT(is_webui_url("about:devtools"sv));
 
     EXPECT(!is_webui_url("about:blank"sv));
     EXPECT(!is_webui_url("about:blank#settings"sv));

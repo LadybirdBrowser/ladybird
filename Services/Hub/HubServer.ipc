@@ -36,6 +36,7 @@
 #include <LibWebView/SessionHistory.h>
 #include <LibWebView/UpdateCheck.h>
 #include <LibWebView/ViewImplementation.h>
+#include <LibWebView/WebUI/ApplicationWebUI.h>
 
 [ExistingCpp]
 struct WebView::WindowReport {
@@ -128,6 +129,7 @@ struct Hub::NewViewRequest {
     Optional<u64> owner_view_id;
     Optional<u64> page_host_id;
     bool websites_prefer_dark;
+    Optional<String> web_ui_host;
     bool is_tab;
     bool wait_for_window_report;
     Optional<u64> restore_extension_values_from;
@@ -151,6 +153,7 @@ endpoint HubServer
     add_web_ui_page(String host, String title) =|
     send_web_ui_message(u64 web_ui_id, String name, JsonValue data) =|
     web_ui_consume_user_activation(u64 web_ui_id) => (bool consumed)
+    attach_devtools(u64 web_ui_id, WebView::TakeOver take_over) =|
     fetch_search_suggestions(String engine_name, String query, WebView::IsPrivate is_private) => async (Hub::RequestResponse response)
     post_report(URL::URL url, Vector<HTTP::Header> headers, ByteString body) => async (Hub::RequestResponse response)
 

@@ -33,6 +33,13 @@ static constexpr u32 COOKIES_SCHEMA_BASELINE_VERSION = 1u;
 static constexpr u32 COOKIES_SCHEMA_PARTITION_KEY_VERSION = 2u;
 static constexpr u32 COOKIES_SCHEMA_HOST_ONLY_KEY_VERSION = 3u;
 
+static bool is_cookie_for_host(HTTP::Cookie::Cookie const& cookie, StringView canonical_host)
+{
+    if (cookie.host_only)
+        return cookie.domain == canonical_host;
+    return HTTP::Cookie::domain_matches(canonical_host, cookie.domain);
+}
+
 static CookieStorageKey storage_key_for_cookie(HTTP::Cookie::Cookie const& cookie)
 {
     return { cookie.name, cookie.domain, cookie.host_only, cookie.path, cookie.partition_key };
@@ -276,7 +283,11 @@ Optional<HTTP::Cookie::Cookie> CookieJar::set_cookie_and_return_it(URL::URL cons
     // 5. Create a new cookie with name cookie-name, value cookie-value. Set the creation-time and the last-access-time
     //    to the current date and time.
     HTTP::Cookie::Cookie cookie { parsed_cookie.name, parsed_cookie.value };
-    cookie.creation_time = UnixDateTime::now();
+    // NB: The clock may not have moved since the last cookie, but cookies are sent in the order they came in.
+    auto now = UnixDateTime::now();
+    m_cookies_since_clock_tick = now == m_last_clock_tick ? m_cookies_since_clock_tick + 1 : 0;
+    m_last_clock_tick = now;
+    cookie.creation_time = now + AK::Duration::from_nanoseconds(m_cookies_since_clock_tick);
     cookie.last_access_time = cookie.creation_time;
     cookie.partition_key = partition_key_for(url, context);
 
@@ -581,15 +592,16 @@ void CookieJar::update_cookie(HTTP::Cookie::Cookie cookie)
 
 ErrorOr<void> CookieJar::set_cookie_from_devtools(URL::URL const& url, Optional<CookieStorageKey> old_key, HTTP::Cookie::Cookie cookie)
 {
-    auto new_key = storage_key_for_cookie(cookie);
     auto parsed_cookie = TRY(HTTP::Cookie::parse_cookie(cookie));
     // NB: DevTools edits a cookie in its own partition.
-    if (cookie.partition_key.is_empty())
-        set_cookie(url, parsed_cookie, HTTP::Cookie::Source::Http, {}, HTTP::Cookie::SameSiteContext::same_site());
-    else
-        set_cookie(url, parsed_cookie, HTTP::Cookie::Source::Http, HTTP::Cookie::PartitionContext { cookie.partition_key, true }, HTTP::Cookie::SameSiteContext::same_site());
+    Optional<HTTP::Cookie::PartitionContext> context;
+    if (!cookie.partition_key.is_empty())
+        context = HTTP::Cookie::PartitionContext { cookie.partition_key, true };
+    auto stored_cookie = set_cookie_and_return_it(url, parsed_cookie, HTTP::Cookie::Source::Http, context, HTTP::Cookie::SameSiteContext::same_site());
+    if (!stored_cookie.has_value())
+        return Error::from_string_literal("A cookie like this cannot be stored");
 
-    if (old_key.has_value() && *old_key != new_key)
+    if (old_key.has_value() && *old_key != storage_key_for_cookie(*stored_cookie))
         delete_cookie(*old_key);
 
     return {};
@@ -620,6 +632,20 @@ Vector<HTTP::Cookie::Cookie> CookieJar::get_all_cookies()
         cookies.unchecked_append(cookie);
     });
 
+    return cookies;
+}
+
+Vector<HTTP::Cookie::Cookie> CookieJar::get_all_cookies_for_host(URL::URL const& url)
+{
+    m_transient_storage.purge_expired_cookies();
+
+    Vector<HTTP::Cookie::Cookie> cookies;
+    if (auto host = HTTP::Cookie::canonicalize_domain(url); host.has_value()) {
+        m_transient_storage.for_each_cookie([&](auto const& cookie) {
+            if (is_cookie_for_host(cookie, *host))
+                cookies.append(cookie);
+        });
+    }
     return cookies;
 }
 
@@ -946,12 +972,8 @@ void CookieJar::TransientStorage::send_cookie_changed_notifications(ReadonlySpan
             if (document_may_use_cookies && cookie.value.partition_key.is_empty() && HTTP::Cookie::cookie_matches_url(cookie.value, view.url(), *retrieval_host_canonical, HTTP::Cookie::Source::NonHttp, HTTP::Cookie::SameSiteContext::same_site(), HTTP::Cookie::LaxAllowingUnsafe::No))
                 page_cookies.append(cookie.value);
 
-            if (cookie.value.host_only) {
-                if (cookie.value.domain == *retrieval_host_canonical)
-                    host_cookies.append(cookie.value);
-            } else if (HTTP::Cookie::domain_matches(*retrieval_host_canonical, cookie.value.domain)) {
+            if (is_cookie_for_host(cookie.value, *retrieval_host_canonical))
                 host_cookies.append(cookie.value);
-            }
         }
 
         view.notify_cookies_changed(page_cookies, host_cookies);

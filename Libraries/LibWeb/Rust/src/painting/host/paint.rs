@@ -46,7 +46,6 @@ pub struct FfiRecordingInputs {
     pub records_without_visual_contexts: bool,
     pub tooltip_color: Color,
     pub tooltip_text_color: Color,
-    pub tooltip_border_color: Color,
     pub caret_debug_rect: used_values::OptionalCssPixelRect,
     // Per-document facts the host resolves once per recording.
     pub caret: FfiCaretPaint,
@@ -134,7 +133,6 @@ impl FfiRecordingInputs {
             accessibility_focus_target: document_facts.accessibility_focus_target,
             tooltip_color: self.tooltip_color,
             tooltip_text_color: self.tooltip_text_color,
-            tooltip_border_color: self.tooltip_border_color,
             inspector_overlays: document_facts.inspector_overlays,
             caret_debug_rect: self
                 .caret_debug_rect

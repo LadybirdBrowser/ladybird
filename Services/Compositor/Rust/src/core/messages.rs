@@ -46,8 +46,8 @@ use libcompositing_rust::ipc_types::compositor_control_server::messages::{
 use libcompositing_rust::ipc_types::compositor_presentation_client::messages::DidNotDispatchInputEvent;
 use libcompositing_rust::ipc_types::compositor_presentation_server::messages::{
     HandleAndDispatchKeyEvent, HandleAndDispatchMouseEvent, HandleAndDispatchPinchEvent, PresentedBitmapReadyToPaint,
-    SetReducesMotion, SetScrollbarTrackPressJumps, SetScrollbarsAlwaysShown, TakeFrameSnapshot,
-    TakeFrameSnapshotResponse,
+    SetReducesMotion, SetScrollbarTrackPressJumps, SetScrollbarsAlwaysShown, TakeCompositorLayerPicture,
+    TakeCompositorLayerPictureResponse, TakeFrameSnapshot, TakeFrameSnapshotResponse,
 };
 use libcompositing_rust::ipc_types::compositor_web_content_client::messages::DidLoseCompositor;
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
@@ -1645,6 +1645,26 @@ impl compositor_presentation_server::Handler for MessagesFromPresentation<'_> {
         let snapshot = is_bound.then(|| self.core.take_frame_snapshot(message.context_id, self.now));
         reply.send(TakeFrameSnapshotResponse {
             snapshot: snapshot.flatten().map(Some),
+        });
+        Ok(())
+    }
+
+    fn take_compositor_layer_picture(
+        &mut self,
+        message: TakeCompositorLayerPicture,
+        reply: libipc_rust::Reply<TakeCompositorLayerPictureResponse>,
+    ) -> Result<(), Misbehavior> {
+        let is_bound = self.core.is_bound_to(message.context_id, self.presentation_id);
+        let (picture, rect) = is_bound
+            .then(|| {
+                self.core
+                    .take_picture_of_layer(message.context_id, message.layer_id, message.maximum_size, self.now)
+            })
+            .flatten()
+            .unzip();
+        reply.send(TakeCompositorLayerPictureResponse {
+            picture: picture.map(Some),
+            rect: rect.unwrap_or_default(),
         });
         Ok(())
     }

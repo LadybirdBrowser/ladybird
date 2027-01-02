@@ -1239,16 +1239,17 @@ fn generate_fallback_handler(out: &mut String, program: &Program, object_format:
     w!(out, "    sub w1, w21, w26");
     emit_sync_pc_to_execution_context(out, program);
     w!(out, "    bl CSYM({BREAKPOINT_CHECK})");
+    // The check returned the handler to run.
+    w!(out, "    mov x12, x0");
     emit_state_reload(out, program);
+    emit_dispatch_table_reload(out, program);
     // The reload may have picked up a different bytecode base, which would leave the absolute
     // instruction pointer in x21 stale, so recompute it from the synced program counter.
     let program_counter = runtime(program)[KnownLayoutConstant::ExecutionContextProgramCounter];
     emit_ldr32(out, "w9", "x28", program_counter);
     w!(out, "    add x21, x26, w9, uxtw");
     w!(out, "    ldrb w9, [x21]");
-    emit_symbol_addr(out, "x10", "asm_dispatch_table", object_format);
-    w!(out, "    ldr x10, [x10, x9, lsl #3]");
-    w!(out, "    br x10");
+    w!(out, "    br x12");
     w!(out);
 
     emit_handler_alignment(out, object_format);
@@ -1275,16 +1276,7 @@ fn generate_slow_path_transfer(out: &mut String, program: &Program) {
     w!(out, ".Lslow_path_transfer:");
     w!(out, "    tbnz x0, #63, .Lexit");
     emit_state_reload(out, program);
-    if program.profiling {
-        // Every executable names the VM's dispatch table its frames run with. The state reload left it in x9.
-        let runtime = runtime(program);
-        let dispatch_table_index = runtime[KnownLayoutConstant::ExecutableDispatchTableIndex];
-        let dispatch_table_index_mask = runtime[KnownLayoutConstant::DispatchTableIndexMask];
-        w!(out, "    ldrb w10, [x9, #{dispatch_table_index}]");
-        w!(out, "    and w10, w10, #{dispatch_table_index_mask}");
-        emit_add_imm(out, "x9", "x20", runtime[KnownLayoutConstant::VmDispatchTables]);
-        w!(out, "    ldr x19, [x9, x10, lsl #3]");
-    }
+    emit_dispatch_table_reload(out, program);
     // w0 = new pc (32-bit), x26 = new pb; compute x21 = pb + pc
     w!(out, "    add x21, x26, w0, uxtw");
     emit_dispatch_from_ip(out);
@@ -1303,6 +1295,18 @@ fn emit_state_reload(out: &mut String, program: &Program) {
     emit_ldr64(out, "x9", "x28", exec_executable);
     emit_ldr64(out, "x26", "x9", exec_bytecode);
     emit_add_imm(out, "x27", "x28", sizeof_execctx);
+}
+
+/// Emit instructions to reload the dispatch table (x19): every executable names the one of the VM's that its frames run
+/// with. Comes right after the state reload, which left the executable in x9. Uses x9 and x10 as scratch.
+fn emit_dispatch_table_reload(out: &mut String, program: &Program) {
+    let runtime = runtime(program);
+    let dispatch_table_index = runtime[KnownLayoutConstant::ExecutableDispatchTableIndex];
+    let dispatch_table_index_mask = runtime[KnownLayoutConstant::DispatchTableIndexMask];
+    w!(out, "    ldrb w10, [x9, #{dispatch_table_index}]");
+    w!(out, "    and w10, w10, #{dispatch_table_index_mask}");
+    emit_add_imm(out, "x9", "x20", runtime[KnownLayoutConstant::VmDispatchTables]);
+    w!(out, "    ldr x19, [x9, x10, lsl #3]");
 }
 
 fn emit_sync_pc_to_execution_context(out: &mut String, program: &Program) {
@@ -1650,8 +1654,6 @@ mod tests {
         assert!(output.contains("    .seh_startepilogue"));
         assert!(output.contains("    .seh_endepilogue"));
         assert!(output.contains("    .seh_endproc"));
-        assert!(output.contains("    adrp x10, asm_dispatch_table"));
-        assert!(output.contains("    add x10, x10, :lo12:asm_dispatch_table"));
         // The entry runs the frame with the VM's dispatch table its
         // executable names.
         assert!(output.contains(

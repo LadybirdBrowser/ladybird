@@ -301,43 +301,6 @@ public:
             page.client().page_did_change_accessibility_tree();
     }
 
-    static WebView::Mutation::Type mutation_for_devtools(Node& target, RustFFI::MutationRecordFacts const& facts, ReadonlySpan<GC::Ref<Node>> added_nodes, ReadonlySpan<GC::Ref<Node>> removed_nodes)
-    {
-        switch (facts.record_type) {
-        case RustFFI::MutationRecordType::Attributes: {
-            auto name = Utf16FlyString::from_raw(facts.name);
-            auto value = as<Element>(target).attribute(name);
-            return WebView::AttributeMutation { move(name), move(value) };
-        }
-        case RustFFI::MutationRecordType::CharacterData:
-            return WebView::CharacterDataMutation { data_of(as<CharacterData>(target)).to_utf8_but_should_be_ported_to_utf16() };
-        case RustFFI::MutationRecordType::ChildList: {
-            auto ids_of = [](ReadonlySpan<GC::Ref<Node>> nodes) {
-                Vector<UniqueNodeID> ids;
-                ids.ensure_capacity(nodes.size());
-                for (auto const& node : nodes)
-                    ids.unchecked_append(node->unique_id());
-                return ids;
-            };
-            return WebView::ChildListMutation { ids_of(added_nodes), ids_of(removed_nodes), target.length() };
-        }
-        }
-        VERIFY_NOT_REACHED();
-    }
-
-    // https://dom.spec.whatwg.org/#queue-a-mutation-record
-    static void mutation_side_effects(Node* target, RustFFI::MutationRecordFacts const* facts, ReadonlySpan<GC::Ref<Node>> added_nodes, ReadonlySpan<GC::Ref<Node>> removed_nodes)
-    {
-        // AD-HOC: A DOM mutation can change the accessibility tree, so ask the client to schedule a rebuild whenever an
-        //         assistive technology is consuming it. This is independent of DevTools' mutation listener and of
-        //         whether any MutationObserver is registered.
-        accessibility_tree_changed(target);
-
-        // AD-HOC: Notify the UI if it is interested in DOM mutations (i.e. for DevTools).
-        if (auto& page = target->document().page(); page.listen_for_dom_mutations())
-            page.client().page_did_mutate_dom(*target, mutation_for_devtools(*target, *facts, added_nodes, removed_nodes));
-    }
-
     static void document_title_changed(Node* document_node)
     {
         auto& document = as<Document>(*document_node);
@@ -507,7 +470,6 @@ void web_page_client_request_select_dropdown(Node* node, ReadonlySpan<RustFFI::S
 static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .tell_pointers_of_removal = RustDOMHooks::tell_pointers_of_removal,
     .document_element_leaves = RustDOMHooks::document_element_leaves,
-    .mutation_side_effects = RustDOMHooks::mutation_side_effects,
     .element_steps = {
         .document_title_changed = RustDOMHooks::document_title_changed,
         .theme_color_changed = RustDOMHooks::theme_color_changed,

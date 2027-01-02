@@ -351,6 +351,7 @@ pub fn generate() -> LayoutHeader {
         suspend_kind,
         is_resumed_async_function,
         yield_continuation,
+        jit_frame_pointer_low_half,
         this_value,
         executable,
         caller_frame,

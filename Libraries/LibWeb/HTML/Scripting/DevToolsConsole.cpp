@@ -52,6 +52,7 @@ extern "C" {
 GC::ForeignCell* web_html_devtools_console_create(DOM::Document&, EnvironmentSettingsObject&);
 void web_html_devtools_console_attach(GC::ForeignCell&);
 bool web_html_devtools_console_run_input(GC::ForeignCell&, ClassicScript&, WebView::DebuggerValue& result);
+bool web_html_devtools_console_evaluate_input(GC::ForeignCell&, ClassicScript&, WebView::DebuggerValue& result, FlatPtr* exception_message);
 bool web_html_devtools_console_has_object(GC::ForeignCell&, u64 object_id);
 PropertiesError web_html_devtools_console_object_properties(GC::ForeignCell&, u64 object_id, WebView::DebuggerObjectProperties&);
 void web_html_devtools_console_forget_logged_objects(GC::ForeignCell&);
@@ -77,11 +78,27 @@ Optional<WebView::DebuggerValue> run_devtools_console_input(DOM::Document& docum
     auto& settings = document.relevant_settings_object();
     auto script = ClassicScript::create("(console)", Utf16String::from_utf8(source), settings, settings.api_base_url());
 
-    // FIXME: Add parse error printouts back once ClassicScript can report parse errors.
     WebView::DebuggerValue result;
     if (web_html_devtools_console_run_input(*console, script, result))
         return result;
     return {};
+}
+
+Optional<WebView::DebuggerEvaluationResult> evaluate_devtools_console_input(DOM::Document& document, StringView source)
+{
+    auto console = document.devtools_console();
+    if (!console)
+        return {};
+
+    auto& settings = document.relevant_settings_object();
+    auto script = ClassicScript::create("(console)", Utf16String::from_utf8(source), settings, settings.api_base_url());
+
+    WebView::DebuggerEvaluationResult result;
+    FlatPtr exception_message = 0;
+    result.is_throw = !web_html_devtools_console_evaluate_input(*console, script, result.value, &exception_message);
+    if (result.is_throw)
+        result.exception_message = Utf16String::adopt_raw(exception_message);
+    return result;
 }
 
 bool devtools_console_has_object(DOM::Document& document, u64 object_id)

@@ -330,7 +330,7 @@ interface Internals {
     DOMString getComputedAriaLevel(Element element);
     undefined setAccessibilityFocusTarget(Element element);
     undefined setAccessibilityInterested();
-    undefined setListenForDOMMutations();
+    undefined setListenForDOMChanges();
     DOMString getEchoServerHostname();
     unsigned short getEchoServerPort();
     unsigned short getHttpsEchoServerPort();

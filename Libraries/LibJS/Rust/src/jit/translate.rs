@@ -12,11 +12,13 @@
 //! runs without them. The outermost frame state is the compiled function's own frame; the others are frames of inlined
 //! calls, which exist only as values of compiled code until the translator writes them.
 //!
-//! The translator has three modes, all driven by the site's frame states:
+//! The translator has four modes, all driven by the site's frame states:
 //! - Full writes interpreter frames: the compiled function's frame and the frames of the inlined calls, pushed where
 //!   they are not on the interpreter stack yet (`exit()`, `leave()`, `materialize_call_site_frames()`).
 //! - Header pushes the frames of the inlined calls with their headers only, for slow paths and calls that take their
 //!   operands as values (`publish()`).
+//! - Copy writes copies of the compiled function's frame and the frames of the inlined calls that compiled code is
+//!   suspended in, for a debugger (`copy_suspended_frames()`).
 //! - View describes the frames of the inlined calls of a call site while the call runs, for stack walks
 //!   (`call_site_frames()`, `call_site_frame_arguments()`).
 
@@ -29,7 +31,8 @@ use libjs_jit::snapshot::CellId;
 
 use super::allocation::{clone_function, sample_in};
 use super::code::{
-    BuiltinExitSite, CompileState, FRUITLESS_LOOP_CHECKS_AFTER_EXIT, FrameState, InlinedFunction, JitCode, Site,
+    BuiltinExitSite, CompileState, FRUITLESS_LOOP_CHECKS_AFTER_EXIT, FrameState, InlinedFunction, JitCode,
+    ObjectOrigin, Site,
 };
 use super::{executable_of, frame_of, visit_frames_above};
 use crate::bytecode::executable::Executable;
@@ -39,7 +42,9 @@ use crate::bytecode::op;
 use crate::fast_hash::HashMap;
 use crate::gc::defer_gc::{DeferGc, Deferred};
 use crate::gc::root::MarkedVec;
-use crate::interpreter::vm::Vm;
+use crate::gc::visitor::Visitor;
+use crate::interpreter::execution_context::OwnedExecutionContext;
+use crate::interpreter::vm::{StackTraceElement, Vm};
 use crate::layout::cell::Gc;
 use crate::layout::execution_context::ExecutionContext;
 use crate::layout::function_object::FunctionObject;
@@ -226,11 +231,9 @@ impl<'a> SiteValues<'a> {
             return Value::from_object(*object);
         }
         let description = self.site.object(index);
+        let origin = ObjectOrigin::Allocation(description.allocation());
         // NB: An object created for the frame before is the one the frame has, with whatever happened to it since.
-        if let Some(object) = self
-            .code
-            .materialized_object(self.root.as_ptr(), description.allocation())
-        {
+        if let Some(object) = self.code.materialized_object(self.root.as_ptr(), origin) {
             self.created.insert(index, object);
             return Value::from_object(object);
         }
@@ -257,7 +260,7 @@ impl<'a> SiteValues<'a> {
                 self.created.insert(index, closure);
                 if self.remember {
                     self.code
-                        .remember_materialized_object(self.root.as_ptr(), description.allocation(), closure);
+                        .remember_materialized_object(self.root.as_ptr(), origin, closure);
                 }
                 return Value::from_object(closure);
             }
@@ -272,7 +275,7 @@ impl<'a> SiteValues<'a> {
         self.created.insert(index, object);
         if self.remember {
             self.code
-                .remember_materialized_object(self.root.as_ptr(), description.allocation(), object);
+                .remember_materialized_object(self.root.as_ptr(), origin, object);
         }
         let property_count = shape.property_count();
         for index in 0..property_count {
@@ -283,6 +286,21 @@ impl<'a> SiteValues<'a> {
             object.initialize_direct(index, value);
         }
         Value::from_object(object)
+    }
+
+    /// The arguments object of `frame`, which is inside of `depth` inlined calls and has its arguments, for a frame
+    /// state with one that the code never created.
+    fn arguments_object(&mut self, frame: &ExecutionContext, depth: usize, mapped: bool) -> Value {
+        let origin = ObjectOrigin::Arguments { depth };
+        if let Some(object) = self.code.materialized_object(self.root.as_ptr(), origin) {
+            return Value::from_object(object);
+        }
+        let arguments_object = create_arguments_object(self.vm, frame, mapped);
+        if self.remember {
+            self.code
+                .remember_materialized_object(self.root.as_ptr(), origin, arguments_object.as_object());
+        }
+        arguments_object
     }
 
     /// The value of the argument slot `slot` at `location` of the frame of `frame_state`, a frame of an inlined call
@@ -538,22 +556,25 @@ pub(super) fn create_arguments_object(vm: &Vm, frame: &ExecutionContext, mapped:
 
 /// Whether translation writes the destination of a `ResumeAfter` frame state.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Destination {
+pub(super) enum Destination {
     /// The instruction did not continue (it threw, or its callee runs in the interpreter and writes the destination
     /// when it returns), so the destination gets the value it had before the instruction, if the frame state lists it.
     WriteOldValue,
     /// The instruction wrote it.
     Keep,
+    /// The instruction still runs, so everything it writes gets the value it had before the instruction.
+    NotWrittenYet,
 }
 
 /// Writes the values of `frame_state` into `frame`, creating its arguments object once if a value is it, and clears the
-/// registers and locals the frame state does not list, which are dead.
+/// registers and locals the frame state does not list, which are dead. `depth` is how many inlined calls the frame is
+/// inside of.
 fn write_frame_state(
-    vm: &Vm,
     frame: &ExecutionContext,
     frame_state: FrameState<'_>,
     values: &mut SiteValues<'_>,
     destination: Destination,
+    depth: usize,
 ) {
     // NB: The frame holds the slots listed as in it, and the destination of the instruction it resumes after is never
     //     cleared.
@@ -591,9 +612,15 @@ fn write_frame_state(
     let mut arguments_object_slots = Vec::new();
     let arguments_base = arguments_base_of(&executable_of(frame));
     let mut has_deferred_arguments = false;
+    // NB: In code for a debugger, slots that the instruction wrote to the frame are also listed with their old values.
+    let may_list_old_values = values.code.is_debuggable() && destination != Destination::NotWrittenYet;
+    let mut held = frame_state.in_frame().iter().peekable();
     for (slot, location) in frame_state.values() {
         // NB: The function object of a frame of an inlined closure is in no slot.
         if slot == CALLEE_SLOT || Some(slot) == kept {
+            continue;
+        }
+        if may_list_old_values && sorted_slots_contain(&mut held, slot) {
             continue;
         }
         if let ValueLocation::ArgumentsObject { mapped } = location {
@@ -611,7 +638,7 @@ fn write_frame_state(
     // NB: A frame with markers among its arguments does not run in the interpreter before a leave writes it again, and
     //     nothing else reads its arguments object.
     if let Some((_, mapped)) = arguments_object_slots.first().filter(|_| !has_deferred_arguments) {
-        let arguments_object = create_arguments_object(vm, frame, *mapped);
+        let arguments_object = values.arguments_object(frame, depth, *mapped);
         for (slot, _) in &arguments_object_slots {
             slots[*slot as usize].set(arguments_object);
         }
@@ -657,7 +684,9 @@ fn push_site_frames(
     let frame_count = site.frame_count();
     let mut frame = root;
     let mut linkage = None;
+    let mut written_frames = Vec::with_capacity(frame_count);
     for index in (0..frame_count).rev() {
+        let depth = frame_count - 1 - index;
         let frame_state = site.frame(index);
         let is_root = index + 1 == frame_count;
         if is_root {
@@ -680,7 +709,8 @@ fn push_site_frames(
             } else {
                 Destination::WriteOldValue
             };
-            write_frame_state(vm, frame_ref, frame_state, values, destination);
+            write_frame_state(frame_ref, frame_state, values, destination, depth);
+            written_frames.push((index, frame));
             frame_ref.program_counter.set(frame_state.pc());
         }
         if !is_root {
@@ -689,6 +719,22 @@ fn push_site_frames(
         if index != 0 {
             linkage = Some(call_linkage(&executable_of(frame_ref), frame_state));
         }
+    }
+    // NB: The values of other slots may be in the slots of the compiled function's frame, so this comes last.
+    for (index, frame) in written_frames {
+        // NB: Only the instruction of the innermost frame completed.
+        let destination = if index == 0 {
+            innermost_destination
+        } else {
+            Destination::WriteOldValue
+        };
+        code.write_assigned_slots(
+            root.as_ptr(),
+            frame_count - 1 - index,
+            site.frame(index),
+            frame_of(frame),
+            destination,
+        );
     }
     frame
 }
@@ -729,7 +775,7 @@ pub(super) fn exit(vm: &Vm, root: NonNull<ExecutionContext>, code: &JitCode, ind
         CompiledFunctionFrame::Write,
         Destination::Keep,
     );
-    code.forget_materialized_objects(root.as_ptr());
+    code.forget_suspended_frame(root.as_ptr());
     let frame_state = site.frame(0);
     let frame_ref = frame_of(innermost);
     let executable = executable_of(frame_ref);
@@ -789,11 +835,13 @@ pub(super) fn exit(vm: &Vm, root: NonNull<ExecutionContext>, code: &JitCode, ind
     }
     // NB: Exits in inlined builtins count for the code they were inlined into only.
     // NB: Invalidated code was discarded, and its recompile sees that what it depended on no longer holds. An interrupt
-    //     speculated nothing, and nothing runs after it.
+    //     speculated nothing, and nothing runs after it. A `debugger` statement always exits.
     let snapshot_executable = code.snapshot_executable(frame_state.executable());
     let learned = if matches!(
         kind,
-        libjs_jit::code::ExitKind::Invalidated | libjs_jit::code::ExitKind::Interrupted
+        libjs_jit::code::ExitKind::Invalidated
+            | libjs_jit::code::ExitKind::Interrupted
+            | libjs_jit::code::ExitKind::DebuggerStatement
     ) {
         false
     } else if matches!(snapshot_executable.function, Some(InlinedFunction::Builtin(_))) {
@@ -820,7 +868,10 @@ pub(super) fn exit(vm: &Vm, root: NonNull<ExecutionContext>, code: &JitCode, ind
         compiled_executable.note_learned_jit_exit_site();
     }
 
-    if kind == libjs_jit::code::ExitKind::Interrupted {
+    if matches!(
+        kind,
+        libjs_jit::code::ExitKind::Interrupted | libjs_jit::code::ExitKind::DebuggerStatement
+    ) {
         return;
     }
     if compiled_executable.count_exit_and_check_limit(vm, code) {
@@ -840,7 +891,7 @@ pub(super) fn leave(vm: &Vm, root: NonNull<ExecutionContext>, code: &JitCode, in
     // NB: The pushed frames are right above the compiled function's, outermost first.
     let mut frames = Vec::new();
     if visit_frames_above(vm, root, |frame| frames.push(frame)).is_none() {
-        code.forget_materialized_objects(root.as_ptr());
+        code.forget_suspended_frame(root.as_ptr());
         return;
     };
     let frame_count = site.frame_count();
@@ -849,12 +900,13 @@ pub(super) fn leave(vm: &Vm, root: NonNull<ExecutionContext>, code: &JitCode, in
     // NB: Nothing may collect the objects created here before the frames hold them.
     let defer_gc = DeferGc::new(vm);
     let mut values = SiteValues::new(vm, code, root, site, dump, &defer_gc);
-    let mut write = |frame: &ExecutionContext, frame_state: FrameState<'_>| {
+    let mut write = |frame: &ExecutionContext, depth: usize| {
+        let frame_state = site.frame(frame_count - 1 - depth);
         let expected = code.snapshot_executable(frame_state.executable()).executable;
         assert!(executable_of(frame) == expected);
-        write_frame_state(vm, frame, frame_state, &mut values, Destination::WriteOldValue);
+        write_frame_state(frame, frame_state, &mut values, Destination::WriteOldValue, depth);
     };
-    write(frame_of(root), site.frame(frame_count - 1));
+    write(frame_of(root), 0);
     for index in 0..pushed {
         let frame = frames[frames.len() - 1 - index];
         let frame_state = site.frame(frame_count - 2 - index);
@@ -864,10 +916,24 @@ pub(super) fn leave(vm: &Vm, root: NonNull<ExecutionContext>, code: &JitCode, in
             let stored_outputs: Vec<u32> = frame_state.in_frame().iter().collect();
             initialize_frame_preserving(frame_of(frame), &stored_outputs);
         }
-        write(frame_of(frame), frame_state);
+        write(frame_of(frame), index + 1);
         sync_this_value(frame_of(frame));
     }
-    code.forget_materialized_objects(root.as_ptr());
+    // NB: The values of other slots may be in the slots of the compiled function's frame, so this comes last.
+    for depth in 0..=pushed {
+        let frame = depth
+            .checked_sub(1)
+            .map_or(root, |index| frames[frames.len() - 1 - index]);
+        let frame_state = site.frame(frame_count - 1 - depth);
+        code.write_assigned_slots(
+            root.as_ptr(),
+            depth,
+            frame_state,
+            frame_of(frame),
+            Destination::WriteOldValue,
+        );
+    }
+    code.forget_suspended_frame(root.as_ptr());
 
     // NB: A handler of an inlined callee that caught an exception left the callee's frame running at its Catch. The
     //     code was compiled before that handler caught anything. Such catches count like exits, so that the executable
@@ -1206,4 +1272,175 @@ fn note_legacy_arguments_read(vm: &Vm, root: &ExecutionContext, code: &JitCode, 
     if is_installed_code(vm, &compiled_executable, code) {
         compiled_executable.discard_jit_code(vm);
     }
+}
+
+/// A frame that compiled code runs, as a debugger shows it while the code is suspended in other code: a copy, as the
+/// values of the frame are in the JIT frame. Compiled code keeps running in the frame.
+pub struct SuspendedFrame {
+    pub context: OwnedExecutionContext,
+    /// The compiled function's frame, and how many inlined calls the frame is inside of there.
+    root: NonNull<ExecutionContext>,
+    depth: usize,
+}
+
+impl SuspendedFrame {
+    /// The frame of `element`, which shows no variables. `is_inlined` is whether it is one of an inlined call, whose
+    /// execution context is the compiled function's.
+    pub fn without_values(element: &StackTraceElement, is_inlined: bool) -> Self {
+        let root = frame_of(element.execution_context);
+        let context = if is_inlined {
+            let context = OwnedExecutionContext::create(register::RESERVED_REGISTER_COUNT, 0, 0);
+            context.function.set(element.function);
+            context.executable.set(element.executable.map(Executable::head));
+            let environment = element
+                .function
+                .and_then(as_ecmascript_function_object)
+                .and_then(|function| function.environment());
+            context.lexical_environment.set(environment);
+            context
+        } else {
+            root.copy()
+        };
+        context.frame_initialized.set(false);
+        Self {
+            context,
+            root: element.execution_context,
+            depth: 0,
+        }
+    }
+}
+
+// SAFETY: The stack keeps the compiled function's frame.
+unsafe impl Trace for SuspendedFrame {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        self.context.trace(visitor);
+    }
+}
+
+/// The code that runs the compiled function's frame `root`, and the site it is suspended at, with the frame pointer of
+/// its JIT frame. `None` if the code was not compiled for a debugger.
+fn suspended_site<'a>(vm: &'a Vm, root: &ExecutionContext) -> Option<(&'a JitCode, Site<'a>, u64)> {
+    let code = executable_of(root)
+        .jit_code(vm)
+        .expect("a frame suspended in JIT code has it attached");
+    let frame_pointer = frame_pointer_from_low_half(root.jit_frame_pointer_low_half.get());
+    let site = code.site(code.debug_site_index_of_frame(frame_pointer)?);
+    assert_eq!(site.kind(), SiteKind::Suspended);
+    Some((code, site, frame_pointer))
+}
+
+/// How many of the last frames of `stack_trace`, which ends with a compiled function's frame, copy_suspended_frames()
+/// copies. `None` if it has none to copy: the code was not compiled for a debugger, or is not suspended at a site that
+/// describes these frames.
+pub fn suspended_frame_count(vm: &Vm, stack_trace: &[StackTraceElement]) -> Option<usize> {
+    let root = stack_trace.last()?;
+    let (code, site, _) = suspended_site(vm, frame_of(root.execution_context))?;
+    let frame_count = site.frame_count();
+    let frames = &stack_trace[stack_trace.len().checked_sub(frame_count)?..];
+    frames
+        .iter()
+        .zip(site.frames())
+        .all(|(frame, frame_state)| {
+            frame.executable == Some(code.snapshot_executable(frame_state.executable()).executable)
+        })
+        .then_some(frame_count)
+}
+
+/// Copies the frames of the inlined calls that the code running `root` is suspended in, innermost first, and then the
+/// compiled function's frame, for a debugger. `None` if the code was not compiled for a debugger.
+pub fn copy_suspended_frames<'d>(
+    vm: &Vm,
+    root: NonNull<ExecutionContext>,
+    defer_gc: &'d DeferGc<'_>,
+) -> Option<Deferred<'d, Vec<SuspendedFrame>>> {
+    let (code, site, frame_pointer) = suspended_site(vm, frame_of(root))?;
+    let mut dump = RegisterDump::in_jit_frame(code, frame_pointer);
+    dump.gprs[RegisterDump::FRAME_POINTER] = frame_pointer;
+    let mut values = SiteValues::new(vm, code, root, site, &dump, defer_gc);
+    values.remember = true;
+    let frame_count = site.frame_count();
+    let mut frames = defer_gc.cover(Vec::<SuspendedFrame>::with_capacity(frame_count));
+    for depth in 0..frame_count {
+        let frame_state = site.frame(frame_count - 1 - depth);
+        let context = match frames.last() {
+            None => frame_of(root).copy(),
+            Some(caller) => {
+                let caller_frame_state = site.frame(frame_count - depth);
+                let linkage = call_linkage(&executable_of(&caller.context), caller_frame_state);
+                let function = values.function(code, frame_state);
+                new_frame_outside_stack(
+                    &caller.context,
+                    function,
+                    code.snapshot_executable(frame_state.executable()).executable,
+                    linkage,
+                )
+            }
+        };
+        let destination = Destination::NotWrittenYet;
+        write_frame_state(&context, frame_state, &mut values, destination, depth);
+        code.write_assigned_slots(root.as_ptr(), depth, frame_state, &context, destination);
+        context.program_counter.set(frame_state.pc());
+        if depth != 0 {
+            sync_this_value(&context);
+        }
+        frames.push(SuspendedFrame { context, root, depth });
+    }
+    // NB: The code knows nothing of the objects that were created here, so it leaves once it continues, with them.
+    if code.has_materialized_objects(root.as_ptr()) {
+        super::debugging::leave_code(vm, executable_of(frame_of(root)));
+    }
+    frames.reverse();
+    Some(frames)
+}
+
+/// A frame like those push_frame() pushes, which is not on the interpreter stack.
+fn new_frame_outside_stack(
+    caller: &ExecutionContext,
+    callee: InlinedFunction,
+    executable: Gc<Executable>,
+    linkage: CallLinkage,
+) -> OwnedExecutionContext {
+    let (function, formal_parameter_count) = match callee {
+        InlinedFunction::Ecmascript(callee) => (callee.as_function_object_gc(), callee.formal_parameter_count()),
+        InlinedFunction::Builtin(callee) => (
+            callee.as_function_object_gc(),
+            callee.shared_data().formal_parameter_count(),
+        ),
+    };
+    let frame = OwnedExecutionContext::create(
+        executable.registers_and_locals_count(),
+        executable.constant_count(),
+        linkage.passed_argument_count.max(formal_parameter_count),
+    );
+    frame.set_arguments(&[]);
+    frame.passed_argument_count.set(linkage.passed_argument_count);
+    frame.function.set(Some(function));
+    frame.executable.set(Some(Executable::head(executable)));
+    match callee {
+        InlinedFunction::Ecmascript(callee) => {
+            assert!(!callee.function_environment_needed());
+            let environment = callee.environment();
+            frame.lexical_environment.set(environment);
+            frame.variable_environment_in_frame.set(environment);
+            if linkage.is_super_call {
+                frame.new_target.set(caller.new_target.get());
+            } else if linkage.is_construct {
+                frame.new_target.set(Value::from_object(callee.upcast::<Object>()));
+            }
+        }
+        InlinedFunction::Builtin(_) => frame.lexical_environment.set(caller.lexical_environment.get()),
+    }
+    frame
+}
+
+/// Assigns `value` to `slot` of `frame`, whose copy has it already, for a debugger: the frame leaves compiled code with
+/// it once the code it is suspended in returns.
+pub fn assign_in_suspended_frame(vm: &Vm, frame: &SuspendedFrame, slot: u32, value: Value) {
+    let root = frame_of(frame.root);
+    let Some((code, site, _)) = suspended_site(vm, root) else {
+        return;
+    };
+    let frame_state = site.frame(site.frame_count() - 1 - frame.depth);
+    code.assign_slot(frame.root.as_ptr(), frame.depth, frame_state, slot, value);
+    super::debugging::leave_code(vm, executable_of(root));
 }

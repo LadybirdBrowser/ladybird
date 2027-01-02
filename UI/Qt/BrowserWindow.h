@@ -210,6 +210,8 @@ public:
     void update_extension_side_panel_header();
     void set_extension_side_panel_visible(ExtensionSidePanel&, bool);
     void close_extension_side_panel(ExtensionSidePanel&);
+    // The views of the extensions' side panels and of the developer tools of the tabs, which follow the window as well.
+    void for_each_view_beside_a_page(Function<void(WebContentView&)> const&);
     TabWidget& tab_widget() const { return *m_tabs_container; }
     WindowToolbar& toolbar() const { return m_tabs_container->toolbar(); }
     BookmarksBar& bookmarks_bar() const { return m_tabs_container->bookmarks_bar(); }
@@ -312,6 +314,8 @@ public:
 
     // Returns the rect made no larger than the bounds, and moved to be inside them.
     static QRect rect_fitted_into(QRect, QRect const& bounds);
+    // The display that a window was on may be gone, so this moves the rect to a screen that is there.
+    static QRect rect_fitted_into_its_screen(QRect);
     void place_popup_window(Web::HTML::WebViewHints const&, QScreen const& opener_screen);
     bool close_tab_for_extension(int index);
     // Opens the window that a page asked for with window.open(), for the view of the page in it.

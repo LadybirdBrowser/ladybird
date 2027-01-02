@@ -22,17 +22,22 @@ use super::record_fields::visit_command_fields;
 use super::recorder::{RecordNotes, RecordOrigin};
 use super::storage::{ChunkIndexInList, DisplayListStorage};
 use crate::css::style::tree::StyleNodeID;
+use crate::dom::box_description::{BoxOwner, owner_of_box};
 use crate::dom::entry_node::EntryHost;
 use crate::layout::LayoutNodeArena;
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::drawn_image::DrawnImage;
 use crate::painting::dump::{push_affine_transform, push_float_rect};
 use crate::painting::paint_read::PaintRead;
+use crate::painting::replaced_paint_facts::{ReplacedPaintFacts, VideoPaintFacts};
 use crate::painting::vector_image_records::display_list_holding_vector_image_records;
 use crate::painting::visual_context::VisualContextTreeDump;
 use crate::painting::visual_context::dump::{DumpedNode, SlotKind, tree_section_text};
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
+use libcompositing_rust::ipc_types::{
+    Web_CompositorLayerNode as CompositorLayerNode, Web_CompositorLayerNodeKind as CompositorLayerNodeKind,
+};
 use libcompositing_rust::visual_context::CompositorScrollTable;
 use libgfx_rust::path::Path;
 use libgfx_rust::{FloatPoint, FloatRect, IntRect, IntSize};
@@ -95,19 +100,19 @@ fn describe_font(font: &libgfx_rust::font::FontHandle) -> String {
     )
 }
 
+#[derive(Default)]
 struct VisualContextNodeOwners {
     spatial: HashMap<u32, NodeSlotId>,
     clip: HashMap<u32, NodeSlotId>,
     effect: HashMap<u32, NodeSlotId>,
+    canvases: HashMap<u64, NodeSlotId>,
+    videos: HashMap<u64, NodeSlotId>,
+    nested_contexts: HashMap<u64, NodeSlotId>,
 }
 
 impl VisualContextNodeOwners {
     fn collect(arena: &LayoutNodeArena, viewport: NodeSlotId) -> Self {
-        let mut owners = Self {
-            spatial: HashMap::new(),
-            clip: HashMap::new(),
-            effect: HashMap::new(),
-        };
+        let mut owners = Self::default();
         owners.spatial.insert(VISUAL_VIEWPORT_NODE_INDEX.0, viewport);
         owners
             .spatial
@@ -125,6 +130,20 @@ impl VisualContextNodeOwners {
                     owners.effect.insert(effect.0, slot);
                 }
             });
+            match arena.replaced_paint_facts(slot) {
+                Some(ReplacedPaintFacts::Canvas(facts)) => {
+                    owners.canvases.insert(facts.canvas_id, slot);
+                }
+                Some(ReplacedPaintFacts::Video(VideoPaintFacts::VideoFrame(Some(facts)))) => {
+                    owners.videos.insert(facts.sink_handle, slot);
+                }
+                Some(ReplacedPaintFacts::NavigableContainer(facts)) => {
+                    if let Some(context_id) = facts.composited_context_id {
+                        owners.nested_contexts.insert(context_id, slot);
+                    }
+                }
+                _ => {}
+            }
             pending.extend(arena.children(slot));
         }
         owners
@@ -136,6 +155,18 @@ impl VisualContextNodeOwners {
             SlotKind::Clip => self.clip.get(&index).copied(),
             SlotKind::Effect => self.effect.get(&index).copied(),
         }
+    }
+
+    fn owner_of_layer_node(&self, node: &CompositorLayerNode) -> Option<NodeSlotId> {
+        let index_in_tree = || u32::try_from(node.id).ok();
+        match node.kind {
+            CompositorLayerNodeKind::Spatial => self.spatial.get(&index_in_tree()?),
+            CompositorLayerNodeKind::Effect => self.effect.get(&index_in_tree()?),
+            CompositorLayerNodeKind::Canvas => self.canvases.get(&node.id),
+            CompositorLayerNodeKind::Video => self.videos.get(&node.id),
+            CompositorLayerNodeKind::NestedContext => self.nested_contexts.get(&node.id),
+        }
+        .copied()
     }
 }
 
@@ -196,54 +227,76 @@ fn viewport_row(host: &DocumentHost, read: &BegunRead) -> NodeSlotId {
 #[repr(C)]
 pub struct FfiVisualContextNodeOwnerCallbacks {
     context: *mut c_void,
-    /// Takes the description of the owner of the node at `position` among the nodes asked of.
-    take_owner: extern "C" fn(context: *mut c_void, position: usize, bytes: *const u8, byte_count: usize),
+    /// Takes the owner of the node at `position` among the nodes asked of.
+    take_owner: extern "C" fn(context: *mut c_void, position: usize, owner: FfiVisualContextNodeOwner),
+}
+
+/// A node that a compositor layer can be traced back to the page by.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct FfiCompositorLayerNode {
+    /// As Web::CompositorLayerNodeKind numbers it.
+    pub kind: u8,
+    pub id: u64,
+}
+
+/// The texts are UTF-8, and lent for the call.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct FfiVisualContextNodeOwner {
+    pub description: *const u8,
+    pub description_byte_count: usize,
+    pub element: *const u8,
+    pub element_byte_count: usize,
+    pub dom_node_id: i64,
 }
 
 impl FfiVisualContextNodeOwnerCallbacks {
-    fn take_owner(&self, _: &MainThread, description: &str, position: usize) {
-        // The C++ host copies the description it takes synchronously.
-        (self.take_owner)(self.context, position, description.as_ptr(), description.len());
+    fn take_owner(&self, _: &MainThread, owner: &BoxOwner, position: usize) {
+        // The C++ host copies the texts it takes synchronously.
+        let owner = FfiVisualContextNodeOwner {
+            description: owner.description.as_ptr(),
+            description_byte_count: owner.description.len(),
+            element: owner.element.as_ptr(),
+            element_byte_count: owner.element.len(),
+            dom_node_id: owner.dom_node_id,
+        };
+        (self.take_owner)(self.context, position, owner);
     }
 }
 
-/// Describes the boxes that own the nodes of the visual context tree of `host`'s document, prepared up to date, that
-/// `spatial_node_indices` and then `effect_node_indices` name: `take_owner` gets the description of each live owner,
-/// by the position of its node among those asked of. Answers the structural epoch of the tree, or zero where the
-/// document has none, when nothing is described.
+/// Describes the boxes that own `nodes`, which are of the visual context tree of `host`'s document, prepared up to date,
+/// or which its boxes show: `take_owner` gets each live owner, by the position of its node among those asked of. Answers
+/// the structural epoch of the tree, or zero where the document has none, when nothing is described.
 ///
 /// # Safety
 ///
-/// `host` must be a live document host, on its document's thread. Each pointer and count of indices must make a
-/// valid slice for this call, `document` must be the live document of `host`, and the callbacks are called
-/// synchronously.
+/// `host` must be a live document host, on its document's thread. `nodes` and `node_count` must make a valid slice for
+/// this call, `document` must be the live document of `host`, and the callbacks are called synchronously.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn painting_describe_owners_of_visual_context_nodes(
     document: &crate::dom::node::NodeCell,
     host: EntryHost<'_>,
     read: &crate::render_state::BegunRead,
-    spatial_node_indices: *const u32,
-    spatial_node_count: usize,
-    effect_node_indices: *const u32,
-    effect_node_count: usize,
+    nodes: *const FfiCompositorLayerNode,
+    node_count: usize,
     callbacks: FfiVisualContextNodeOwnerCallbacks,
 ) -> u64 {
-    let (main_thread, host) = host.enter();
+    let (mut main_thread, host) = host.enter();
     let document = crate::dom::node_ref::NodeRef::from_cell(document, &main_thread);
     // SAFETY: As above.
     let Some(visual_context_tree) = (unsafe { crate::painting::ffi::main_visual_context_tree(host, read) }) else {
         return 0;
     };
     // SAFETY: Guaranteed by the entry point's contract.
-    let slice_of = |indices: *const u32, count: usize| unsafe { ak::slice_from_raw_parts(indices, count) }.to_vec();
-    let nodes: Vec<(SlotKind, u32)> = slice_of(spatial_node_indices, spatial_node_count)
-        .into_iter()
-        .map(|index| (SlotKind::Spatial, index))
-        .chain(
-            slice_of(effect_node_indices, effect_node_count)
-                .into_iter()
-                .map(|index| (SlotKind::Effect, index)),
-        )
+    let nodes: Vec<Option<CompositorLayerNode>> = unsafe { ak::slice_from_raw_parts(nodes, node_count) }
+        .iter()
+        .map(|node| {
+            Some(CompositorLayerNode {
+                kind: layer_node_kind(node.kind)?,
+                id: node.id,
+            })
+        })
         .collect();
     let live_owners = crate::painting::ffi::read_arena(
         host,
@@ -253,21 +306,33 @@ pub unsafe extern "C" fn painting_describe_owners_of_visual_context_nodes(
             let owners = VisualContextNodeOwners::collect(arena, viewport);
             nodes
                 .into_iter()
-                .map(|(kind, index)| {
+                .map(|node| {
                     owners
-                        .owner(kind, index)
+                        .owner_of_layer_node(&node?)
                         .filter(|&owner| owner != NodeSlotId::INVALID && arena.slot_is_live(owner))
                 })
                 .collect::<Vec<_>>()
         },
     );
     for (position, owner) in live_owners.into_iter().enumerate() {
+        let owner = owner.and_then(|owner| owner_of_box(&mut main_thread, document, host, read, owner));
         if let Some(owner) = owner {
-            let description = crate::dom::box_description::describe_box(&main_thread, document, host, read, owner);
-            callbacks.take_owner(&main_thread, &description, position);
+            callbacks.take_owner(&main_thread, &owner, position);
         }
     }
     visual_context_tree.structural_epoch
+}
+
+fn layer_node_kind(number: u8) -> Option<CompositorLayerNodeKind> {
+    [
+        CompositorLayerNodeKind::Spatial,
+        CompositorLayerNodeKind::Effect,
+        CompositorLayerNodeKind::Canvas,
+        CompositorLayerNodeKind::Video,
+        CompositorLayerNodeKind::NestedContext,
+    ]
+    .into_iter()
+    .find(|kind| *kind as u8 == number)
 }
 
 /// The dump of the display list that `host`'s document recorded last, with the nodes it names of the document's visual

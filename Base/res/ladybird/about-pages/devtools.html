@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta
+            http-equiv="Content-Security-Policy"
+            content="default-src 'none'; script-src resource:; style-src resource:; img-src resource: data:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
+        />
+        <title>Developer tools</title>
+        <link rel="stylesheet" href="resource://ladybird/ladybird.css" />
+        <link rel="stylesheet" href="resource://ladybird/about-pages/webui.css" />
+        <link rel="stylesheet" href="resource://ladybird/about-pages/devtools/devtools.css" />
+        <link rel="modulepreload" href="resource://ladybird/about-pages/devtools/debugger.js" />
+        <link rel="modulepreload" href="resource://ladybird/about-pages/devtools/protocol.js" />
+        <link rel="modulepreload" href="resource://ladybird/about-pages/devtools/target.js" />
+        <link rel="modulepreload" href="resource://ladybird/about-pages/devtools/dom.js" />
+        <link rel="modulepreload" href="resource://ladybird/about-pages/devtools/grip.js" />
+        <link rel="modulepreload" href="resource://ladybird/about-pages/devtools/tree.js" />
+        <link rel="modulepreload" href="resource://ladybird/about-pages/devtools/virtual-list.js" />
+        <script src="resource://ladybird/about-pages/devtools/main.js" type="module"></script>
+    </head>
+    <body>
+        <!-- The same areas as the ones that main.js makes, so the first frame has the final layout. -->
+        <header class="bar"></header>
+        <div></div>
+        <div class="prompt mono"></div>
+    </body>
+</html>

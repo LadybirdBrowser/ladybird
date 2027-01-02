@@ -1618,11 +1618,15 @@ impl ContextPresenting {
         env.paint(target, PaintingResources::Overlays, false, None, |mut canvas| {
             frame_inputs.overlays.paint(&mut canvas);
         });
-        let Some(layer_overlay_frame) = self.layer_overlay.latest_frame() else {
+        let Some(layer_overlay_records) = self
+            .layer_overlay
+            .latest_frame()
+            .and_then(|layer_overlay_frame| layer_overlay_frame.records.as_ref())
+        else {
             return;
         };
         env.paint(target, PaintingResources::Overlays, false, None, |mut canvas| {
-            layer_overlay_frame.records.paint(&mut canvas);
+            layer_overlay_records.paint(&mut canvas);
         });
     }
 

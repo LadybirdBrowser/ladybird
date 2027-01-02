@@ -548,14 +548,21 @@ fn verify_nodes<'w>(graph: &Graph, places: &[Option<Place>], work: &'w Zone) -> 
     errors.finish()
 }
 
-/// Checks that frame states list each slot once.
+/// Checks that frame states list each slot once, except for the slots that code compiled for a debugger lists with their
+/// old values as well (see `FrameState::in_frame`).
 fn verify_frame_states<'w>(graph: &Graph, work: &'w Zone) -> Result<(), DebugText<'w>> {
     let mut errors = Errors::new_in(work);
     let mut slots = ZoneVec::new_in(work);
     for (index, frame_state) in graph.frame_states.iter().enumerate() {
         slots.clear();
         slots.extend(frame_state.values.iter().map(|(slot, _)| *slot));
-        slots.extend_from_slice(&frame_state.in_frame);
+        let old_values = slots.clone();
+        slots.extend(
+            frame_state
+                .in_frame
+                .iter()
+                .filter(|slot| !graph.is_debuggable || !old_values.contains(slot)),
+        );
         slots.sort_unstable();
         if slots.windows(2).any(|pair| pair[0] == pair[1]) {
             write!(errors, "fs{index} lists a slot more than once");

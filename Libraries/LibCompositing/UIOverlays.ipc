@@ -29,6 +29,13 @@ struct Compositing::PictureInPictureControlsState {
     Optional<Compositing::PictureInPictureControl> hovered_control;
 }
 
+[Equatable, RustDerive=Eq+Default]
+struct Compositing::CompositorLayerName {
+    u64 layer_id;
+    // MAXIMUM_COMPOSITOR_LAYER_NAME_SIZE in UIOverlays.h.
+    [MaxBytes=1024] String name;
+}
+
 [Equatable, RustDerive=Default]
 struct Compositing::CompositorLayersOverlayState {
     Optional<String> font_family;
@@ -38,6 +45,14 @@ struct Compositing::CompositorLayersOverlayState {
     Optional<u64> hovered_layer_id;
     // Each new value zeroes the counts of tiles rastered.
     u64 raster_count_reset_generation;
+    // What is drawn over the page besides the layers selected and hovered. With nothing to draw, the layers are only
+    // described.
+    bool shows_borders;
+    bool shows_tiles;
+    bool flashes_rastered_tiles;
+    Vector<u64> ids_of_layers_described_with_tiles;
+    // What the overlay calls a layer. One that is not here has the name the compositor gives it.
+    Vector<Compositing::CompositorLayerName> layer_names;
 }
 
 // What the browser draws over a context's page, on top of anything the page draws, with each overlay the view has

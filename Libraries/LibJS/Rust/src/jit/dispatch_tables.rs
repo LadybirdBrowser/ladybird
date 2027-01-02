@@ -56,25 +56,22 @@ fn mixed_dispatch_table(use_profiling: impl Fn(&str) -> bool) -> Box<DispatchTab
 }
 
 impl JitState {
-    /// The dispatch table the interpreter runs the frames of executables in each tier with, with the plain handlers for
-    /// the tiers whose tables are not built.
+    /// The dispatch table the interpreter runs the frames of executables in `tier` with, or the one with the plain
+    /// handlers if the table of the tier is not built.
     ///
     /// NB: Executables only move to the warming up and unprofiled tiers while the JIT collects feedback, which builds
     ///     their tables.
-    pub fn dispatch_tables(&self) -> impl Iterator<Item = (InterpreterTier, *const c_void)> {
+    pub fn dispatch_table(&self, tier: InterpreterTier) -> *const c_void {
         let mixed_table = |table: &Option<Box<DispatchTable>>| {
             table
                 .as_deref()
                 .map_or(plain_dispatch_table(), |table| table.as_ptr().cast())
         };
-        InterpreterTier::ALL.into_iter().map(move |tier| {
-            let table = match tier {
-                InterpreterTier::Plain => plain_dispatch_table(),
-                InterpreterTier::WarmingUp => mixed_table(&self.warming_up_dispatch_table),
-                InterpreterTier::Unprofiled => mixed_table(&self.unprofiled_dispatch_table),
-                InterpreterTier::Profiling => profiling_dispatch_table(),
-            };
-            (tier, table)
-        })
+        match tier {
+            InterpreterTier::Plain => plain_dispatch_table(),
+            InterpreterTier::WarmingUp => mixed_table(&self.warming_up_dispatch_table),
+            InterpreterTier::Unprofiled => mixed_table(&self.unprofiled_dispatch_table),
+            InterpreterTier::Profiling => profiling_dispatch_table(),
+        }
     }
 }

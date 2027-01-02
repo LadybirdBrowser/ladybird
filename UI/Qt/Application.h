@@ -217,6 +217,8 @@ public:
 
     // The page that the user looks at, in the current tab of the active window, or in a window of an extension.
     WebContentView* active_view() const;
+    // The window that shows the view in one of its tabs, if any.
+    BrowserWindow* window_of_view(u64 view_id) const;
 
     // Runs the browser's shortcut for a key that the page in a view got first and left to the browser. The document is
     // the one that the view showed as the key was pressed.
@@ -228,7 +230,13 @@ public:
     };
     Optional<ShortcutAfterPage const&> shortcut_after_page() const;
 
-    Tab* active_tab() const { return m_active_window ? m_active_window->current_tab() : nullptr; }
+    // The current tab of the active window, or the tab that the window of developer tools that the user is in inspects.
+    Tab* active_tab() const;
+    // Brings the inspected tab to the front for a command that is about its window, if the user is in a window of developer
+    // tools.
+    void leave_devtools_window() const;
+    // Whether the page in the view says which of the application's actions are enabled.
+    bool actions_follow_view(RemoteView const&) const;
     void update_reopen_recently_closed_actions() const;
     void update_actions_for_active_view() const;
     void update_vertical_tabs_action() const;
@@ -241,6 +249,7 @@ public:
     void add_global_application_actions(QWidget& parent);
     QSet<QKeySequence> shortcuts_for_window(QWidget const& window) const;
     void add_extension_window_actions(QWidget& parent);
+    void add_devtools_window_actions(QWidget& parent);
 
     QMenu* bookmarks_menu() const { return m_bookmarks_menu; }
     QMenu* history_menu() const { return m_history_menu; }
@@ -311,7 +320,7 @@ private:
     void update_page_snapshot_menu();
 
     void update_review_crash_reports_action();
-    void update_devtools_action(bool enabled);
+    void update_allow_remote_debugging_action(bool enabled);
     void update_website_color_scheme_actions();
 
     void ask_next_window_to_close_for_private_session_restart();
@@ -348,7 +357,6 @@ private:
     Tab* activate_tab_with_url(URL::URL const&, URL::ExcludeFragment) const;
     void activate_or_open_tab_with_url(URL::URL const&);
 
-    BrowserWindow* window_of_view(u64 view_id) const;
     struct NewTabTarget {
         BrowserWindow* window;
         Tab* opener;
@@ -540,7 +548,10 @@ private:
     QAction* m_select_all_action { nullptr };
 
     QAction* m_view_source_action { nullptr };
-    QAction* m_toggle_devtools_action { nullptr };
+    QAction* m_toggle_developer_tools_action { nullptr };
+    QAction* m_select_element_action { nullptr };
+    QAction* m_toggle_console_action { nullptr };
+    QAction* m_allow_remote_debugging_action { nullptr };
     QAction* m_open_task_manager_action { nullptr };
 
     QAction* m_show_compositor_layers_action { nullptr };

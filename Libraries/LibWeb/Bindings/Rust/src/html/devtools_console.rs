@@ -19,6 +19,7 @@ use libjs_rust::api::{
     Trace, Utf16View, Value, Vm, new_object_environment,
 };
 use libweb_rust::dom::bindings::{self as dom_bindings, InvalidSelectors};
+use libweb_rust::dom::devtools_requests::RequestError;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
 
@@ -32,9 +33,12 @@ use crate::dom::document::CppDocument;
 use crate::dom::document_or_shadow_root::invalid_selectors;
 use crate::html::devtools_object_table::{
     DebuggerObjectProperties, DebuggerValue, LoggedObjects, OwnedObjectTable, PropertiesError, compact_text,
-    preview_text,
+    error_summary, preview_text,
 };
+use crate::html::exception_reporting::extract_error_information;
+use crate::html::navigable::CppNavigable;
 use crate::html::running_scripts::run_a_classic_script;
+use crate::html::script_debugger::with_objects_of_pause;
 use crate::webdriver::json::{ErrorSlot, Json, JsonBuilder, JsonCloneSteps, JsonObject, json_clone_steps};
 
 /// Where a console message goes, as HTML/Scripting/DevToolsConsole.cpp names it.
@@ -180,7 +184,35 @@ fn stack_frame<'a>(
     }
 }
 
+/// Where the script that logs a message does so.
+struct CallLocation {
+    file: String,
+    line: usize,
+    column: usize,
+}
+
+impl CallLocation {
+    fn of_running_script(vm: &Vm) -> Option<Self> {
+        let range = vm.innermost_source_range()?;
+        Some(Self {
+            file: utf8_of(Utf16View::of_string(range.filename())),
+            line: range.start.line as usize,
+            column: range.start.column as usize,
+        })
+    }
+
+    fn frame(&self) -> StackFrame<'_> {
+        stack_frame(None, Some(&self.file), Some(self.line), Some(self.column))
+    }
+}
+
 impl DevToolsConsole {
+    fn serialize_value_into(&self, vm: &Vm, value: Value, result: &DebuggerValue) {
+        with_temporary_execution_context(self.binding_object.shape().realm(), || {
+            self.object_table.serialize_value_into(vm, value, result);
+        });
+    }
+
     fn send_log(
         &self,
         level: ConsoleLogLevel,
@@ -359,24 +391,18 @@ fn content_script_printer<'vm>(
             return Ok(Value::UNDEFINED);
         }
     };
-    let range = vm.innermost_source_range();
-    let filename = range
-        .as_ref()
-        .map(|range| utf8_of(Utf16View::of_string(range.filename())));
-    let location = range.as_ref().map(|range| {
-        stack_frame(
-            None,
-            filename.as_deref(),
-            Some(range.start.line as usize),
-            Some(range.start.column as usize),
-        )
-    });
+    let location = CallLocation::of_running_script(vm);
     let level = if level == ConsoleLogLevel::Table {
         ConsoleLogLevel::Log
     } else {
         level
     };
-    console.send_log(level, Destination::BufferAndClient, arguments, location.as_ref());
+    console.send_log(
+        level,
+        Destination::BufferAndClient,
+        arguments,
+        location.as_ref().map(CallLocation::frame).as_ref(),
+    );
     Ok(Value::UNDEFINED)
 }
 
@@ -401,7 +427,15 @@ fn printer<'vm>(
             crate::html::debug_output::output_debug_message(log_level, Utf16View::of_string(&group.label));
             if let Some(devtools_console) = devtools_console {
                 let label = Utf16View::of_string(&group.label).to_wtf8();
-                devtools_console.send_log(log_level, Destination::BufferAndClient, vec![Json::String(label)], None);
+                let location = CallLocation::of_running_script(vm);
+                let location = location.as_ref().map(CallLocation::frame);
+                let location = location.as_ref();
+                devtools_console.send_log(
+                    log_level,
+                    Destination::BufferAndClient,
+                    vec![Json::String(label)],
+                    location,
+                );
             }
             return Ok(Value::UNDEFINED);
         }
@@ -438,7 +472,10 @@ fn printer<'vm>(
         if is_table {
             buffered_arguments.push(Json::string("Object"));
         } else if value.is_object() && element_summary(value).is_none() {
-            buffered_arguments.push(Json::string(value.as_object().class().class_name()));
+            buffered_arguments.push(
+                error_summary(vm, value.as_object())
+                    .map_or_else(|| Json::string(value.as_object().class().class_name()), Json::String),
+            );
         } else {
             buffered_arguments.push(serialized);
         }
@@ -455,12 +492,15 @@ fn printer<'vm>(
         return Ok(Value::UNDEFINED);
     };
 
+    let location = CallLocation::of_running_script(vm);
+    let location = location.as_ref().map(CallLocation::frame);
+
     // The history keeps primitive values and object summaries, without retaining objects or their properties.
     devtools_console.send_log(
         if is_table { ConsoleLogLevel::Log } else { log_level },
         Destination::BufferOnly,
         buffered_arguments,
-        None,
+        location.as_ref(),
     );
 
     // A DevTools client that takes the messages gets grips for the objects instead, which it may expand.
@@ -475,7 +515,12 @@ fn printer<'vm>(
     } else {
         devtools_console.logged_objects.serialize_message_arguments(vm, &values)
     };
-    devtools_console.send_log(log_level, Destination::ClientOnly, serialized_arguments, None);
+    devtools_console.send_log(
+        log_level,
+        Destination::ClientOnly,
+        serialized_arguments,
+        location.as_ref(),
+    );
     Ok(Value::UNDEFINED)
 }
 
@@ -780,8 +825,44 @@ pub unsafe extern "C" fn web_html_devtools_console_attach(console: NonNull<c_voi
         .set_client(devtools_console.client);
 }
 
-/// Runs the HTML::ClassicScript of the console input with a with-scope over the helpers, and serializes its result into
-/// `result`. Returns whether the script completed normally.
+/// What becomes of an exception that console input does not catch.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UncaughtInputException {
+    /// The page is told of it, as of an exception of a script of its own.
+    Report,
+    /// Only the console that asked for the input to run is told of it.
+    Return,
+}
+
+/// Runs the HTML::ClassicScript of the console input with a with-scope over the helpers, and serializes its result
+/// into `result`.
+fn run_input(
+    vm: &Vm,
+    devtools_console: &DevToolsConsole,
+    script: NonNull<c_void>,
+    uncaught_exception: UncaughtInputException,
+    result: &DebuggerValue,
+) -> ThrowCompletionOr<()> {
+    let realm = devtools_console.binding_object.shape().realm();
+    let with_scope = new_object_environment(
+        vm,
+        devtools_console.binding_object,
+        true,
+        Some(realm.global_environment().upcast()),
+    );
+    let value = run_a_classic_script(
+        vm,
+        script,
+        uncaught_exception == UncaughtInputException::Return,
+        Some(with_scope.upcast()),
+    )?;
+    devtools_console.most_recent_result.set(value);
+    devtools_console.serialize_value_into(vm, value, result);
+    Ok(())
+}
+
+/// Runs the HTML::ClassicScript of the console input, and serializes its result into `result`. Returns whether the
+/// script completed normally. An exception it does not catch is reported to the page.
 ///
 /// # Safety
 ///
@@ -792,24 +873,39 @@ pub unsafe extern "C" fn web_html_devtools_console_run_input(
     script: NonNull<c_void>,
     result: &DebuggerValue,
 ) -> bool {
-    let vm = Vm::of_this_thread();
     // SAFETY: Guaranteed by the caller.
     let devtools_console = unsafe { console_from_abi(console) };
-    let realm = devtools_console.binding_object.shape().realm();
-    let with_scope = new_object_environment(
-        vm,
-        devtools_console.binding_object,
-        true,
-        Some(realm.global_environment().upcast()),
-    );
-    let Ok(value) = run_a_classic_script(vm, script, false, Some(with_scope.upcast())) else {
-        return false;
-    };
-    devtools_console.most_recent_result.set(value);
-    with_temporary_execution_context(realm, || {
-        devtools_console.object_table.serialize_value_into(vm, value, result);
-    });
-    true
+    let vm = Vm::of_this_thread();
+    run_input(vm, &devtools_console, script, UncaughtInputException::Report, result).is_ok()
+}
+
+/// Runs the HTML::ClassicScript of the console input, and serializes into `result` its result, or the exception it did
+/// not catch or that parsing it gave. Returns whether the script completed normally, and otherwise writes the text of
+/// the exception, which the caller adopts.
+///
+/// # Safety
+///
+/// `console` must be a live DevToolsConsole cell, and `exception_message` must be writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_devtools_console_evaluate_input(
+    console: NonNull<c_void>,
+    script: NonNull<c_void>,
+    result: &DebuggerValue,
+    exception_message: *mut usize,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let devtools_console = unsafe { console_from_abi(console) };
+    let vm = Vm::of_this_thread();
+    match run_input(vm, &devtools_console, script, UncaughtInputException::Return, result) {
+        Ok(()) => true,
+        Err(exception) => {
+            devtools_console.serialize_value_into(vm, exception.value(), result);
+            let information = extract_error_information(vm, exception.value());
+            // SAFETY: Guaranteed by the caller.
+            unsafe { exception_message.write(information.message.into_raw()) };
+            false
+        }
+    }
 }
 
 /// Whether DevTools may expand the object of the ID in the console.
@@ -850,6 +946,71 @@ pub unsafe extern "C" fn web_html_devtools_console_object_properties(
             .properties_for_object(vm, object_id, result)
     })
     .unwrap_or(PropertiesError::UnknownObject)
+}
+
+/// The most entries of an object that one answer has.
+const MAXIMUM_ENTRY_COUNT: usize = 1000;
+
+/// What the Map or the Set with the ID "objectId" holds, from the entry at the index "start" on, and how many entries it
+/// has. The object is one of a console of the page whose top-level document is `document`, or of the pause of the
+/// debugger, which "scope" tells.
+pub(crate) fn object_entries(
+    vm: &Vm,
+    document: &NodeCell,
+    request: &serde_json::Value,
+) -> Result<serde_json::Value, RequestError> {
+    let integer = |name: &str| request.get(name).and_then(serde_json::Value::as_u64);
+    let object_id = integer("objectId").ok_or(RequestError::InvalidRequest)?;
+    let index = |name: &str| integer(name).and_then(|index| usize::try_from(index).ok()).unwrap_or(0);
+    let (start, count) = (index("start"), index("count").min(MAXIMUM_ENTRY_COUNT));
+
+    let entries = if request.get("scope").and_then(serde_json::Value::as_str) == Some("pause") {
+        with_objects_of_pause(|vm, objects| objects.entries_of_object(vm, object_id, start, count)).flatten()
+    } else {
+        // NB: An object of a console result is in the top-level document's console, but a logged one is in the console of
+        //     whichever document logged it.
+        // SAFETY: The caller lends a live Document.
+        let top_level_document = unsafe { CppDocument::from_raw(core::ptr::from_ref(document).cast_mut().cast()) };
+        let navigables = top_level_document.descendant_navigables(vm);
+        let navigables = navigables.values();
+        let nested_documents = navigables
+            .iter()
+            .filter(|navigable| navigable.is_local())
+            .filter_map(CppNavigable::active_document);
+        core::iter::once(top_level_document)
+            .chain(nested_documents)
+            .filter_map(|document| devtools_console_of(document.as_ptr()))
+            .find_map(|console| {
+                let realm = console.binding_object.shape().realm();
+                with_temporary_execution_context(realm, || {
+                    console
+                        .logged_objects
+                        .entries_of_object(vm, object_id, start, count)
+                        .or_else(|| console.object_table.entries_of_object(vm, object_id, start, count))
+                })
+            })
+    };
+    entries
+        .map(|entries| json_value(&entries))
+        .ok_or(RequestError::NoSuchObject)
+}
+
+/// The same value for an answer to a request of DevTools.
+fn json_value(json: &Json) -> serde_json::Value {
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    match json {
+        Json::Null => serde_json::Value::Null,
+        Json::Boolean(boolean) => (*boolean).into(),
+        Json::Integer(integer) => (*integer).into(),
+        Json::Number(number) => (*number).into(),
+        Json::String(string) => text(string).into(),
+        Json::Array(items) => items.iter().map(json_value).collect(),
+        Json::Object(object) => object
+            .0
+            .iter()
+            .map(|(name, value)| (text(name), json_value(value)))
+            .collect(),
+    }
 }
 
 /// Lets go of the objects of the messages that the page logged.

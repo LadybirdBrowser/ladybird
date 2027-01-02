@@ -7,12 +7,14 @@
 //! What the developer tools have a document paint over its boxes: the box model of a highlighted node, and the tracks
 //! and lines of grid and flex containers. A document names the nodes by their unique IDs, which do not keep them alive.
 
-use super::box_description::describe_box;
 use super::entry_node::EntryNode;
 use super::highlight_states::HighlightReads;
+use super::node_core::NodeType;
 use super::node_directory::{node_from_unique_id, unique_id};
 use super::node_ref::NodeRef;
 use super::rare_extras::{ensure_rare_extras, rare_extras};
+use super::strings::FlyStringField;
+use crate::animations::bindings_api::pseudo_element_name;
 use crate::animations::timeline_source::row_of;
 use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
 use crate::layout::node_data::NodeSlotId;
@@ -24,6 +26,8 @@ use crate::stage::MainThread;
 use libgfx_rust::Color;
 use libsnapshot_rust::SnapshotInParts;
 use std::cell::{Cell, OnceCell, RefCell};
+
+const LONGEST_NAME_IN_LABEL: usize = 80;
 
 #[derive(Default)]
 struct InspectorOverlays {
@@ -185,15 +189,41 @@ fn highlight(
         rows.paintable_row_is_populated(row)
             .then(|| page_border_box_rect(rows, row).on_page())
     })?;
-    let description = describe_box(reads.main_thread, reads.document, reads.host, read, row);
+    let mut name = name_of(reads.main_thread, node);
+    if let Some(pseudo_element) = pseudo_element {
+        name.push_str("::");
+        name.push_str(pseudo_element_name(pseudo_element));
+    }
+    let rounded = |length: f64| (length * 100.0).round() / 100.0;
     Some(InspectorHighlight {
         paintable: row,
         label: format!(
-            "{description} {}x{} @ {},{}",
-            border_box.width.to_double(),
-            border_box.height.to_double(),
-            border_box.x.to_double(),
-            border_box.y.to_double()
+            "{name}  {} \u{d7} {}",
+            rounded(border_box.width.to_double()),
+            rounded(border_box.height.to_double())
         ),
     })
+}
+
+/// The name of a node as the author of a style sheet would select it.
+fn name_of(main_thread: &MainThread<'_>, node: NodeRef) -> String {
+    let Some(element) = node.read(main_thread).as_element() else {
+        return if node.node_type() == NodeType::TEXT_NODE {
+            "#text"
+        } else {
+            "#document"
+        }
+        .into();
+    };
+    let text_of = |name: &FlyStringField| String::from_utf16_lossy(&name.to_fly_string().to_utf16());
+    let mut name = text_of(element.local_name());
+    if let Some(id) = element.id() {
+        name.push('#');
+        name.push_str(&text_of(id));
+    }
+    for class_name in element.classes() {
+        name.push('.');
+        name.push_str(&text_of(class_name));
+    }
+    name.chars().take(LONGEST_NAME_IN_LABEL).collect()
 }

@@ -199,6 +199,8 @@ public:
 
     bool may_read_local_files() const { return m_isolation_key.has_value() && m_isolation_key->may_read_local_files(); }
     Optional<String> hosted_web_ui() const;
+    // The process must not have hosted anything yet.
+    void dedicate_to_web_ui(String host);
     // The UUID of the WebExtension whose pages the process has hosted. The process may load every file of that
     // extension. Site isolation gives such pages processes of their own, which host nothing else.
     Optional<String> hosted_extension_uuid() const;

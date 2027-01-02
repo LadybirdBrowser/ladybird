@@ -74,10 +74,6 @@ impl Vm {
         executable: Gc<Executable>,
         entry_point: u32,
     ) -> Result<Value, Value> {
-        if self.debugging_enabled() {
-            self.register_executable_with_debugger(executable);
-        }
-
         let context = NonNull::from(context_ref);
         let executable_ref: &Executable = &executable;
 
@@ -262,14 +258,6 @@ impl Vm {
         frame.caller_dst_raw.set(caller_dst_raw);
         self.head.running_execution_context.set(frame_pointer.as_ptr());
         self.return_to_caller_frame(Value::from_object(promise));
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn register_executable_with_debugger(&self, executable: Gc<Executable>) {
-        if let Some(debugger) = self.debugger() {
-            debugger.register_executable(executable);
-        }
     }
 
     #[cold]
@@ -673,25 +661,18 @@ impl Vm {
 
         if let Some(debugger) = self.debugger() {
             let mut exception_will_be_caught = false;
-            // The caller frame and return offset of the previous frame that runs an executable.
-            let mut previous_context: Option<(*mut ExecutionContext, u32)> = None;
-            self.for_each_execution_context_top_to_bottom(|context| {
-                let Some(executable) = context.executable.get() else {
+            let mut is_throwing_frame = true;
+            // NB: These include the frames of calls that JIT code inlined.
+            self.for_each_stack_frame_top_to_bottom(|frame| {
+                let Some(executable) = frame.executable else {
                     return ControlFlow::Continue(());
                 };
 
-                let mut context_program_counter = context.program_counter.get();
-                match previous_context {
-                    None => context_program_counter = program_counter,
-                    Some((caller_frame, caller_return_pc)) if core::ptr::eq(caller_frame, context) => {
-                        context_program_counter = caller_return_pc - 1;
-                    }
-                    Some(_) => {}
-                }
-                previous_context = Some((context.caller_frame.get(), context.caller_return_pc.get()));
-
-                let executable = Executable::from_head(executable);
-                let mut offset = context_program_counter;
+                let mut offset = if core::mem::take(&mut is_throwing_frame) {
+                    program_counter
+                } else {
+                    frame.program_counter
+                };
                 for _ in 0..executable.exception_handlers().len() {
                     let Some(handler) = executable.exception_handlers_for_offset(offset) else {
                         break;

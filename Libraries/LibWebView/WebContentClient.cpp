@@ -14,7 +14,6 @@
 #include <LibCore/Platform/ProcessPriority.h>
 #include <LibCore/Process.h>
 #include <LibCore/Timer.h>
-#include <LibDevTools/StorageHelpers.h>
 #include <LibHTTP/Cookie/ParsedCookie.h>
 #include <LibIPC/ChannelEnd.h>
 #include <LibIPC/Transport.h>
@@ -312,6 +311,12 @@ void WebContentClient::take_isolation_key(IsolationKey const& key)
     } else if (auto const* sandboxed = key.owner.get_pointer<IsolationKey::SandboxedOrigin>()) {
         m_extension = Application::extension_registry().extension_for_origin(sandboxed->origin);
     }
+}
+
+void WebContentClient::dedicate_to_web_ui(String host)
+{
+    VERIFY(m_pages.is_empty());
+    take_isolation_key({ IsolationKey::WebUI { move(host) } });
 }
 
 Optional<String> WebContentClient::hosted_web_ui() const

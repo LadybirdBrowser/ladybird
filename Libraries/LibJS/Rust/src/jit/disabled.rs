@@ -28,6 +28,10 @@ pub enum InterpreterTier {
     Plain = 0,
 }
 
+impl InterpreterTier {
+    pub const ALL: [InterpreterTier; 1] = [Self::Plain];
+}
+
 /// The JIT's state on a VM, which has none.
 pub struct JitState {
     pub dependents: dependencies::Dependents,
@@ -44,8 +48,8 @@ impl JitState {
         false
     }
 
-    pub fn dispatch_tables(&self) -> impl Iterator<Item = (InterpreterTier, *const c_void)> {
-        [(InterpreterTier::Plain, plain_dispatch_table())].into_iter()
+    pub fn dispatch_table(&self, _tier: InterpreterTier) -> *const c_void {
+        plain_dispatch_table()
     }
 
     pub fn abandon_compile_jobs(&self) {}
@@ -229,6 +233,46 @@ pub mod translate {
     }
 
     pub fn resolve_deferred_arguments(_vm: &Vm, _frame: &ExecutionContext) {}
+
+    #[derive(libgc_api::Trace)]
+    pub struct SuspendedFrame {
+        pub context: crate::interpreter::execution_context::OwnedExecutionContext,
+    }
+
+    impl SuspendedFrame {
+        pub fn without_values(_element: &crate::interpreter::vm::StackTraceElement, _is_inlined: bool) -> Self {
+            unreachable!("no frame runs JIT code");
+        }
+    }
+
+    pub fn suspended_frame_count(
+        _vm: &Vm,
+        _stack_trace: &[crate::interpreter::vm::StackTraceElement],
+    ) -> Option<usize> {
+        unreachable!("no frame runs JIT code");
+    }
+
+    pub fn copy_suspended_frames<'d>(
+        _vm: &Vm,
+        _root: core::ptr::NonNull<ExecutionContext>,
+        _defer_gc: &'d crate::gc::defer_gc::DeferGc<'_>,
+    ) -> Option<crate::gc::defer_gc::Deferred<'d, Vec<SuspendedFrame>>> {
+        unreachable!("no frame runs JIT code");
+    }
+
+    pub fn assign_in_suspended_frame(_vm: &Vm, _frame: &SuspendedFrame, _slot: u32, _value: Value) {
+        unreachable!("no frame runs JIT code");
+    }
+}
+
+pub mod debugging {
+    use super::{Executable, Vm};
+
+    pub fn did_attach_or_detach_debugger(_vm: &Vm) {}
+
+    pub fn did_add_first_breakpoint(_vm: &Vm, _executable: &Executable) {}
+
+    pub fn leave_running_code(_vm: &Vm) {}
 }
 
 pub mod calls {

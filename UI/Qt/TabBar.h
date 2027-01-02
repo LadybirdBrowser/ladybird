@@ -67,6 +67,7 @@ class LadybirdButton;
 
 class TabBarButton;
 class TabCaptureIndicator;
+class DevToolsPane;
 class ExtensionSidePanel;
 class TabWidget;
 class WindowControlsReveal;
@@ -393,6 +394,8 @@ public:
     QWidget& page_column() const { return *m_page_column; }
     ExtensionSidePanel* extension_side_panel() const { return m_extension_side_panel; }
     void set_extension_side_panel(ExtensionSidePanel*);
+    // A tab opened or closed its developer tools, or they moved to another side of its page.
+    void devtools_pane_changed(Tab&);
     // The collapsed sidebar narrows to its tabs' icons. With everything in the sidebar, it hides past the window's edge
     // instead, where it keeps its open layout, and shows over the page while it is in use.
     void set_vertical_tabs_expanded(bool);
@@ -518,6 +521,11 @@ private:
 
     QStackedWidget* m_stacked_widget { nullptr };
     QHBoxLayout* m_page_row { nullptr };
+    // The page with the developer tools of its tab, which lie beside an extension's side panel.
+    QBoxLayout* m_page_and_devtools { nullptr };
+    QPointer<DevToolsPane> m_devtools_pane;
+    void show_devtools_pane_of_current_tab();
+    void lay_out_devtools_pane();
     ExtensionSidePanel* m_extension_side_panel { nullptr };
     // Covers the page area with the page of one of the tabs.
     OwnPtr<PageHost> m_page_host;

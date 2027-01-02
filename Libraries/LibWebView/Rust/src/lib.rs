@@ -25,6 +25,7 @@ pub mod background_processes;
 pub mod cbor;
 pub mod ceremony;
 pub mod client_data;
+pub mod devtools_site_store;
 pub mod display_capture;
 pub mod downloads;
 pub mod ffi_bytes;

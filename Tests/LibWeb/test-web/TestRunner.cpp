@@ -1459,7 +1459,7 @@ static ErrorOr<int> run_tests(Core::AnonymousBuffer const& theme, Web::DevicePix
                 view->reset_line_box_borders();
                 view->reset_user_style();
                 // A test can make the page report DOM mutations, as DevTools has it do, which would outlive the test.
-                view->set_listen_for_dom_mutations(false);
+                view->stop_listening_for_dom_changes();
                 view->reset_geolocation_emulated_position();
                 view->reset_permissions();
                 view->reset_notifications();

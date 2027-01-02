@@ -1609,15 +1609,19 @@ asm_debugger_trampoline:
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     call CSYM(asm_debugger_check_breakpoint)
+    mov rdx, rax
     mov rcx, QWORD PTR [rbp - 48]
     mov rbx, QWORD PTR [rcx + 0]
     add rbx, 136
     mov rcx, QWORD PTR [rbx + -48]
     mov r14, QWORD PTR [rcx + 40]
+    movzx ecx, BYTE PTR [rcx + 56]
+    and ecx, 7
+    mov r12, QWORD PTR [rbp - 48]
+    mov r12, QWORD PTR [r12 + 144 + rcx * 8]
     mov r13d, DWORD PTR [rbx + -72]
     movzx eax, BYTE PTR [r14 + r13]
-    lea rcx, [rip + asm_dispatch_table]
-    jmp [rcx + rax * 8]
+    jmp rdx
 
 .p2align 4
 asm_handler_fallback:
@@ -17296,6 +17300,10 @@ asm_assertion_failure_traps:
     add rbx, 136
     mov rcx, QWORD PTR [rbx + -48]
     mov r14, QWORD PTR [rcx + 40]
+    movzx ecx, BYTE PTR [rcx + 56]
+    and ecx, 7
+    mov r12, QWORD PTR [rbp - 48]
+    mov r12, QWORD PTR [r12 + 144 + rcx * 8]
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]

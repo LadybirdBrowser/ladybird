@@ -140,12 +140,13 @@ impl Locations<'_> {
             // NB: Stack walks and the runtime read the values of inlined call
             //     sites from the JIT frame while the call runs, without the
             //     registers. Values live across calls have stack slots.
-            Location::Register(_) if self.kind == SiteKind::Call => match self.allocation.node(value).spill_slot {
-                Some(slot) => ValueLocation::Stack((self.stack_slot_offset)(slot), repr),
-                None => ValueLocation::Frame(
-                    crate::regalloc::frame_home(self.graph, value).expect("values live across calls are spilled"),
-                ),
-            },
+            Location::Register(_) if self.kind == SiteKind::Call => {
+                self.memory_home(value).expect("values live across calls are spilled")
+            }
+            // NB: The code that runs may overwrite the register before the debugger reads the value.
+            Location::Register(_) if self.kind == SiteKind::Suspended && self.memory_home(value).is_some() => {
+                self.memory_home(value).expect("the value has a home in memory")
+            }
             // NB: Exits read float64 values from the floating point registers.
             Location::Register(register) => ValueLocation::Register(register % FPR_BASE, repr),
             Location::Stack(slot) => ValueLocation::Stack((self.stack_slot_offset)(slot), repr),
@@ -169,6 +170,15 @@ impl Locations<'_> {
             }
         }
         Ok((slot, location))
+    }
+
+    /// The place in memory that holds `value` as long as it is live, if it has one.
+    fn memory_home(&self, value: NodeId) -> Option<ValueLocation> {
+        let repr = self.graph.node(value).repr?;
+        match self.allocation.node(value).spill_slot {
+            Some(slot) => Some(ValueLocation::Stack((self.stack_slot_offset)(slot), repr)),
+            None => crate::regalloc::frame_home(self.graph, value).map(ValueLocation::Frame),
+        }
     }
 
     /// Where the tables find the boxed constant `bits` of a value of `repr`: by its index if it is a cell, which its
@@ -290,8 +300,28 @@ impl SiteSource<'_> {
         Ok(())
     }
 
+    /// The registers that hold values of the site, with the representations of the values.
+    pub(crate) fn registers(&self) -> Result<ZoneVec<'_, (u8, Repr)>, CompileFailure> {
+        let frame_state = self
+            .graph
+            .node(self.node)
+            .frame_state
+            .expect("the node has a frame state");
+        let objects = self.graph.virtual_objects(frame_state, self.work);
+        let mut locations = self.locations(&objects);
+        let mut registers = ZoneVec::new_in(self.work);
+        for (_, value) in self.graph.frame_state_values(frame_state, self.work) {
+            if let (_, ValueLocation::Register(register, repr)) = locations.next(value)?
+                && !registers.contains(&(register, repr))
+            {
+                registers.push((register, repr));
+            }
+        }
+        Ok(registers)
+    }
+
     /// Makes `values` the slots of the values of the compiled function's frame at the site and where the values are,
-    /// in slot order.
+    /// in slot order, without the slots that the frame holds.
     pub(crate) fn root_frame_values(
         &self,
         values: &mut ZoneVec<'_, (u32, ValueLocation)>,
@@ -309,7 +339,11 @@ impl SiteSource<'_> {
             let state = self.graph.frame_state(id);
             values.clear();
             for (_, value) in &state.values {
-                values.push(locations.next(*value)?);
+                let (slot, location) = locations.next(*value)?;
+                // NB: Only code compiled for a debugger lists such slots (see `FrameState::in_frame`).
+                if !self.graph.is_debuggable || !state.in_frame.contains(&slot) {
+                    values.push((slot, location));
+                }
             }
             next = state.parent;
         }

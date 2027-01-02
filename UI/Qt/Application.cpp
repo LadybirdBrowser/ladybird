@@ -73,6 +73,8 @@
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/CompositorLayersWindow.h>
+#include <UI/Qt/DevToolsPane.h>
+#include <UI/Qt/DevToolsWindow.h>
 #include <UI/Qt/DialogLifetime.h>
 #include <UI/Qt/DownloadsPage.h>
 #include <UI/Qt/EventLoopImplementationQt.h>
@@ -339,8 +341,6 @@ public:
 };
 
 #endif
-
-static constexpr int new_window_cascade_offset = 32;
 
 static Vector<BrowserWindow*> visible_browser_windows_active_first(BrowserWindow* active_window)
 {
@@ -1086,28 +1086,21 @@ Application::~Application()
     //     their widgets.
     if (!m_application)
         return;
+    // NB: Developer tools leave their windows before the tabs that own them go.
     Vector<QPointer<QWidget>> windows;
     for (auto* widget : QApplication::topLevelWidgets()) {
-        if (is<HubWindow>(widget))
+        if (auto* window = as_if<DevToolsWindow>(widget)) {
+            window->close();
+            windows.prepend(widget);
+        } else if (is<HubWindow>(widget)) {
             windows.append(widget);
+        }
     }
     for (auto& window : windows)
         delete window.data();
 
     // A Picture-in-Picture window is a widget too, so it must also go before the QApplication does.
     m_picture_in_picture_windows.clear();
-}
-
-static void place_beside_browser_window_or_over_its_top_right_corner(QWidget& window, QWidget const& browser_window)
-{
-    constexpr int GAP = 12;
-    auto browser_frame = browser_window.frameGeometry();
-    auto window_size = window.size();
-    auto screen = browser_window.screen()->availableGeometry();
-    auto x = browser_frame.right() + GAP;
-    if (x + window_size.width() > screen.right())
-        x = browser_frame.right() - window_size.width() - GAP;
-    window.move(x, browser_frame.top() + GAP);
 }
 
 void Application::set_shows_compositor_layers(bool shows)
@@ -1224,17 +1217,20 @@ void Application::initialize_platform_actions(PageOptions const& options)
     m_bookmarks = make<Bookmarks>(*m_bookmark_store);
 
     m_web_ui_pages = make<WebUIPages>();
-    m_web_ui_pages->register_page("bookmarks"_string, "Bookmarks"_string, [](u64 web_ui_id, WebView::IsPrivate) -> NonnullOwnPtr<WebUIPage> {
+    m_web_ui_pages->register_page("bookmarks"_string, "Bookmarks"_string, [](u64 web_ui_id, u64, WebView::IsPrivate) -> NonnullOwnPtr<WebUIPage> {
         return make<BookmarksPage>(web_ui_id);
     });
-    m_web_ui_pages->register_page("history"_string, "History"_string, [](u64 web_ui_id, WebView::IsPrivate is_private) -> NonnullOwnPtr<WebUIPage> {
+    m_web_ui_pages->register_page("history"_string, "History"_string, [](u64 web_ui_id, u64, WebView::IsPrivate is_private) -> NonnullOwnPtr<WebUIPage> {
         return make<HistoryPage>(web_ui_id, is_private);
     });
-    m_web_ui_pages->register_page("downloads"_string, "Downloads"_string, [](u64 web_ui_id, WebView::IsPrivate is_private) -> NonnullOwnPtr<WebUIPage> {
+    m_web_ui_pages->register_page("downloads"_string, "Downloads"_string, [](u64 web_ui_id, u64, WebView::IsPrivate is_private) -> NonnullOwnPtr<WebUIPage> {
         return make<DownloadsPage>(web_ui_id, is_private);
     });
-    m_web_ui_pages->register_page("version"_string, "Version"_string, [](u64 web_ui_id, WebView::IsPrivate) -> NonnullOwnPtr<WebUIPage> {
+    m_web_ui_pages->register_page("version"_string, "Version"_string, [](u64 web_ui_id, u64, WebView::IsPrivate) -> NonnullOwnPtr<WebUIPage> {
         return make<VersionPage>(web_ui_id);
+    });
+    m_web_ui_pages->register_page("devtools"_string, "Developer Tools"_string, [](u64 web_ui_id, u64 view_id, WebView::IsPrivate) {
+        return DevToolsPane::create_page(web_ui_id, view_id);
     });
 
     if (m_application) {
@@ -1709,15 +1705,7 @@ void Application::quit_for_signal()
 
 static WindowConfiguration window_configuration_for(SessionWindowGeometry const& geometry)
 {
-    QRect rect { geometry.x, geometry.y, geometry.width, geometry.height };
-
-    // The display a window was on may be gone since the last run, so the window comes back on a screen that's there.
-    auto* screen = QGuiApplication::screenAt(rect.center());
-    if (!screen)
-        screen = QGuiApplication::primaryScreen();
-    if (screen)
-        rect = BrowserWindow::rect_fitted_into(rect, screen->availableGeometry());
-
+    auto rect = BrowserWindow::rect_fitted_into_its_screen({ geometry.x, geometry.y, geometry.width, geometry.height });
     return {
         .x = Web::DevicePixels { rect.x() },
         .y = Web::DevicePixels { rect.y() },
@@ -1827,8 +1815,8 @@ WindowConfiguration Application::configuration_for_new_window() const
 {
     if (auto* previous_active_window = active_window_if_any(); previous_active_window && previous_active_window->isVisible()) {
         return {
-            .x = previous_active_window->pos().x() + new_window_cascade_offset,
-            .y = previous_active_window->pos().y() + new_window_cascade_offset,
+            .x = previous_active_window->pos().x() + NEW_WINDOW_CASCADE_OFFSET,
+            .y = previous_active_window->pos().y() + NEW_WINDOW_CASCADE_OFFSET,
             .width = previous_active_window->width(),
             .height = previous_active_window->height(),
             .maximized = previous_active_window->isMaximized(),
@@ -2760,6 +2748,7 @@ Tab* Application::activate_tab_with_url(URL::URL const& url, URL::ExcludeFragmen
 
 void Application::activate_or_open_tab_with_url(URL::URL const& url)
 {
+    leave_devtools_window();
     if (auto* tab = activate_tab_with_url(url, URL::ExcludeFragment::Yes)) {
         tab->navigate(url);
         return;
@@ -3819,14 +3808,15 @@ void Application::report_active_view() const
     if (!hub)
         return;
 
-    auto* tab = active_tab();
+    // NB: To extensions, the active tab is always one that shows.
+    auto* tab = m_active_window ? m_active_window->current_tab() : nullptr;
     hub->async_active_view_changed(tab && tab->is_loaded() ? Optional<u64> { tab->view().view_id() } : Optional<u64> {});
 }
 
 void Application::did_enable_devtools(u16 port)
 {
     m_devtools_port = port;
-    update_devtools_action(true);
+    update_allow_remote_debugging_action(true);
     for (auto* widget : QApplication::topLevelWidgets()) {
         if (auto* window = as_if<BrowserWindow>(widget))
             window->on_devtools_enabled();
@@ -3836,7 +3826,7 @@ void Application::did_enable_devtools(u16 port)
 void Application::did_disable_devtools()
 {
     m_devtools_port = {};
-    update_devtools_action(false);
+    update_allow_remote_debugging_action(false);
     for (auto* widget : QApplication::topLevelWidgets()) {
         if (auto* window = as_if<BrowserWindow>(widget))
             window->on_devtools_disabled();

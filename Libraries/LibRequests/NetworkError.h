@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/StringView.h>
+#include <LibIPC/Forward.h>
 
 namespace Requests {
 
@@ -32,6 +33,11 @@ enum class NetworkError {
     RequestServerDied,
     CacheReadFailed,
     CanceledByEmbedder,
+    BlockedPort,
+    BlockedAsMixedContent,
+    BlockedByContentSecurityPolicy,
+    BlockedByIntegrityPolicy,
+    BlockedByContentBlocker,
     Unknown,
 };
 
@@ -78,6 +84,16 @@ constexpr StringView network_error_to_string(NetworkError network_error)
         return "RequestServer is currently unavailable"sv;
     case NetworkError::CacheReadFailed:
         return "RequestServer encountered an error reading a cached HTTP response"sv;
+    case NetworkError::BlockedPort:
+        return "Blocked, as the port is not safe"sv;
+    case NetworkError::BlockedAsMixedContent:
+        return "Blocked as mixed content"sv;
+    case NetworkError::BlockedByContentSecurityPolicy:
+        return "Blocked by Content Security Policy"sv;
+    case NetworkError::BlockedByIntegrityPolicy:
+        return "Blocked by Integrity Policy"sv;
+    case NetworkError::BlockedByContentBlocker:
+        return "Blocked by the content blocker"sv;
     // NB: A canceled request looks to the page like any other failed one.
     case NetworkError::CanceledByEmbedder:
     case NetworkError::Unknown:
@@ -86,5 +102,12 @@ constexpr StringView network_error_to_string(NetworkError network_error)
 
     VERIFY_NOT_REACHED();
 }
+
+}
+
+namespace IPC {
+
+template<>
+ErrorOr<Requests::NetworkError> decode(Decoder&);
 
 }

@@ -92,18 +92,14 @@ impl FontDatabase {
     /// The font of a family at a size and a style, with the variations and the features of text at its size and style with
     /// no others set, or none if no installed font matches.
     pub fn font(&self, family: &Utf16FlyString, style: FfiFaceStyle, point_size: f32) -> Option<FontHandle> {
-        // NB: These shape features match those applied when all CSS properties are initial values
-        let features = [*b"clig", *b"kern", *b"liga"].map(|tag| FfiShapeFeature {
-            tag,
-            value: 1,
-            ..Default::default()
-        });
-        let typeface = self.provider.typeface(family, style)?;
-        Some(FontHandle::new(typeface.font(&FfiFontRequest {
-            variations: Span::new(&default_variations(point_size, style)),
-            features: Span::new(&features),
-            ..FfiFontRequest::at_size(point_size)
-        })))
+        Some(font_of_text(&self.provider.typeface(family, style)?, style, point_size))
+    }
+
+    /// The font that the system draws its user interface in, as [`font`](Self::font) gives it, if no family name
+    /// matches it.
+    pub fn system_ui_font(&self, style: FfiFaceStyle, point_size: f32) -> Option<FontHandle> {
+        let typeface = self.provider.system_ui_typeface(SystemUiFontKind::System, style)?;
+        Some(font_of_text(&typeface, style, point_size))
     }
 
     fn fallback_typefaces(&self) -> MutexGuard<'_, FallbackTypefaces> {
@@ -136,6 +132,20 @@ impl FontDatabase {
             .or_insert_with_key(|query| self.provider.typeface_for_code_point(query))
             .clone()
     }
+}
+
+fn font_of_text(typeface: &Arc<Typeface>, style: FfiFaceStyle, point_size: f32) -> FontHandle {
+    // NB: These shape features match those applied when all CSS properties are initial values
+    let features = [*b"clig", *b"kern", *b"liga"].map(|tag| FfiShapeFeature {
+        tag,
+        value: 1,
+        ..Default::default()
+    });
+    FontHandle::new(typeface.font(&FfiFontRequest {
+        variations: Span::new(&default_variations(point_size, style)),
+        features: Span::new(&features),
+        ..FfiFontRequest::at_size(point_size)
+    }))
 }
 
 fn default_variations(point_size: f32, style: FfiFaceStyle) -> [FfiVariationAxis; 3] {

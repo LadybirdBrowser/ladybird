@@ -8,7 +8,9 @@
 #include <LibCompositing/Types.h>
 #include <LibCompositing/WebGL/Types.h>
 #include <LibGfx/Rect.h>
+#include <LibGfx/Size.h>
 #include <LibWebCommon/Bindings/PredefinedColorSpace.h>
+#include <LibWebCommon/Page/CompositorLayerNodeCodecs.h>
 
 enum Compositing::WindowResizingInProgress : u8 {
     No,
@@ -67,21 +69,79 @@ struct Compositing::KeyboardScrollState {
     float arrow_scroll_distance;
 }
 
-enum Compositing::VisualContextNodeKind : u8 {
-    Spatial,
-    Effect,
-}
-
-// A node of the visual context tree that the name of a layer mentions, with the element whose box owns it. The
-// compositor names the node, and the view asks the page for the element.
-[Equatable, RustDerive=Eq]
+// The compositor names the node, and the view asks the page for the owner.
+[Equatable]
 struct Compositing::CompositorLayerNodeDescription {
-    Compositing::VisualContextNodeKind kind;
-    u32 index;
-    String element;
+    Web::CompositorLayerNode node;
+    Web::CompositorLayerNodeOwner owner;
 }
 
-[Equatable, RustDerive=Eq+Default]
+enum Compositing::CompositorLayerKind : u8 {
+    Painted,
+    Canvas,
+    Video,
+    Image,
+    NestedContext,
+    Caret,
+    ScrollBar,
+}
+
+enum Compositing::CompositorRasterSpaceAnchor : u8 {
+    Viewport,
+    Document,
+    Scroller,
+    StickyBox,
+    AnimatedTransform,
+    Plane,
+}
+
+// What shows a layer on the screen.
+enum Compositing::CompositorLayerPresenter : u8 {
+    Frame,
+    WindowServer,
+    PrecompositedEffect,
+}
+
+[Equatable, RustDerive=Default]
+struct Compositing::CompositorRoundedClipDescription {
+    Gfx::IntRect rect;
+    // The horizontal and then the vertical radius of each corner, clockwise from the top left.
+    Vector<i32> corner_radii;
+}
+
+[Equatable]
+struct Compositing::CompositorLayerTileDescription {
+    i32 column;
+    i32 row;
+    // In layer space. Empty where the layer holds no tile at the cell.
+    Gfx::IntRect held_rect;
+    bool is_one_color;
+    u32 raster_count;
+    // An index into the tile highlights, or nothing for a tile that was not rastered since the layers are described.
+    Optional<u8> last_raster_cause;
+}
+
+// An effect that the compositor applies to layers as a whole.
+[Equatable, RustDerive=Default]
+struct Compositing::CompositorEffectGroupDescription {
+    u64 id;
+    // The index of the group around it, which comes before it.
+    Optional<u32> parent;
+    u32 effect_node_index;
+    float opacity;
+    String blend_mode;
+    bool has_filter;
+    bool has_backdrop_filter;
+    bool has_mask;
+    bool is_isolated;
+    bool is_animated;
+    bool is_precomposited;
+    Optional<Gfx::IntRect> clip;
+    Vector<Compositing::CompositorRoundedClipDescription> rounded_clips;
+    Web::CompositorLayerNodeOwner owner;
+}
+
+[Equatable]
 struct Compositing::CompositorLayerDescription {
     u64 id;
     u32 index;
@@ -98,6 +158,31 @@ struct Compositing::CompositorLayerDescription {
     Vector<Compositing::CompositorLayerNodeDescription> nodes;
     u64 tiles_rastered_since_reset;
     String raster_causes_since_reset;
+
+    Compositing::CompositorLayerKind kind;
+    // The index of the innermost effect group around the layer.
+    Optional<u32> effect_group;
+    Compositing::CompositorRasterSpaceAnchor raster_space_anchor;
+    // The anchor of the raster space, if that is a node of the page.
+    Optional<u32> raster_space_anchor_node_index;
+    Compositing::CompositorLayerPresenter presenter;
+    bool is_base;
+    bool is_animated;
+    // In the pixels of the layer: all that it can draw, and what of that it holds or shows now.
+    Gfx::IntRect reach;
+    Gfx::IntRect bounds;
+    // From the pixels of the layer to the device pixels of the viewport, column by column.
+    Vector<float> matrix;
+    Optional<Gfx::IntRect> composite_clip;
+    Vector<Compositing::CompositorRoundedClipDescription> rounded_composite_clips;
+    u32 tile_count;
+    u32 one_color_tile_count;
+    // Of the surfaces the compositor keeps for the layer alone. Nothing for a canvas or a video, whose pixels others hold.
+    Optional<u64> memory;
+    // In the order of the tile highlights.
+    Vector<u64> raster_counts_since_reset;
+    // Only of the layers the view asks for the tiles of.
+    Vector<Compositing::CompositorLayerTileDescription> tiles;
 }
 
 [Equatable, RustDerive=Eq+Default]
@@ -106,16 +191,26 @@ struct Compositing::CompositorTileHighlightDescription {
     u32 rgb;
 }
 
-[Equatable, RustDerive=Eq+Default]
+[Equatable, RustDerive=Default]
 struct Compositing::CompositorLayersDescription {
     // From the base layer up.
     Vector<Compositing::CompositorLayerDescription> layers;
+    // Each comes after the one around it.
+    Vector<Compositing::CompositorEffectGroupDescription> effect_groups;
     Vector<String> notes;
     String summary_of_last_frame;
     Vector<Compositing::CompositorTileHighlightDescription> tile_highlights;
     String summary_since_reset;
     // The tree whose nodes the layers name, which the page names the elements of only while it holds the same tree.
     u64 visual_context_tree_structural_epoch;
+    Optional<String> why_list_is_one_layer;
+    u32 unlisted_layer_count;
+    Gfx::IntSize viewport_size;
+    // Given by the view, which knows the zoom of the page.
+    [Finite] double device_pixels_per_css_pixel;
+    // In the order of the tile highlights.
+    Vector<u64> raster_counts_since_reset;
+    u64 frames_rastering_since_reset;
 }
 
 // https://html.spec.whatwg.org/multipage/canvas.html#predefinedcolorspace

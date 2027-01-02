@@ -14,6 +14,7 @@ pub mod calls;
 pub mod code;
 pub mod compile_queue;
 pub mod data_memory;
+pub mod debugging;
 pub mod dependencies;
 pub mod dispatch_tables;
 pub mod entry_exit;

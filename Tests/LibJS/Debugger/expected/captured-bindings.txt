@@ -14,7 +14,6 @@ Paused at <ladybird>/Tests/LibJS/Debugger/input/captured-bindings.js:6:5 (breakp
 61
 60
 61
-Paused at <ladybird>/Tests/LibJS/Debugger/input/captured-bindings.js:17:1 (breakpoint)
 Paused at <ladybird>/Tests/LibJS/Debugger/input/captured-bindings.js:14:5 (breakpoint)
 1
 7
@@ -23,9 +22,7 @@ Paused at <ladybird>/Tests/LibJS/Debugger/input/captured-bindings.js:14:5 (break
 2
 8
 8
-Paused at <ladybird>/Tests/LibJS/Debugger/input/captured-bindings.js:27:1 (breakpoint)
 Paused at <ladybird>/Tests/LibJS/Debugger/input/captured-bindings.js:24:5 (breakpoint)
 "1function"
-Paused at <ladybird>/Tests/LibJS/Debugger/input/captured-bindings.js:36:1 (breakpoint)
 Paused at <ladybird>/Tests/LibJS/Debugger/input/captured-bindings.js:32:14 (breakpoint)
 5

@@ -31,6 +31,7 @@ use core::cell::Cell;
 use libgc_api::Trace;
 use libgc_api::member::store_member;
 
+use super::devtools_changes;
 use super::hooks;
 use super::node::NodeCell;
 use super::node::heap_region_base;
@@ -77,7 +78,7 @@ pub enum MutationRecordType {
     CharacterData,
 }
 
-/// What a mutation record is made from beyond its target and its nodes, as C++ reads it: the raw words of the interned
+/// What a mutation record is made from beyond its target and its nodes: the raw words of the interned
 /// attribute name and namespace, 0 for null, and of the old value, which is null where `old_value_is_null` says so.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -524,7 +525,8 @@ fn queue_a_mutation_record_for_listeners_or_observers(
     //         whether or not any MutationObserver is registered.
     if target.document_core().flags() & DOCUMENT_HAS_MUTATION_LISTENER != 0 {
         document_accessibility::invalidate(main_thread, target, facts.name, added_nodes, removed_nodes);
-        hooks::mutation_side_effects(main_thread, target, facts, added_nodes, removed_nodes);
+        hooks::accessibility_tree_changed(main_thread, target);
+        devtools_changes::note_mutation(main_thread, target, facts, added_nodes, removed_nodes);
         crate::translation::did_mutate(main_thread, target, facts);
     }
 

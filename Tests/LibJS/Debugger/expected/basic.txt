@@ -5,9 +5,12 @@ Debugger commands:
     breakpoints
     continue (c)
     delete <id>
+    frame (f) <index>
     help
+    locals
     print (p) <expression>
     set pause-on-exceptions <none|unhandled|all>
+    set variable <assignment>
     show pause-on-exceptions
     step-into (step, s)
     step-out (finish, fin)

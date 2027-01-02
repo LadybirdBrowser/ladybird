@@ -1322,7 +1322,7 @@ fn node_is_a(node: &DomNode, cx: impl OnMainThread, class: NodeClassId) -> bool 
 }
 
 /// The outerHTML setter steps that follow the get trusted type compliant input algorithm.
-pub(crate) fn set_outer_html_to_compliant_input(
+fn set_outer_html_to_compliant_input(
     this: &DomNode,
     cx: impl OnMainThread,
     compliant_string: &Utf16String,

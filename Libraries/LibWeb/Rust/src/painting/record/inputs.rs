@@ -118,7 +118,6 @@ pub(crate) struct RecordingInputs {
     pub inspector_overlays: InspectorOverlayInputs,
     pub tooltip_color: Color,
     pub tooltip_text_color: Color,
-    pub tooltip_border_color: Color,
     pub caret_debug_rect: Option<CssPixelRect>,
     pub caret: Option<CaretPaint>,
     pub focused_text_control: Option<FocusedTextControlSelection>,

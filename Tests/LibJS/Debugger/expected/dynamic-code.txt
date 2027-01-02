@@ -1,0 +1,25 @@
+Paused at <ladybird>/Tests/LibJS/Debugger/input/dynamic-code.js:7:1 (entry)
+1: evaluated.js:2 (pending)
+2: evaluated.js:5 (pending)
+3: field.js:2 (pending)
+4: dynamic.js:4 (pending)
+5: dynamic.js:6 (pending)
+1: evaluated.js:2 (pending)
+2: evaluated.js:5 (pending)
+3: field.js:2 (pending)
+4: dynamic.js:4 (pending)
+5: dynamic.js:6 (pending)
+Paused at evaluated.js:5:5 (breakpoint)
+#0 used at evaluated.js:5:5
+#1 eval at evaluated.js:7:5
+#2 callsEval at <ladybird>/Tests/LibJS/Debugger/input/dynamic-code.js:2:16
+#3 <global> at <ladybird>/Tests/LibJS/Debugger/input/dynamic-code.js:11:10
+#4 <native>
+1: evaluated.js:2 (resolved)
+2: evaluated.js:5 (resolved)
+3: field.js:2 (pending)
+4: dynamic.js:4 (pending)
+5: dynamic.js:6 (pending)
+Paused at field.js:2:5 (breakpoint)
+Paused at dynamic.js:6:1 (breakpoint)
+Paused at evaluated.js:5:5 (breakpoint)

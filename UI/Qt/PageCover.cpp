@@ -40,8 +40,9 @@ bool is_input_meant_for_the_page(QEvent::Type type)
     }
 }
 
-PageCover::PageCover(QWidget* parent)
+PageCover::PageCover(QWidget* parent, Color color)
     : QWidget(parent)
+    , m_color(color)
 {
     setObjectName("LadybirdPageCover");
     setCursor(Qt::ArrowCursor);
@@ -52,6 +53,11 @@ PageCover::PageCover(QWidget* parent)
     setGeometry(parent->rect());
     parent->installEventFilter(this);
     hide();
+}
+
+QColor PageCover::color() const
+{
+    return m_color == Color::OfPages ? Theme::panel().page : Theme::panel().surface;
 }
 
 void PageCover::set_covers_page(bool covers_page)
@@ -75,7 +81,7 @@ void PageCover::set_covers_page(bool covers_page)
     }
 
     if (on_cover_color_change)
-        on_cover_color_change(covers_page ? Optional<QColor> { Theme::panel().surface } : OptionalNone {});
+        on_cover_color_change(covers_page ? Optional<QColor> { color() } : OptionalNone {});
 }
 
 bool PageCover::event(QEvent* event)
@@ -83,7 +89,7 @@ bool PageCover::event(QEvent* event)
     if (event->type() == QEvent::PaletteChange && m_covers_page) {
         update();
         if (on_cover_color_change)
-            on_cover_color_change(Theme::panel().surface);
+            on_cover_color_change(color());
     }
 
     if (is_input_meant_for_the_page(event->type())) {
@@ -110,7 +116,7 @@ bool PageCover::eventFilter(QObject* object, QEvent* event)
 void PageCover::paintEvent(QPaintEvent*)
 {
     QPainter painter(this);
-    painter.fillRect(rect(), Theme::panel().surface);
+    painter.fillRect(rect(), color());
 }
 
 }

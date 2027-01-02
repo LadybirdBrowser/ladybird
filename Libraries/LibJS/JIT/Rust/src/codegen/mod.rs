@@ -93,6 +93,7 @@ use crate::bytecode::slow_path_layout;
 use crate::code::CALLEE_SLOT;
 use crate::code::ExitKind;
 use crate::code::JitStatus;
+use crate::code::NO_SITE;
 use crate::code::Repr;
 use crate::code::SiteKind;
 use crate::code::ValueLocation;
@@ -101,6 +102,7 @@ use crate::ir::BlockId;
 use crate::ir::BranchCondition;
 use crate::ir::FrameField;
 use crate::ir::Graph;
+use crate::ir::Node;
 use crate::ir::NodeId;
 use crate::ir::Op;
 use crate::ir::ShapeCheck;
@@ -297,6 +299,8 @@ pub struct GeneratedCode<'a> {
     pub site_index_frame_offset: i32,
     /// See `CompiledCode::register_dump_frame_offset`.
     pub register_dump_frame_offset: i32,
+    /// See `CompiledCode::debug_site_index_frame_offset`.
+    pub debug_site_index_frame_offset: Option<i32>,
 }
 
 /// What a run of generated code is for, so `dump-asm` can label it.
@@ -333,6 +337,8 @@ pub(super) enum OutputSource {
 struct Locals {
     record: u32,
     exit_index: u32,
+    /// See `CompiledCode::debug_site_index_frame_offset`.
+    debug_site_index: u32,
     /// The compiled function's frame, while inlined frames are pushed.
     root_frame: u32,
     /// The control word of a slow path that did not continue, while its
@@ -344,6 +350,11 @@ struct Locals {
     spills: u32,
 }
 
+/// Whether code compiled for a debugger has a `SiteKind::Suspended` site at `node`.
+fn has_debug_site(node: &Node<'_>) -> bool {
+    node.op.properties().runs_code && node.frame_state.is_some()
+}
+
 /// The code generator of a graph, which keeps its lists in the work zone (`'a`) and writes code with an assembler
 /// whose memory lives for `'c`.
 struct Codegen<'a, 'c, M: PortableMacroAssembler> {
@@ -352,6 +363,8 @@ struct Codegen<'a, 'c, M: PortableMacroAssembler> {
     allocation: &'a Allocation<'a>,
     /// What the graph was built from. Executable 0 is the compiled function.
     snapshot: &'a Snapshot,
+    /// Whether the code is for a debugger, and execution may pause while it is suspended.
+    has_debug_sites: bool,
     /// Where the lists of the code generator are.
     work: &'a Zone,
     /// The instructions that code generation decoded again, by executable and pc, so that each is decoded one time.
@@ -548,6 +561,7 @@ pub fn generate<'a, M: PortableMacroAssembler>(
         graph,
         allocation,
         snapshot,
+        has_debug_sites: snapshot.options.is_debuggable && graph.nodes.iter().any(has_debug_site),
         work,
         decoded_instructions: ZoneMap::new_in(work),
         runtime: &snapshot.runtime,
@@ -636,6 +650,9 @@ pub fn generate<'a, M: PortableMacroAssembler>(
     }
     let site_index_frame_offset = codegen.local_frame_pointer_offset(codegen.locals.exit_index);
     let register_dump_frame_offset = codegen.local_frame_pointer_offset(codegen.locals.dump);
+    let debug_site_index_frame_offset = codegen
+        .has_debug_sites
+        .then(|| codegen.local_frame_pointer_offset(codegen.locals.debug_site_index));
     let mut cell_places = ZoneVec::new_in(work);
     let data_offset = codegen.masm.finish(&mut cell_places).map_err(assembly_failure)?;
     let data_offset = u32::try_from(data_offset).expect("code fits in 4 GiB");
@@ -647,6 +664,7 @@ pub fn generate<'a, M: PortableMacroAssembler>(
         cell_places,
         site_index_frame_offset,
         register_dump_frame_offset,
+        debug_site_index_frame_offset,
     })
 }
 
@@ -813,7 +831,7 @@ impl core::fmt::Display for CodeDump<'_> {
         result?;
         let artifact = self.artifact;
         let count = |kind: fn(SiteKind) -> bool| artifact.sites().filter(|site| kind(site.kind())).count();
-        writeln!(
+        write!(
             f,
             "{} instructions, {} bytes, {} exits, {} leaves, {} publish sites, {} call sites",
             instruction_count,
@@ -822,7 +840,11 @@ impl core::fmt::Display for CodeDump<'_> {
             count(|kind| kind == SiteKind::Leave),
             count(|kind| kind == SiteKind::Publish),
             count(|kind| kind == SiteKind::Call),
-        )
+        )?;
+        if self.generated.debug_site_index_frame_offset.is_some() {
+            write!(f, ", {} suspended sites", count(|kind| kind == SiteKind::Suspended))?;
+        }
+        writeln!(f)
     }
 }
 
@@ -1110,6 +1132,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         }
         let record = outgoing_bytes.next_multiple_of(16);
         let exit_index = record + record_bytes;
+        let debug_site_index = exit_index + 4;
         let root_frame = exit_index + 8;
         let leave_control = root_frame + 8;
         let after_words = leave_control + 8;
@@ -1154,6 +1177,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         self.locals = Locals {
             record,
             exit_index,
+            debug_site_index,
             root_frame,
             leave_control,
             dump,
@@ -1458,6 +1482,12 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         }
         let root_frame = self.local_address(self.locals.root_frame);
         self.masm.store64(&root_frame, self.pinned.frame);
+        if self.has_debug_sites {
+            let debug_site_index = self.local_address(self.locals.debug_site_index);
+            self.masm.store_imm32(&debug_site_index, NO_SITE);
+            let frame_pointer = self.frame_field(offsets.execution_context_jit_frame_pointer_low_half);
+            self.masm.store32(&frame_pointer, M::FRAME_POINTER);
+        }
 
         // Materializing the frames of inlined calls must not run out of
         // interpreter stack, so exit if they would not all fit.
@@ -1612,6 +1642,30 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         let address = StoreAddress::outside_heap(Address::new(scratch, 0));
         self.masm.add32_to_memory_imm(&address, -1);
         self.masm.branch32_memory_imm(Condition::Equal, &address, 0, exit);
+    }
+
+    /// Has a debugger find the values of the frame state of `node`, which runs other code, while that code runs.
+    fn emit_debug_site(&mut self, node: NodeId) -> Result<(), CompileFailure> {
+        let index = u32::try_from(self.sites.len()).expect("site count fits in u32");
+        self.sites.push((node, SiteKind::Suspended));
+        let address = self.local_address(self.locals.debug_site_index);
+        self.masm.store_imm32(&address, index);
+        // NB: Most values that live across other code are in memory already.
+        let registers = self.with_site_source(node, SiteKind::Suspended, |site| {
+            site.registers()
+                .map(|registers| ZoneVec::from_iter_in(registers, self.work))
+        })?;
+        for (register, repr) in registers {
+            if repr == Repr::Float64 {
+                let offset = self.locals.dump + 8 * (self.gpr_dump_count + u32::from(register));
+                let address = self.local_address(offset);
+                self.masm.store_double(&address, Fpr(register));
+            } else {
+                let address = self.local_address(self.locals.dump + 8 * u32::from(register));
+                self.masm.store64(&address, Gpr(register));
+            }
+        }
+        Ok(())
     }
 
     /// Dumps every register, calls `libjs_jit_exit(VM*, ExecutionContext*,
@@ -1986,6 +2040,9 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         }
         let node = self.graph.node(node_id);
         self.emit_stress_exit(node_id);
+        if self.has_debug_sites && has_debug_site(node) {
+            self.emit_debug_site(node_id)?;
+        }
         if self.graph.has_virtual_arguments {
             self.find_virtual_arguments_slots(node_id);
         }

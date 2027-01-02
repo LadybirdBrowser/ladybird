@@ -90,6 +90,7 @@ public:
 
     Queue<Web::QueuedInputEvent>& input_event_queue() { return m_input_event_queue; }
     void finish_key_events_for_closed_page(Web::PageId);
+    void page_did_close(PageClient&);
 
     void pump_and_dispatch_gamepad_events();
 
@@ -194,6 +195,7 @@ private:
     virtual void debug_request(Web::PageId page_id, ByteString, ByteString) override;
     virtual void get_source(Web::PageId page_id) override;
     virtual void inspect_dom_tree(Web::PageId page_id, IPC::Reply<String> reply) override;
+    virtual void answer_devtools_request(Web::PageId page_id, String request, IPC::Reply<String> reply) override;
     virtual void inspect_storage(Web::PageId page_id, Web::StorageAPI::StorageEndpointType storage_endpoint, IPC::Reply<JsonValue> reply) override;
     // Web::StorageAPI::StorageAreaMirrorClient: the mirrors' link to the browser process, which owns the storage.
     virtual Web::StorageAPI::StorageAreaConnection connect_to_storage_area(Web::PageId, Web::StorageAPI::StorageEndpointType, Web::HTML::EnvironmentId const&) override;
@@ -249,7 +251,7 @@ private:
     virtual void resolve_dom_node_url(Web::PageId page_id, Optional<Web::UniqueNodeID> node_id, String url, IPC::Reply<String> reply) override;
     virtual void complete_js_console_input(Web::PageId page_id, String input, IPC::Reply<Optional<Vector<String>>, String> reply) override;
 
-    virtual void set_listen_for_dom_mutations(Web::PageId page_id, bool) override;
+    virtual void set_listen_for_dom_changes(Web::PageId page_id, bool) override;
     virtual void set_has_devtools_client(Web::PageId page_id, bool has_devtools_client) override;
     virtual void save_session_history_entry_states(Web::PageId page_id, IPC::Reply<> reply) override;
     virtual void save_page(Web::PageId page_id, IPC::File file, Web::SavedPageKey key, AK::Duration limit, IPC::Reply<Optional<String>> reply) override;
@@ -299,6 +301,7 @@ private:
     virtual void reset_zoom(Web::PageId page_id) override;
 
     virtual void js_console_input(Web::PageId page_id, String, IPC::Reply<WebView::DebuggerValue> reply) override;
+    virtual void evaluate_console_input(Web::PageId page_id, String source, IPC::Reply<WebView::DebuggerEvaluationResult> reply) override;
     virtual void run_javascript(Web::PageId page_id, String) override;
 
     virtual void did_open_dialog_in_another_process(Web::PageId page_id, Web::Page::PendingDialog dialog, Utf16String message) override;
@@ -311,7 +314,7 @@ private:
     virtual void screenshot_finished(Web::PageId page_id, Compositing::ScreenshotRequestId) override;
 
     virtual void request_internal_page_info(Web::PageId page_id, WebView::PageInfoType, IPC::Reply<Optional<IPC::BufferCopiedOnReceipt>> reply) override;
-    virtual void describe_owners_of_visual_context_nodes(Web::PageId page_id, Vector<u32> spatial_node_indices, Vector<u32> effect_node_indices, IPC::Reply<u64, Vector<String>> reply) override;
+    virtual void describe_owners_of_visual_context_nodes(Web::PageId page_id, Vector<Web::CompositorLayerNode> nodes, IPC::Reply<u64, Vector<Web::CompositorLayerNodeOwner>> reply) override;
 
     virtual void generate_text_fragment_url(Web::PageId page_id, u64 generation_id, IPC::Reply<Optional<URL::URL>> reply) override;
     virtual void get_dictionary_lookup(Web::PageId page_id, Optional<Web::DevicePixelPoint> position, IPC::Reply<Optional<WebView::DictionaryLookup>> reply) override;

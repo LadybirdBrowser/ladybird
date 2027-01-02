@@ -14,6 +14,7 @@ use ak::Utf16StringUnits;
 
 use super::attributes::HTML_NAMESPACE;
 use super::bindings::may_run_script_and_node;
+use super::devtools_changes;
 use super::document_shadow_roots;
 use super::document_shadow_roots::ShadowRootList;
 use super::element_steps::run_removing_steps;
@@ -315,6 +316,7 @@ pub(crate) fn attach_a_shadow_root(
 
     // 15. Set element’s shadow root to shadow.
     set_shadow_root(main_thread, element, Some(shadow));
+    devtools_changes::note_children_changed(main_thread, element);
 
     // NB: This takes the children out of the flat tree until a slot takes them.
     for child in element.children().filter(|child| child.is_element()) {

@@ -11,7 +11,9 @@
 #include <LibWebView/Settings.h>
 #include <LibWebView/URL.h>
 #include <UI/Qt/Application.h>
+#include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ContextMenus.h>
+#include <UI/Qt/DevToolsPane.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Menu.h>
 #include <UI/Qt/StringUtils.h>
@@ -175,8 +177,15 @@ static void add_inspect_element_action(QMenu& menu, u64 view_id, ContextMenuRequ
     if (!request.can_inspect_element)
         return;
     menu.addSeparator();
-    add_menu_action(menu, "Inspect Element"sv, [view_id]() {
+    add_menu_action(menu, "Inspect Element"sv, [view_id, is_inspected_by_another_program = request.is_inspected_by_another_program]() {
+        // NB: The tools show the element once they listen, so they can open after this.
         HubConnection::the().async_view_inspect_context_menu_element(view_id);
+        if (is_inspected_by_another_program)
+            return;
+        auto* view = RemoteView::find(view_id);
+        auto* window = Application::the().window_of_view(view_id);
+        if (auto* tab = window ? window->tab_for_view(*view) : nullptr)
+            tab->request_devtools(Tab::DevToolsRequest::ShowElements);
     });
 }
 
@@ -510,8 +519,19 @@ void add_extension_menus(QMenu& menu, RemoteView& view, ExtensionMenuLocation lo
     QObject::connect(&menu, &QMenu::aboutToHide, &menu, move(on_hide), Qt::SingleShotConnection);
 }
 
+// What a menu offers for a web page makes no sense for the tools, other than for the text in them.
+static QMenu& create_developer_tools_context_menu(WebContentView& view, ContextMenuRequest const& request)
+{
+    auto* menu = new QMenu("Developer Tools Context Menu", &view);
+    add_text_edit_actions(*menu, view.view_id(), request.is_editable, request.has_selection);
+    return *menu;
+}
+
 static QMenu& create_menu_for_request(WebContentView& view, ContextMenuRequest const& request)
 {
+    if (DevToolsPane::for_view(view.view_id()))
+        return create_developer_tools_context_menu(view, request);
+
     switch (request.kind) {
     case ContextMenuKind::Page:
         if (request.selected_text.has_value()) {

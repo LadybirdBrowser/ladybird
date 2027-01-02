@@ -6,11 +6,14 @@
 
 //! The slow paths for literals, iterators, generators and control flow, and their helpers.
 
+use core::ffi::c_void;
+
 use ak::{Utf16FlyString, Utf16String};
 use libjs_abi::{GetIteratorMode, SuspendKind, register};
 
 use super::throw_error;
-use crate::bytecode::executable::StaticPropertyLookupCacheSite;
+use crate::bytecode::executable::{Executable, StaticPropertyLookupCacheSite};
+use crate::bytecode::instruction::OpCode;
 use crate::bytecode::instruction_at;
 use crate::bytecode::op;
 use crate::bytecode::operand::{DisposableResourceKind, FINALLY_THROW, StringTableIndex};
@@ -69,9 +72,17 @@ fn iterator_record_from_registers(iterator_object: Value, iterator_next: Value) 
     IteratorRecordImpl::new(iterator_object.as_object(), iterator_next, false)
 }
 
-pub fn debugger_check_breakpoint(vm: &Vm, pc: u32) {
-    // NB: The dispatch table is chosen when entering the interpreter, so we keep getting called
-    //     for the rest of the frame even if the host detaches its debugger in the meantime.
+/// Runs before each instruction of the frames that run with the debug dispatch table, and returns the handler that then
+/// runs the instruction.
+pub fn debugger_check_breakpoint(vm: &Vm, pc: u32) -> *const c_void {
+    let executable = vm.current_executable();
+    let opcode = executable.bytecode()[pc as usize];
+    check_for_pause_before_instruction(vm, executable, pc, opcode);
+    vm.handler_after_debugger_check(&executable, opcode)
+}
+
+fn check_for_pause_before_instruction(vm: &Vm, executable: Gc<Executable>, pc: u32, opcode: u8) {
+    // NB: A frame runs on with the table it has if the host detaches its debugger in the meantime.
     let Some(debugger) = vm.debugger() else {
         return;
     };
@@ -81,8 +92,6 @@ pub fn debugger_check_breakpoint(vm: &Vm, pc: u32) {
         return;
     }
 
-    let executable = vm.current_executable();
-    debugger.register_executable(executable);
     let reason = if debugger.should_pause_on_next_bytecode_execution(&executable, pc) {
         Some(PauseReason::Entry)
     } else if executable.has_debugger_breakpoint_at(pc) {
@@ -94,7 +103,7 @@ pub fn debugger_check_breakpoint(vm: &Vm, pc: u32) {
     };
 
     let did_pause = reason.is_some_and(|reason| debugger.pause_execution(vm, executable, pc, reason, None, false));
-    debugger.set_did_pause_before_current_instruction(did_pause);
+    debugger.set_did_pause_before_debugger_statement(did_pause && opcode == OpCode::Debugger as u8);
 }
 
 /// Every dispatch table entry of an interrupted VM leads here, which stops the interpreter (see
@@ -685,9 +694,9 @@ pub fn async_dispose_resources_step(
 }
 
 pub fn debugger(vm: &Vm, pc: u32) -> SlowPathControl {
-    // NB: Don't pause twice if the debugger trampoline already paused before this instruction.
+    // NB: Don't pause twice if the check before this instruction already paused.
     if let Some(debugger) = vm.debugger()
-        && !debugger.did_pause_before_current_instruction()
+        && !debugger.take_did_pause_before_debugger_statement()
     {
         debugger.pause_execution(
             vm,

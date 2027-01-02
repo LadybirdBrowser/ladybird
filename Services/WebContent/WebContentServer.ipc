@@ -47,6 +47,7 @@
 #include <LibWebCommon/HTML/WorkerAgentTypes.h>
 #include <LibWebCommon/HTML/WorkerTypes.h>
 #include <LibWebCommon/IndexedDB/InspectionRequest.h>
+#include <LibWebCommon/Page/CompositorLayerNodeCodecs.h>
 #include <LibWebCommon/Page/ContextMenuForInputEventsTarget.h>
 #include <LibWebCommon/Page/DragEvent.h>
 #include <LibWebCommon/Page/InputEvent.h>
@@ -198,6 +199,7 @@ endpoint WebContentServer routed by Web::PageId page_id
     debug_request(Web::PageId page_id, ByteString request, ByteString argument) =|
     get_source(Web::PageId page_id) =|
     inspect_dom_tree(Web::PageId page_id) => async (String dom_tree)
+    answer_devtools_request(Web::PageId page_id, String request) => async (String answer)
     inspect_storage(Web::PageId page_id, Web::StorageAPI::StorageEndpointType storage_endpoint) => async (JsonValue storage_items)
     storage_area_changed(Web::StorageAPI::StorageAreaId area_id, Optional<Utf16String> key, Optional<Utf16String> old_value, Optional<Utf16String> new_value, String url) =|
     storage_area_write_acknowledged(Web::StorageAPI::StorageAreaId area_id) =|
@@ -223,6 +225,7 @@ endpoint WebContentServer routed by Web::PageId page_id
     get_node_id_at_position(Web::PageId page_id, Web::DevicePixelPoint position) => async (Web::UniqueNodeID node_id)
 
     js_console_input(Web::PageId page_id, String js_source) => async (WebView::DebuggerValue result)
+    evaluate_console_input(Web::PageId page_id, String source) => async (WebView::DebuggerEvaluationResult result)
     complete_js_console_input(Web::PageId page_id, String input) => async (Optional<Vector<String>> matches, String match_prop)
     run_javascript(Web::PageId page_id, String js_source) =|
 
@@ -244,7 +247,7 @@ endpoint WebContentServer routed by Web::PageId page_id
     get_debugger_source_positions(Web::PageId page_id, Web::HTML::ScriptRegistryIdentifier source_id) => async (Vector<WebView::DebuggerSourcePosition> positions)
     resolve_dom_node_url(Web::PageId page_id, Optional<Web::UniqueNodeID> node_id, String url) => async (String resolved_url)
 
-    set_listen_for_dom_mutations(Web::PageId page_id, bool listen_for_dom_mutations) =|
+    set_listen_for_dom_changes(Web::PageId page_id, bool listen_for_dom_changes) =|
     set_has_devtools_client(Web::PageId page_id, bool has_devtools_client) =|
     save_session_history_entry_states(Web::PageId page_id) => async ()
     // Freezes the page and writes it to the file, sealed with the key. A page that is saved stays frozen until it is
@@ -273,7 +276,7 @@ endpoint WebContentServer routed by Web::PageId page_id
     screenshot_finished(Web::PageId page_id, Compositing::ScreenshotRequestId request_id) =|
 
     request_internal_page_info(Web::PageId page_id, WebView::PageInfoType type) => async (Optional<IPC::BufferCopiedOnReceipt> info)
-    describe_owners_of_visual_context_nodes(Web::PageId page_id, Vector<u32> spatial_node_indices, Vector<u32> effect_node_indices) => async (u64 structural_epoch, Vector<String> owners)
+    describe_owners_of_visual_context_nodes(Web::PageId page_id, Vector<Web::CompositorLayerNode> nodes) => async (u64 structural_epoch, Vector<Web::CompositorLayerNodeOwner> owners)
 
     [RustReceiver] get_selected_text(Web::PageId page_id) => async (ByteString selection)
     generate_text_fragment_url(Web::PageId page_id, u64 generation_id) => async (Optional<URL::URL> url)

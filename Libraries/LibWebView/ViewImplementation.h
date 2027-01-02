@@ -101,6 +101,11 @@
 #include <LibWebView/WebContentPage.h>
 #include <LibWebView/WebDriverSessionConfig.h>
 
+template<>
+struct AK::Traits<Web::CompositorLayerNode> : public DefaultTraits<Web::CompositorLayerNode> {
+    static unsigned hash(Web::CompositorLayerNode const& node) { return pair_int_hash(u64_hash(node.id), to_underlying(node.kind)); }
+};
+
 namespace WebView {
 
 class CaptureAuthorizerForTesting;
@@ -241,6 +246,8 @@ public:
     // A view that shows a page on behalf of another view, such as a Picture-in-Picture window, is part of that view's
     // tab rather than a tab or window of its own.
     Optional<u64> owner_view_id() const { return m_owner_view_id; }
+    // Whether the view shows the developer tools of the view that owns it.
+    bool shows_developer_tools() const;
     // Whether the view is the hidden page that a WebExtension's background scripts run in, which is no window.
     bool is_extension_background_page() const { return m_is_extension_background_page; }
     // Whether the view is the popup of a WebExtension's toolbar button, which is sized to fit its content.
@@ -262,6 +269,8 @@ public:
     // what the UI decides for the tab. A page that displays the tab gets its viewport and focus on top of that.
     virtual void prepare_page_for_navigable(WebContentPage&);
     void prepare_page_for_tab(WebContentPage&);
+    // The page's process has the isolation key of the document by then, and has run none of its scripts.
+    void did_choose_page_to_display_document(Badge<CanonicalNavigable>, WebContentPage&);
     void did_change_display_page(Badge<CanonicalNavigable>, RefPtr<WebContentPage> previous_page);
     void did_cancel_loading(Badge<CanonicalNavigable>, bool canceled_navigation);
     void did_stop_loading(Badge<CanonicalTraversable>, bool stopped_navigation);
@@ -362,6 +371,12 @@ public:
     // Hides every layer the compositor tells of but these.
     void show_only_compositor_layers(Vector<u64> const& layer_ids);
     void show_all_compositor_layers();
+    void tell_of_compositor_layers_with_owners_of_nodes();
+    // What the developer tools ask of the layers, beside the window that shows those of every view.
+    void listen_for_compositor_layers(DevTools::DevToolsDelegate::OnCompositorLayers);
+    void stop_listening_for_compositor_layers();
+    void set_compositor_layers_options(DevTools::DevToolsDelegate::CompositorLayersOptions);
+    void take_compositor_layer_picture(u64 layer_id, u32 maximum_size, DevTools::DevToolsDelegate::OnCompositorLayerPicture);
     void reset_compositor_layer_raster_counts();
     // The view's page host has another remote layer, or started or stopped to show the view.
     virtual void did_change_how_page_host_shows_view() { }
@@ -556,6 +571,7 @@ public:
     void notify_storage_changed(DevTools::DevToolsDelegate::StorageChange);
     u64 add_storage_change_listener(DevTools::DevToolsDelegate::OnStorageChange);
     void remove_storage_change_listener(u64 listener_id);
+    bool has_storage_change_listeners() const { return !m_storage_change_listeners.is_empty(); }
 
     void inspect_indexed_databases(Web::IndexedDB::InspectionRequest, String const& host, JsonValue names, JsonValue options, DevTools::DevToolsDelegate::OnIndexedDBInspectionComplete);
 
@@ -580,7 +596,8 @@ public:
     bool can_report_website_issue() const;
     void report_website_issue();
 
-    void inspect_dom_tree(DevTools::DevToolsDelegate::OnTabInspectionComplete);
+    void inspect_dom_tree(Function<void(ErrorOr<JsonValue>)>);
+    void answer_devtools_request(String const& request, DevTools::DevToolsDelegate::OnRequestAnswered);
     void inspect_storage(Web::StorageAPI::StorageEndpointType, DevTools::DevToolsDelegate::OnStorageItemsReceived);
     void inspect_accessibility_tree(DevTools::DevToolsDelegate::OnAccessibilityTreeInspectionComplete);
     void request_accessibility_tree();
@@ -589,6 +606,8 @@ public:
     void stop_node_picker();
     void clear_node_picker();
     bool is_node_picker_active() const { return m_node_picker_active; }
+    void start_point_picker(DevTools::DevToolsDelegate::OnPointPickerEvent);
+    void stop_point_picker();
     void node_picker_hover(Web::DevicePixelPoint);
     void node_picker_pick(Web::DevicePixelPoint);
     void node_picker_preview(Web::DevicePixelPoint);
@@ -605,7 +624,7 @@ public:
     void detach_debugger();
     void interrupt_debugger();
     void resume_debugger(DebuggerResumeMode);
-    void did_pause_debugger(Badge<WebContentPage>);
+    void did_pause_debugger(Badge<WebContentPage>, DebuggerPause);
     void did_resume_debugger(Badge<WebContentPage>);
     void update_debugger_blackboxing(Utf16String, Vector<DebuggerBlackboxRange>, DebuggerBlackboxingOperation);
     void set_debugger_breakpoint(DebuggerBreakpointLocation, DebuggerBreakpointOptions, DevTools::DevToolsDelegate::OnDebuggerBreakpointOperationComplete);
@@ -625,7 +644,8 @@ public:
     void highlight_grid(Web::UniqueNodeID node_id, JsonValue options);
     void clear_grid_highlight(Web::UniqueNodeID node_id);
 
-    void set_listen_for_dom_mutations(bool);
+    void listen_for_dom_changes(Function<void(String)>);
+    void stop_listening_for_dom_changes();
     void did_connect_devtools_client();
     void did_disconnect_devtools_client();
     void start_sending_console_output(bool messages, bool errors);
@@ -653,6 +673,7 @@ public:
 
     void run_javascript(String const&);
     void js_console_input(String const&, DevTools::DevToolsDelegate::OnScriptEvaluationComplete);
+    void evaluate_console_input(String const& source, DevTools::DevToolsDelegate::OnConsoleInputEvaluated);
     void exit_fullscreen();
     void deny_fullscreen_window();
     // The user lets go of the pointer, as with the default unlock gesture.
@@ -892,12 +913,11 @@ public:
     Function<void(u64 sequence, EncodedAccessibilityTree)> on_accessibility_tree_received;
     Function<void(u64 base_sequence, u64 sequence, EncodedAccessibilityTreeDelta)> on_accessibility_tree_changed;
     Function<void(i64)> on_accessibility_focus_changed;
-    Function<void(Mutation)> on_dom_mutation_received;
+    Function<void(String)> on_dom_changes_received;
     Function<void(Web::HTML::ScriptRegistryDescription)> on_devtools_source_available;
     DevTools::DevToolsDelegate::OnDebuggerPaused on_debugger_paused;
     DevTools::DevToolsDelegate::OnDebuggerResumed on_debugger_resumed;
     Function<void(ConsoleOutput)> on_console_message;
-    Function<void(Web::UniqueNodeID)> on_inspect_element_request;
     Function<void(u64 request_id, URL::URL const&, ByteString const&, Vector<HTTP::Header> const&, ByteBuffer, Optional<String>, String, bool, Web::Fetch::Infrastructure::RequestPriority)> on_network_request_started;
     Function<void(u64 request_id, u32 status_code, Optional<String> const&, Vector<HTTP::Header> const&, Requests::CacheState)> on_network_response_headers_received;
     Function<void(u64 request_id, ByteBuffer)> on_network_response_body_received;
@@ -1010,6 +1030,10 @@ public:
 
     // What the application offers in a context menu, it asks the view to do.
     void inspect_context_menu_element();
+    // Only one client can listen. An element that the user chose while none did goes to the next one, if the tab still
+    // shows the page by then.
+    void listen_for_inspect_element_requests(DevTools::DevToolsDelegate::OnInspectElementRequest);
+    void stop_listening_for_inspect_element_requests();
     void replace_context_menu_misspelling(Utf16String const&);
     void ignore_misspelling(Utf16String const&);
     void learn_misspelling(Utf16String const&);
@@ -1128,6 +1152,7 @@ protected:
     void send_viewport_to_page(WebContentPage&);
     void cancel_page_requests();
     void end_requests_after_window_close();
+    void send_debugger_state_to_page(WebContentPage&);
     void set_debugger_paused(bool);
     bool handle_picture_in_picture_controls_mouse_event(Web::MouseEvent const&);
     void set_picture_in_picture_controls_shown(bool);
@@ -1143,7 +1168,6 @@ protected:
     bool is_ui_overlay_hovered() const { return m_debugger_overlay_pointer_state.hovered_action().has_value() || m_picture_in_picture_controls_pointer_state.hovered_action().has_value(); }
     void apply_cursor();
     void apply_tooltip();
-    void tell_of_compositor_layers_with_owners_of_nodes();
     void set_page_background_color_to_system_canvas(bool dark);
     void set_page_background_color(Gfx::Color);
     Gfx::Color preferred_canvas_background_color() const;
@@ -1292,9 +1316,15 @@ protected:
     OwnPtr<PageKeeper> m_page_keeper;
 
     void prepare_inspect_element(Gfx::IntPoint content_position);
+    bool can_inspect_element() const;
+    void request_inspecting_element(Web::UniqueNodeID);
+    void forget_inspected_element();
     bool m_inspect_element_hit_test_pending { false };
     Optional<Web::UniqueNodeID> m_inspect_element_node_id;
     bool m_inspect_element_activated_before_hit_test { false };
+    // What the user chose while no developer tools inspected the tab.
+    Optional<Web::UniqueNodeID> m_element_to_inspect_with_next_client;
+    DevTools::DevToolsDelegate::OnInspectElementRequest m_on_inspect_element_request;
 
     struct MiddleButtonScroll {
         u64 input_event_id;
@@ -1386,7 +1416,18 @@ protected:
     Optional<Web::HTML::CrossProcessId> m_history_input_document_id;
     size_t m_history_input_step_index { 0 };
     bool m_debugger_is_attached { false };
+    // What the next page of the tab needs to know before its first script, for as long as the debugger is attached.
+    struct DebuggerBreakpoint {
+        DebuggerBreakpointLocation location;
+        DebuggerBreakpointOptions options;
+    };
+    Optional<DebuggerConfiguration> m_debugger_configuration;
+    Vector<DebuggerBreakpoint> m_debugger_breakpoints;
+    HashMap<Utf16String, DebuggerBlackboxState> m_debugger_blackboxing;
     bool m_debugger_paused { false };
+    // The page was paused when the tab was asked to leave it. It must run to do so, and not pause again until then.
+    bool m_is_leaving_paused_page { false };
+    void leave_paused_page();
     Compositing::OverlayPointerState<Compositing::PausedDebuggerOverlayAction> m_debugger_overlay_pointer_state;
     bool m_has_picture_in_picture_controls { false };
     Vector<u64> m_ids_of_hidden_compositor_layers;
@@ -1398,10 +1439,12 @@ protected:
     // described them for the tree of one structural epoch, by node, and the nodes asked of the page and not described.
     struct OwnersOfVisualContextNodes {
         u64 structural_epoch { 0 };
-        HashMap<u64, String> owner_by_node;
-        HashTable<u64> nodes_asked;
+        HashMap<Web::CompositorLayerNode, Web::CompositorLayerNodeOwner> owner_by_node;
+        HashTable<Web::CompositorLayerNode> nodes_asked;
     };
     OwnersOfVisualContextNodes m_owners_of_visual_context_nodes;
+    DevTools::DevToolsDelegate::OnCompositorLayers m_on_compositor_layers_for_devtools;
+    DevTools::DevToolsDelegate::CompositorLayersOptions m_compositor_layers_options_of_devtools;
     bool m_picture_in_picture_controls_shown { false };
     bool m_picture_in_picture_player_controls_shown { false };
     Compositing::OverlayPointerState<Compositing::PictureInPictureControl> m_picture_in_picture_controls_pointer_state;
@@ -1708,19 +1751,16 @@ protected:
 
     Vector<BlockedResource> m_blocked_resources;
 
-    enum class NodePickerRequestType : u8 {
-        Hovered,
-        Picked,
-        Previewed,
-    };
-    void request_node_picker_hit_test(NodePickerRequestType, Web::DevicePixelPoint);
-    void did_receive_node_picker_hit_test(NodePickerRequestType, Web::UniqueNodeID);
+    using NodePickerEventType = DevTools::DevToolsDelegate::NodePickerEvent::Type;
+    void request_node_picker_hit_test(NodePickerEventType, Web::DevicePixelPoint);
+    void did_receive_node_picker_hit_test(NodePickerEventType, Web::UniqueNodeID);
 
     bool m_node_picker_active { false };
     Optional<Web::UniqueNodeID> m_node_picker_hovered_node_id;
     u64 m_inspect_element_generation { 0 };
     u64 m_node_picker_generation { 0 };
     DevTools::DevToolsDelegate::OnNodePickerEvent m_on_node_picker_event;
+    DevTools::DevToolsDelegate::OnPointPickerEvent m_on_point_picker_event;
 
     bool m_devtools_connected { false };
     bool m_devtools_takes_console_messages { false };

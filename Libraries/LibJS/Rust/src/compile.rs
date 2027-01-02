@@ -80,7 +80,7 @@ pub struct ParsedProgram {
     pub(crate) errors: Vec<ParseError>,
     pub(crate) ast_dump: Option<String>,
     source: Utf16String,
-    options: ParseOptions,
+    pub(crate) options: ParseOptions,
 }
 
 /// The top-level code of a program and its declarations, which the parse of the program compiles in its job.
@@ -147,6 +147,12 @@ pub fn parse(source: &ak::Utf16String, program_type: ProgramType, initial_line_n
     };
     let mut options = ParseOptions::new(program_type);
     options.initial_line_number = crate::u32_from_usize(initial_line_number);
+    parse_with_options(source, options)
+}
+
+/// Like [`parse()`], for a program that is parsed with `options`.
+pub(crate) fn parse_with_options(source: &ak::Utf16String, options: ParseOptions) -> ParsedProgram {
+    let program_type = options.program_type;
     let parsed = with_parsed_tree(source, &options, |tree, top_level_rows| {
         let (declarations, module_scope) = match program_type {
             ProgramType::Script => (
@@ -237,7 +243,7 @@ pub fn compile_script(parsed: ParsedProgram) -> CompiledScript {
 
 /// The lowest address that compiling a program on this thread may take the stack to. A program has no VM to ask, as it
 /// can compile on any thread, but it may run as deep as what the code of a function may.
-fn stack_limit_of_this_thread() -> usize {
+pub(crate) fn stack_limit_of_this_thread() -> usize {
     match crate::parser::vm_stack_limit_of_this_thread() {
         Some(limit) => limit.saturating_add(STACK_FOR_SMALL_WALKS),
         None => libjs_parser::base::stack_limit_for_budget(libjs_parser::base::DEFAULT_STACK_BUDGET),
@@ -942,6 +948,7 @@ fn describe_dynamic_function(tree: &SyntaxTree<'_>) -> Result<ParsedDynamicFunct
 pub fn parse_builtin_file(source: &ak::Utf16String) -> Vec<SharedFunctionDescription> {
     let mut options = ParseOptions::new(ProgramType::Script);
     options.starts_in_strict_mode = true;
+    options.is_builtin_file = true;
     match with_parsed_tree(source, &options, |tree, _| describe_named_functions(tree)) {
         Ok(functions) => functions,
         Err(errors) => {

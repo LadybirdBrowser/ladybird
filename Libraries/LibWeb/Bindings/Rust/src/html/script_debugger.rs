@@ -21,6 +21,7 @@ use libjs_rust::api::{
 use crate::bindings::global_object::window_from_global_object;
 use crate::html::devtools_console::serialize_console_value;
 use crate::html::devtools_object_table::{DebuggerObjectProperties, DebuggerValue, OwnedObjectTable, PropertiesError};
+use crate::html::exception_reporting::extract_error_information;
 use crate::html::script_registry::ScriptSources;
 use crate::webdriver::json::{Json, JsonBuilder};
 
@@ -119,22 +120,25 @@ fn pause_reason_into_abi(reason: PauseReason) -> u8 {
 }
 
 fn did_pause(vm: &Vm, pause: &DebuggerPauseInfo<'_>) {
-    let function_names: Vec<Utf16String> = (0..pause.stack_trace.len())
-        .map(|index| pause.execution_context(index).function_name().into())
+    // NB: C++ may ignore the pause, so this looks into no frame: the debugger copies the frames that compiled code runs
+    //     for that, and may have their code continue in the interpreter.
+    let function_names: Vec<Utf16String> = pause
+        .stack_trace
+        .iter()
+        .map(|frame| frame.function_name().into())
         .collect();
     let frames: Vec<FrameAbi> = pause
         .stack_trace
         .iter()
         .zip(&function_names)
-        .enumerate()
-        .map(|(index, (frame, function_name))| {
+        .map(|(frame, function_name)| {
             let position = frame.source_range.as_ref().map(|source_range| source_range.start);
             FrameAbi {
                 function_name: function_name.raw_identity(),
                 line: position.map_or(0, |position| position.line),
                 column: position.map_or(0, |position| position.column),
                 has_position: position.is_some(),
-                has_source_code: pause.execution_context(index).source_code().is_some(),
+                has_source_code: frame.source_code().is_some(),
             }
         })
         .collect();
@@ -170,9 +174,11 @@ pub(crate) fn paused_frame_source_code(frame: usize) -> Option<std::rc::Rc<libjs
         return None;
     }
     with_paused(|_, paused| {
-        (frame < paused.pause.stack_trace.len())
-            .then(|| paused.frame(frame).source_code())
-            .flatten()
+        paused
+            .pause
+            .stack_trace
+            .get(frame)
+            .and_then(|frame| frame.source_code())
     })
 }
 
@@ -583,16 +589,17 @@ pub unsafe extern "C" fn web_html_script_debugger_frame_environments(
 }
 
 /// Evaluates the source text in the frame, and serializes its completion value into the result. Returns whether it
-/// completed normally.
+/// completed normally, and otherwise writes the text of what it threw, which the caller adopts.
 ///
 /// # Safety
 ///
-/// `source_text` must be a live Utf16String that C++ keeps for the call.
+/// `source_text` must be a live Utf16String that C++ keeps for the call, and `exception_message` must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_html_script_debugger_evaluate_in_frame(
     frame: usize,
     source_text: usize,
     result: *const DebuggerValue,
+    exception_message: *mut usize,
 ) -> bool {
     // SAFETY: The caller lends a live string.
     let source_text = unsafe { Utf16String::from_raw_borrowed(source_text) };
@@ -604,10 +611,18 @@ pub unsafe extern "C" fn web_html_script_debugger_evaluate_in_frame(
             }
             Err(exception) => {
                 paused.serialize_into(vm, exception, result);
+                let information = extract_error_information(vm, exception);
+                // SAFETY: Guaranteed by the caller.
+                unsafe { exception_message.write(information.message.into_raw()) };
                 false
             }
         },
     )
+}
+
+/// Runs the steps with the objects of the pause, if the debugger is paused.
+pub(crate) fn with_objects_of_pause<R>(steps: impl FnOnce(&Vm, &OwnedObjectTable) -> R) -> Option<R> {
+    (!PAUSED.with(Cell::get).is_null()).then(|| with_paused(|vm, paused| steps(vm, paused.objects.get())))
 }
 
 /// Lists the prototype and the own properties of the object of the ID, of the pause, into the result.

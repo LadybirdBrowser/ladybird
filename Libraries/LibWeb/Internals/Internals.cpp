@@ -642,9 +642,9 @@ void web_internals_set_accessibility_interested(HTML::Window& window)
     window.page().set_accessibility_interested(true);
 }
 
-void web_internals_set_listen_for_dom_mutations(HTML::Window& window)
+void web_internals_set_listen_for_dom_changes(HTML::Window& window)
 {
-    window.page().set_listen_for_dom_mutations(true);
+    window.page().set_listen_for_dom_changes(true);
 }
 
 WebIDL::Promise* web_internals_delete_all_cookies(HTML::Window& window)
@@ -1168,7 +1168,7 @@ bool web_internals_still_images_await_pixels(HTML::Window& window)
 
 u64 web_internals_describe_owners_of_visual_context_nodes(HTML::Window& window)
 {
-    return Painting::describe_owners_of_visual_context_nodes(window.associated_document(), {}, {}).structural_epoch;
+    return Painting::describe_owners_of_visual_context_nodes(window.associated_document(), {}).structural_epoch;
 }
 
 void web_internals_begin_input_trace(HTML::Window& window)

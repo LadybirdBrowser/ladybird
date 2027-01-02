@@ -89,6 +89,9 @@ pub struct ExecutableSnapshot {
     /// instructions in it, which the code embeds as immediates.
     pub bytecode_address: u64,
     pub layout: FrameLayout,
+    /// For code compiled for a debugger: the tracked slots that it reads, each with the offsets of the bytecode from and
+    /// up to which it does. These are the locals in scope, and the register with the environment that has more of them.
+    pub variable_ranges: List<(u32, u32, u32)>,
     /// NaN-boxed constant values, in constant slot order.
     pub constants: List<u64>,
     /// Whether every string in `constants` is interned.
@@ -2688,6 +2691,8 @@ pub struct ObjectSizeClass {
 pub struct RuntimeOffsets {
     /// `ExecutionContext::program_counter` (u32).
     pub execution_context_program_counter: u32,
+    /// `ExecutionContext::jit_frame_pointer_low_half` (u32).
+    pub execution_context_jit_frame_pointer_low_half: u32,
     /// `ExecutionContext::lexical_environment` (cell pointer).
     pub execution_context_lexical_environment: u32,
     /// `ExecutionContext::private_environment` (cell pointer).
@@ -2828,6 +2833,10 @@ pub struct CompileOptions {
     /// Whether the compiled executable is top-level code, which runs once: no frame of it enters the code at its
     /// start once a loop triggered the compile.
     pub runs_once: bool,
+    /// Whether a debugger is attached. The code then keeps the values of variables in scope that are never read again,
+    /// has a `SiteKind::Suspended` site wherever it runs other code, leaves after it once it is invalidated, and exits at
+    /// `debugger` statements.
+    pub is_debuggable: bool,
     pub inlining: InliningLimits,
     pub stress: StressOptions,
     /// Return what the code contains in `CompiledCode::coverage`.
@@ -2947,6 +2956,7 @@ rows! {
     cells: CellId,
     cell_slots: CellSlot,
     exception_handlers: ExceptionHandler,
+    variable_ranges: (u32, u32, u32),
     exit_sites: (u32, ExitKind),
     builtin_exit_sites: (CellId, u32, ExitKind),
     property_caches: PropertyCacheSnapshot,

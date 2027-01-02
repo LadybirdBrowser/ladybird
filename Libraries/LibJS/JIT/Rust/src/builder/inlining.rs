@@ -105,6 +105,8 @@ pub(super) struct InlineCall<'a> {
     /// The shapes every return knew objects have (see
     /// `AbstractFrame::fresh_shapes`), once the first return is built.
     pub return_fresh_shapes: Option<ZoneVec<'a, (NodeId, CellId)>>,
+    /// Whether other code ran before some return (see `AbstractFrame::other_code_ran`).
+    pub other_code_ran: bool,
     /// Interpreter stack bytes of this callee's frame and those of the
     /// inlined calls it is in.
     pub frame_bytes: u64,
@@ -545,7 +547,8 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
 
     /// Like `resume_after_frame_state()`, for an instruction that writes the slots `outputs` to the frame where it
     /// does not continue: the frame state lists them as held by the frame. Frames of inlined calls have no slots in
-    /// sync to say so.
+    /// sync to say so. Code compiled for a debugger lists them with their
+    /// old values as well (see `FrameState::in_frame`).
     pub(super) fn resume_after_frame_state_with_outputs_in_frame(
         &mut self,
         dst: u32,
@@ -555,11 +558,12 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let mut frame_state = self.new_frame_state(&live, ResumeMode::ResumeAfter { dst });
         for slot in outputs.iter().copied().filter(|slot| live.contains(*slot)) {
             let operand = self.function.layout.operand_for_tracked_index(slot).raw();
-            frame_state.values.retain(|(listed, _)| *listed != operand);
             // NB: Exits never clear the reserved registers, which frames keep.
-            if slot >= crate::bytecode::RESERVED_REGISTER_COUNT as usize
-                && let Err(position) = frame_state.in_frame.binary_search(&operand)
-            {
+            let is_reserved = slot < crate::bytecode::RESERVED_REGISTER_COUNT as usize;
+            if is_reserved || !self.snapshot.options.is_debuggable {
+                frame_state.values.retain(|(listed, _)| *listed != operand);
+            }
+            if !is_reserved && let Err(position) = frame_state.in_frame.binary_search(&operand) {
                 frame_state.in_frame.insert(position, operand);
             }
         }
@@ -1930,6 +1934,8 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let frame = self.frame.clone();
         let mut results = ZoneVec::new_in(self.work);
         let mut case_shapes = ZoneVec::new_in(self.work);
+        // NB: An inlined case leaves only what it ran itself, and the join comes after any of the cases.
+        let mut a_case_runs_other_code = self.instruction_runs_other_code;
         for (case, (bits, index)) in cases.iter().enumerate() {
             let mut next_case = None;
             match (&edges, callee_value) {
@@ -1991,6 +1997,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 results.push((self.block, node, *bits));
                 case_shapes.push(self.frame.fresh_shapes.take());
             }
+            a_case_runs_other_code |= self.instruction_runs_other_code;
             self.frame.clone_from(&frame);
             if let Some(next_case) = next_case {
                 self.block = next_case;
@@ -2008,6 +2015,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             }
             self.frame.clone_from(&frame);
         }
+        self.instruction_runs_other_code |= a_case_runs_other_code;
         self.function.eager_frame_state = None;
         if results.is_empty() {
             return Ok(Some(Flow::Ended));
@@ -2936,7 +2944,10 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
 
         // NB: Exits in the callee resume the caller after the call.
         let mut caller_live = self.live_out(self.function.instruction_index);
-        if let Some(slot) = self.function.layout.tracked_index(*dst) {
+        // NB: A debugger shows what the variable that the call assigns holds until then.
+        if let Some(slot) = self.function.layout.tracked_index(*dst)
+            && !self.snapshot.options.is_debuggable
+        {
             caller_live.remove(slot);
         }
         let caller_frame_state = FrameState {
@@ -2976,6 +2987,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             slots,
             fields: Default::default(),
             fresh_shapes: self.frame.fresh_shapes.clone(),
+            other_code_ran: self.frame.other_code_ran || self.instruction_runs_other_code,
         };
         callee_function.inline = Some(InlineCall {
             caller_frame_state,
@@ -2998,6 +3010,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             continuation: None,
             returns: ZoneVec::new_in(self.work),
             return_fresh_shapes: None,
+            other_code_ran: false,
             frame_bytes,
             construct,
             new_target: construct.map(|_| new_target.unwrap_or(function.function)),
@@ -3026,6 +3039,8 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         self.order.push(continuation);
         self.block = continuation;
         self.frame = call.caller_frame;
+        self.frame.other_code_ran = false;
+        self.instruction_runs_other_code = call.other_code_ran;
         self.frame.fresh_shapes = call.return_fresh_shapes.unwrap_or_else(|| ZoneVec::new_in(self.work));
         let values = call.returns;
         let result = if values.iter().all(|value| *value == values[0]) {
@@ -3087,6 +3102,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         };
         let call = self.function.inline.as_mut().expect("returns from inlined callees");
         call.returns.push(value);
+        call.other_code_ran |= self.frame.other_code_ran || self.instruction_runs_other_code;
         let fresh_shapes = &self.frame.fresh_shapes;
         match &mut call.return_fresh_shapes {
             Some(shapes) => shapes.retain(|shape| fresh_shapes.contains(shape)),

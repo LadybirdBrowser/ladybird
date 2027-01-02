@@ -103,6 +103,7 @@ const SITE_KIND_EXIT: u32 = 0;
 const SITE_KIND_LEAVE: u32 = 1;
 const SITE_KIND_PUBLISH: u32 = 2;
 const SITE_KIND_CALL: u32 = 3;
+const SITE_KIND_SUSPENDED: u32 = 4;
 
 const FRAME_WORDS: usize = 7;
 const FRAME_PC: usize = 0;
@@ -604,6 +605,7 @@ impl<'a> ArtifactWriter<'a> {
             SiteKind::Leave => SITE_KIND_LEAVE,
             SiteKind::Publish => SITE_KIND_PUBLISH,
             SiteKind::Call => SITE_KIND_CALL,
+            SiteKind::Suspended => SITE_KIND_SUSPENDED,
         };
         let mut words = [0; SITE_WORDS];
         words[SITE_KIND] = kind;
@@ -992,6 +994,7 @@ impl<'a, W: Word> SiteView<'a, W> {
             SITE_KIND_LEAVE => SiteKind::Leave,
             SITE_KIND_PUBLISH => SiteKind::Publish,
             SITE_KIND_CALL => SiteKind::Call,
+            SITE_KIND_SUSPENDED => SiteKind::Suspended,
             kind => unreachable!("{kind} is no kind of site"),
         }
     }
@@ -1153,7 +1156,8 @@ impl<'a, W: Word> FrameView<'a, W> {
     }
 
     /// The value of each frame slot that differs from what the frame already holds, as the slot and where the value
-    /// is, in slot order.
+    /// is, in slot order. In code compiled for a debugger, slots among `in_frame()` are listed with the values they have
+    /// while the instruction runs (see `ir::FrameState::in_frame`).
     pub fn values(self) -> impl DoubleEndedIterator<Item = (u32, ValueLocation)> + ExactSizeIterator + use<'a, W> {
         let locations = self
             .locations

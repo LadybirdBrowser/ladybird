@@ -19,6 +19,7 @@ using WebView::Settings;
 static constexpr auto EVERY_SETTING = R"({
     "firstRunComplete": true,
     "lastOpenDirectory": "/home/user/Dokumente ü",
+    "devtoolsPageState": "state",
     "newTabPageURL": "https://example.com/start",
     "restorePreviousSession": true,
     "window": {
@@ -31,6 +32,17 @@ static constexpr auto EVERY_SETTING = R"({
             "height": 1000
         },
         "maximized": true
+    },
+    "devtoolsWindow": {
+        "position": {
+            "x": 300,
+            "y": -90
+        },
+        "size": {
+            "width": 960,
+            "height": 640
+        },
+        "maximized": false
     },
     "languages": [
         "fr",
@@ -68,6 +80,10 @@ static constexpr auto EVERY_SETTING = R"({
         "verticalTabsPosition": "right",
         "verticalTabsExpandedWidth": 236,
         "extensionSidePanelWidth": 417,
+        "devtoolsSide": "left",
+        "devtoolsInWindow": true,
+        "devtoolsWidth": 612,
+        "devtoolsHeight": 280,
         "everythingInSidebar": true,
         "discardHiddenTabsAfterMinutes": 0,
         "tabProcesses": "perSite",
@@ -204,6 +220,8 @@ TEST_CASE(every_setting_reaches_its_reader)
     EXPECT_EQ(window.position, (Gfx::IntPoint { -20, 40 }));
     EXPECT_EQ(window.size, (Gfx::IntSize { 1600, 1000 }));
     EXPECT(window.maximized);
+    EXPECT_EQ(settings.devtools_window_settings().position, (Gfx::IntPoint { 300, -90 }));
+    EXPECT_EQ(settings.devtools_window_settings().size, (Gfx::IntSize { 960, 640 }));
 
     auto const& appearance = settings.appearance();
     EXPECT(appearance.show_all_tabs_button);
@@ -233,6 +251,10 @@ TEST_CASE(every_setting_reaches_its_reader)
     EXPECT(tabs.vertical_tabs_position == WebView::VerticalTabsPosition::Right);
     EXPECT_EQ(tabs.vertical_tabs_expanded_width, 236);
     EXPECT_EQ(tabs.extension_side_panel_width, 417);
+    EXPECT(tabs.devtools_side == WebView::DevToolsSide::Left);
+    EXPECT(tabs.devtools_in_window);
+    EXPECT_EQ(tabs.devtools_width, 612);
+    EXPECT_EQ(tabs.devtools_height, 280);
     EXPECT(tabs.everything_in_sidebar);
     EXPECT_EQ(tabs.discard_hidden_tabs_after_minutes, 0u);
     EXPECT(tabs.tab_processes == WebView::TabProcesses::PerSite);
@@ -304,9 +326,10 @@ TEST_CASE(what_is_set_is_what_is_read)
     EXPECT(other.tab_settings().vertical_tabs_expanded);
     other.set_tab_settings(settings.tab_settings());
     other.set_window_settings(settings.window_settings());
+    other.set_devtools_window_settings(settings.devtools_window_settings());
     auto expected = MUST(JsonValue::from_string(settings.serialized()));
     auto written = MUST(JsonValue::from_string(other.serialized()));
-    for (auto section : { "appearance"sv, "tabs"sv, "window"sv })
+    for (auto section : { "appearance"sv, "tabs"sv, "window"sv, "devtoolsWindow"sv })
         EXPECT_EQ(written.as_object().get(section)->serialized(), expected.as_object().get(section)->serialized());
 
     other.set_dns_settings_of_command_line(settings.dns_settings());

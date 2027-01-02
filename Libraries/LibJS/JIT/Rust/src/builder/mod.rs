@@ -284,6 +284,9 @@ struct AbstractFrame<'a> {
     /// as far as this path knows them: each object's shape since its last
     /// addition, until something runs that may change shapes otherwise.
     fresh_shapes: ZoneVec<'a, (NodeId, CellId)>,
+    /// Whether other code, in which a debugger may have paused, ran on this path since the code last checked whether
+    /// the debugger has it leave (see `GraphBuilder::guard_for_debugger()`).
+    other_code_ran: bool,
 }
 
 impl Clone for AbstractFrame<'_> {
@@ -292,6 +295,7 @@ impl Clone for AbstractFrame<'_> {
             slots: self.slots.clone(),
             fields: self.fields,
             fresh_shapes: self.fresh_shapes.clone(),
+            other_code_ran: self.other_code_ran,
         }
     }
 
@@ -300,6 +304,7 @@ impl Clone for AbstractFrame<'_> {
         self.slots.assign(&other.slots);
         self.fields = other.fields;
         self.fresh_shapes.assign(&other.fresh_shapes);
+        self.other_code_ran = other.other_code_ran;
     }
 }
 
@@ -317,6 +322,7 @@ impl<'a> AbstractFrame<'a> {
             ),
             fields: [None; FrameField::ALL.len()],
             fresh_shapes: ZoneVec::new_in(work),
+            other_code_ran: false,
         }
     }
 
@@ -326,6 +332,7 @@ impl<'a> AbstractFrame<'a> {
             slots: self.slots.take(),
             fields: core::mem::take(&mut self.fields),
             fresh_shapes: self.fresh_shapes.take(),
+            other_code_ran: self.other_code_ran,
         }
     }
 
@@ -587,8 +594,20 @@ impl<'a> Function<'a> {
             })
             .as_ref()
             .map_err(|error| *error)?;
-        let liveness = analysis.liveness[usize::from(has_legacy_arguments)]
-            .get_or_init(|| Liveness::compute(instructions, &analysis.cfg, &layout, has_legacy_arguments, work));
+        let liveness = analysis.liveness[usize::from(has_legacy_arguments)].get_or_init(|| {
+            let variable_ranges = snapshot
+                .options
+                .is_debuggable
+                .then(|| &snapshot[executable.variable_ranges]);
+            Liveness::compute(
+                instructions,
+                &analysis.cfg,
+                &layout,
+                has_legacy_arguments,
+                variable_ranges,
+                work,
+            )
+        });
         Ok(Self {
             snapshot,
             index,
@@ -654,6 +673,8 @@ struct GraphBuilder<'a, 'z> {
 
     block: BlockId,
     frame: AbstractFrame<'a>,
+    /// Whether the instruction being built runs other code on any path (see `AbstractFrame::other_code_ran`).
+    instruction_runs_other_code: bool,
     /// The executable being walked.
     function: Function<'a>,
     /// The executables whose walks are suspended at an inlined call, outermost first.
@@ -735,6 +756,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 argument_slots,
                 legacy_arguments,
                 stress_exits: snapshot.options.stress.exit_countdown != 0,
+                is_debuggable: snapshot.options.is_debuggable,
                 heap_region_offset_mask: snapshot.runtime.heap_region_offset_mask,
                 heap_region_base: snapshot.runtime.heap_region_base,
                 ..Graph::with_capacity_for(bytecode_size, zone)
@@ -744,6 +766,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             block: BlockId(0),
             // NB: Replaced by the frame of the first block built.
             frame: AbstractFrame::filled(0, NodeId(0), work),
+            instruction_runs_other_code: false,
             function,
             callers: ZoneVec::new_in(work),
             inlined_instructions: 0,
@@ -862,8 +885,10 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
 
     /// A frame whose slots are all dead: they hold `undefined` (see `AbstractFrame::slots`).
     fn dead_frame(&mut self) -> AbstractFrame<'a> {
-        let undefined = self.constant(value::UNDEFINED);
-        AbstractFrame::filled(self.function.layout.tracked_slot_count(), undefined, self.work)
+        // NB: A debugger shows locals that come into scope as uninitialized until something writes them.
+        let is_debuggable = self.snapshot.options.is_debuggable;
+        let dead = self.constant(if is_debuggable { value::EMPTY } else { value::UNDEFINED });
+        AbstractFrame::filled(self.function.layout.tracked_slot_count(), dead, self.work)
     }
 
     /// The slots live before the instruction with the given index of the function being walked executes, in a set to
@@ -1026,6 +1051,8 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let is_loop_header = bytecode_block.is_loop_header();
 
         let mut merged = self.dead_frame();
+        // NB: The back edges of a loop check themselves (see `end_with_jump()`).
+        merged.other_code_ran = incoming.iter().any(|(_, frame)| frame.other_code_ran);
         // NB: A field keeps its value where every path brings the same one,
         //     except environments at the headers of loops that may replace
         //     them, and every field at the headers of loops that on-stack
@@ -1152,6 +1179,15 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 self.function.skipped_instructions -= 1;
                 continue;
             }
+            self.instruction_runs_other_code = false;
+            if self.frame.other_code_ran {
+                self.guard_for_debugger();
+            }
+            // NB: The interpreter pauses there.
+            if self.snapshot.options.is_debuggable && decoded.instruction.opcode() == OpCode::Debugger {
+                self.end_with_exit(ExitKind::DebuggerStatement);
+                return Ok(());
+            }
             // NB: Once an exit told us that this path does run, build the rest of the block too. Otherwise
             //     the next instruction without feedback would just exit again one instruction later. Start
             //     checking again at each successor, which the same execution need not have reached.
@@ -1164,14 +1200,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 && !self.continues_int32_switch(block_index, instruction_index)
             {
                 if must_exit || self.may_speculate(ExitKind::NoFeedback) {
-                    let frame_state = self.eager_frame_state();
-                    let exit = self.set_control(
-                        Op::Exit {
-                            kind: ExitKind::NoFeedback,
-                        },
-                        &[],
-                    );
-                    self.graph.nodes[exit.index()].frame_state = Some(frame_state);
+                    self.end_with_exit(ExitKind::NoFeedback);
                     return Ok(());
                 }
                 compile_without_feedback = true;
@@ -1180,12 +1209,40 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             if let Flow::Ended = self.build_instruction()? {
                 return Ok(());
             }
+            self.frame.other_code_ran |= self.instruction_runs_other_code;
             self.guard_legacy_arguments(instruction_index, first_node);
         }
         // NB: The block falls through into the next one.
         let next_pc = self.function.instructions[self.function.instruction_index].next_pc();
         let next = self.block_for_label(Label(next_pc))?;
         self.end_with_jump(next)
+    }
+
+    /// Ends the current block with an exit that resumes at the current instruction.
+    fn end_with_exit(&mut self, kind: ExitKind) {
+        let frame_state = self.eager_frame_state();
+        let exit = self.set_control(Op::Exit { kind }, &[]);
+        self.graph.nodes[exit.index()].frame_state = Some(frame_state);
+    }
+
+    /// Has the code leave before the current instruction if a debugger wants it to, which it may since other code ran:
+    /// the debugger only runs there, and invalidates the code.
+    fn guard_for_debugger(&mut self) {
+        self.emit_checked(Op::AssumeValid, &[], None);
+        self.frame.other_code_ran = false;
+    }
+
+    /// Like `guard_for_debugger()`, before the code continues at the start of the bytecode block `target`.
+    fn guard_for_debugger_at(&mut self, target: BlockIndex) {
+        let instruction_index = self.function.cfg.blocks[target].instructions.start;
+        let live = self.live_in(instruction_index);
+        let mut frame_state = self.new_frame_state(&live, ResumeMode::ResumeAt);
+        frame_state.pc = self.function.instructions[instruction_index].pc;
+        self.release_slot_set(live);
+        let frame_state = self.graph.add_frame_state(frame_state);
+        let guard = self.emit(Op::AssumeValid, &[], None);
+        self.graph.nodes[guard.index()].frame_state = Some(frame_state);
+        self.frame.other_code_ran = false;
     }
 
     fn block_for_label(&self, label: Label) -> Result<BlockIndex, CompileFailure> {
@@ -1203,6 +1260,13 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     /// Ends the current block with a jump to a bytecode block.
     fn end_with_jump(&mut self, target: BlockIndex) -> Result<(), CompileFailure> {
         let target_block = self.ir_block(target);
+        self.frame.other_code_ran |= self.instruction_runs_other_code;
+        if self.frame.other_code_ran
+            && let Some(header_frame) = &self.function.loop_header_frames[target]
+            && !header_frame.other_code_ran
+        {
+            self.guard_for_debugger_at(target);
+        }
         if self.function.started[target] {
             // NB: Edges to blocks that were already started are loop back edges.
             if self.function.loop_header_frames[target].is_none() {
@@ -1233,6 +1297,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         if_false: BlockIndex,
     ) -> Result<(), CompileFailure> {
         let source = self.block;
+        self.frame.other_code_ran |= self.instruction_runs_other_code;
         let [true_edge, false_edge] = [if_true, if_false].map(|target| {
             let block = &self.function.cfg.blocks[target];
             if if_true != if_false
@@ -1343,6 +1408,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let node = self.graph.add(op, inputs, repr);
         self.graph.blocks[self.block.index()].body.push(node);
         self.note_shape_changes(node);
+        if self.snapshot.options.is_debuggable && self.graph.node(node).op.properties().runs_code {
+            self.instruction_runs_other_code = true;
+        }
         node
     }
 

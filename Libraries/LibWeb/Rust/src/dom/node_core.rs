@@ -717,6 +717,14 @@ pub const DOCUMENT_HAS_EDITING_HISTORY: u8 = 1 << 6;
 /// selection, which C++ sets while it dispatches the input event of an editing command.
 pub const DOCUMENT_PRESERVES_SELECTION_OFFSETS_DURING_IDENTICAL_REPLACEMENT: u8 = 1 << 7;
 
+// Who hears of the mutations in a document, where DOCUMENT_HAS_MUTATION_LISTENER does not say enough, a bit each in the
+// listener flags byte of its core.
+
+/// An assistive technology consumes the accessibility tree of the document's page.
+pub const DOCUMENT_LISTENER_ACCESSIBILITY: u8 = 1 << 0;
+/// The document's page tells DevTools of the changes to its DOM, see devtools_changes.rs.
+pub const DOCUMENT_LISTENER_DEVTOOLS: u8 = 1 << 1;
+
 // The flags of a document's core that concern its editing state, a bit each in its editing flags byte. C++ resets the
 // CSS styling flag and the default single-line container name as document.open() resets the editing state of the
 // document.
@@ -1300,10 +1308,9 @@ pub struct DocumentCore {
     /// as well.
     #[snapshot(made_again = "a loaded document evaluates them")]
     needs_media_query_list_evaluation: Cell<bool>,
-    /// Whether an assistive technology consumes the accessibility tree of the document's page, which C++ keeps, in what
-    /// was padding.
+    /// The DOCUMENT_LISTENER_* flags, which C++ keeps, in what was padding.
     #[snapshot(made_again = "the page is told")]
-    accessibility_interested: Cell<bool>,
+    listener_flags: Cell<u8>,
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#fully-active
     #[snapshot(made_again = "as the document becomes active")]
     is_fully_active: Cell<bool>,
@@ -1576,7 +1583,7 @@ impl DocumentCore {
             highlight_styles_dom_tree_version: Cell::new(0),
             highlight_flags: Cell::new(DOCUMENT_HIGHLIGHT_ALL_STYLES_NEED_UPDATE),
             needs_media_query_list_evaluation: Cell::new(false),
-            accessibility_interested: Cell::new(false),
+            listener_flags: Cell::new(0),
             is_fully_active: Cell::new(false),
             ready_for_post_load_tasks: Cell::new(false),
             is_decoded_svg: Cell::new(false),
@@ -1983,7 +1990,12 @@ impl DocumentCore {
 
     #[inline(always)]
     pub(crate) fn accessibility_interested(&self) -> bool {
-        self.accessibility_interested.get()
+        self.listener_flags.get() & DOCUMENT_LISTENER_ACCESSIBILITY != 0
+    }
+
+    #[inline(always)]
+    pub(crate) fn reports_changes_to_devtools(&self) -> bool {
+        self.listener_flags.get() & DOCUMENT_LISTENER_DEVTOOLS != 0
     }
 
     pub(crate) fn accessibility(&self) -> &DocumentAccessibilityField {

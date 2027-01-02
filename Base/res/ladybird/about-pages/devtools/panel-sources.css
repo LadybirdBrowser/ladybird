@@ -1,0 +1,336 @@
+/* The Sources panel. */
+
+:root {
+    --breakpoint: #3478e5;
+    --breakpoint-conditional: #b8660a;
+    --breakpoint-logs: #8a4fd0;
+    --paused-line: rgba(255, 196, 0, 0.2);
+    --execution: rgba(255, 180, 0, 0.5);
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        --breakpoint: #3f7fe6;
+        --breakpoint-conditional: #b36a1c;
+        --breakpoint-logs: #8b5cd1;
+        --paused-line: rgba(255, 196, 0, 0.13);
+        --execution: rgba(255, 180, 0, 0.36);
+    }
+}
+
+/* Files. */
+.sources-files.mono,
+.sources-files.mono * {
+    font-family: inherit;
+    font-size: 12px;
+}
+.sources-files .host > .row-content {
+    font-weight: 500;
+}
+.sources-files .ignored > .row-content {
+    color: var(--syntax-dim);
+    font-style: italic;
+}
+
+/* The text. */
+.sources-middle {
+    position: relative;
+    height: 100%;
+}
+.sources-view {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+.sources-view > .subbar {
+    flex: none;
+}
+.sources-view > .text-view,
+.sources-message {
+    flex: 1;
+    min-height: 0;
+}
+.tool.sources-title {
+    flex: 0 1 auto;
+    justify-content: start;
+    min-width: 0;
+    margin-left: -4px;
+}
+.sources-title .name {
+    flex: 0 1 auto;
+    overflow: hidden;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.sources-title .folder {
+    flex: 0 1000 auto;
+    overflow: hidden;
+    min-width: 0;
+    color: var(--muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.sources-title .folder:empty {
+    display: none;
+}
+.tool.sources-title svg {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    color: var(--muted);
+    transform: rotate(90deg);
+}
+
+/* The gutter would cover a part of the ring. */
+.sources .text-view:focus-visible {
+    box-shadow: none;
+}
+
+/* A breakpoint is a tag on the line's number. */
+.sources .text-view .gutter {
+    isolation: isolate;
+    opacity: 1;
+}
+.sources .text-view .has-code .gutter {
+    color: var(--muted);
+}
+.sources .text-view .has-code:not(.has-breakpoint) .gutter:hover {
+    color: var(--breakpoint);
+}
+.sources .text-view .has-breakpoint .gutter {
+    --fill: var(--breakpoint);
+    color: #fff;
+}
+.sources .text-view .has-breakpoint .gutter::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 2px 3px 2px 4px;
+    border-radius: 3px;
+    background: var(--fill);
+    clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 50%, calc(100% - 6px) 100%, 0 100%);
+}
+.sources .text-view .conditional .gutter {
+    --fill: var(--breakpoint-conditional);
+}
+.sources .text-view .logs .gutter {
+    --fill: var(--breakpoint-logs);
+}
+.sources .text-view .has-breakpoint.off .gutter,
+.sources.skipping .text-view .has-breakpoint .gutter {
+    color: var(--text);
+}
+.sources .text-view .has-breakpoint.off .gutter::before,
+.sources.skipping .text-view .has-breakpoint .gutter::before {
+    opacity: 0.3;
+}
+.sources .text-view .row.paused,
+.sources .text-view .row.paused:hover {
+    background: var(--paused-line);
+}
+::highlight(execution) {
+    background-color: var(--execution);
+}
+::highlight(breakpoint) {
+    background-color: color-mix(in srgb, var(--breakpoint) 30%, transparent);
+}
+::highlight(breakpoint-off) {
+    background-color: var(--control);
+}
+.sources-condition {
+    position: absolute;
+    left: 0;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    width: min(520px, 100%);
+    padding: 6px 8px;
+    border-radius: 0 0 8px 0;
+    background: var(--surface);
+    box-shadow:
+        0 0 0 1px var(--edge),
+        0 4px 14px rgba(0, 0, 0, 0.14);
+}
+.sources-condition > span {
+    flex: none;
+    color: var(--muted);
+    font: 12px system-ui;
+}
+.sources-condition > input.mono {
+    flex: 1;
+    min-width: 0;
+    height: 24px;
+    padding: 0 6px;
+    border-radius: 5px;
+}
+.sources-value {
+    display: -webkit-box;
+    overflow: hidden;
+    max-height: 12em;
+}
+
+/* Going to a file. */
+.sources-finder {
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    z-index: 5;
+    box-sizing: border-box;
+    width: min(520px, calc(100% - 16px));
+    padding: 6px;
+    border-radius: 10px;
+    background: var(--surface);
+    box-shadow:
+        0 0 0 1px var(--edge),
+        var(--popover-shadow);
+    transform: translateX(-50%);
+}
+.sources-finder > input {
+    box-sizing: border-box;
+    width: 100%;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 6px;
+    font-size: 12.5px;
+}
+.sources-finder .row {
+    gap: 8px;
+    box-sizing: border-box;
+    padding: 0 10px;
+    border-radius: 6px;
+}
+.sources-finder .name {
+    flex: 0 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.sources-finder > p {
+    margin: 0;
+    padding: 9px 10px 5px;
+    color: var(--muted);
+}
+.sources-finder b {
+    color: var(--link);
+    font-weight: 600;
+}
+.sources-finder .folder {
+    flex: 1 1000 0;
+    overflow: hidden;
+    color: var(--muted);
+    text-align: right;
+    text-overflow: ellipsis;
+}
+
+/* The debugger. */
+.sources-side {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+.sources-side > .subbar {
+    flex: none;
+}
+.sources-side > .list {
+    flex: 1;
+}
+.sources-details {
+    flex: none;
+    max-height: 90px;
+    padding: 6px 12px;
+    overflow: auto;
+    border-bottom: 1px solid var(--separator-soft);
+    background: var(--warning-fill);
+    line-height: 18px;
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+.sources-details .pause-reason {
+    color: var(--warning);
+    font-weight: 500;
+}
+.sources-debugger .row {
+    box-sizing: border-box;
+    width: calc(100% - 12px);
+}
+.sources-debugger .row-content {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 0;
+    overflow: hidden;
+    min-width: 0;
+}
+.sources-debugger .row-content > .label {
+    flex: 1;
+    overflow: hidden;
+    min-width: 0;
+    text-overflow: ellipsis;
+}
+.sources-debugger .section > .row-content,
+.sources-debugger .section .label,
+.sources-debugger .hint > .row-content > *,
+.sources-debugger .row-content > .more {
+    font:
+        500 12px system-ui,
+        sans-serif;
+}
+.sources-debugger .hint > .row-content > * {
+    font-weight: 400;
+}
+.sources-debugger .row-content > .more {
+    color: var(--link);
+}
+.sources-debugger .property > .row-content {
+    display: block;
+    text-overflow: ellipsis;
+}
+.sources-debugger .place {
+    display: flex;
+    flex: 0 1 auto;
+    max-width: 60%;
+    margin-left: 10px;
+    color: var(--muted);
+}
+.sources-debugger .place > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.sources-debugger .chosen {
+    background: var(--paused-line);
+}
+.sources-debugger .ignored .row-content > * {
+    color: var(--syntax-dim);
+    font-style: italic;
+}
+.sources-debugger .breakpoint.off .label {
+    color: var(--syntax-dim);
+}
+.sources-debugger input[type="checkbox"] {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    margin: 0 7px 0 0;
+}
+.sources-debugger .leaf:is(.frame, .breakpoint, .hint) > .twisty,
+.sources-debugger .leaf:has(.more) > .twisty {
+    width: 4px;
+}
+.sources-debugger .tool.small {
+    min-width: 20px;
+    height: 20px;
+    padding: 0 3px;
+    color: var(--muted);
+}
+.sources-debugger .tool.small svg {
+    width: 13px;
+    height: 13px;
+}
+.sources-debugger .tool.on-hover {
+    opacity: 0;
+}
+.sources-debugger .row:is(:hover, .selected) .tool.on-hover,
+.sources-debugger .tool.on-hover:focus-visible {
+    opacity: 1;
+}

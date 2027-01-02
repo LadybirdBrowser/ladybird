@@ -25,6 +25,9 @@ public:
     [[nodiscard]] static NonnullRefPtr<NetworkTransportHandle> create(NonnullRefPtr<Requests::Request>);
     virtual ~NetworkTransportHandle() override;
 
+    // The ID of a transport that DevTools hears of, but that no handle controls.
+    [[nodiscard]] static TransportId allocate_id();
+
     [[nodiscard]] RequestId request_id() const { return RequestId { m_request->id() }; }
     [[nodiscard]] NonnullRefPtr<Requests::Request> const& request() const { return m_request; }
     [[nodiscard]] TransportId id() const { return m_id; }

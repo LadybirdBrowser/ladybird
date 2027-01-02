@@ -228,6 +228,7 @@ void hub_create_view(Arguments::CreateView& arguments, void* reply)
         .owner_view_id = request.owner_view_id,
         .page_host_id = request.page_host_id,
         .websites_prefer_dark = request.websites_prefer_dark,
+        .web_ui_host = move(request.web_ui_host),
         .is_tab = request.is_tab,
     });
     if (!view) {
@@ -265,6 +266,12 @@ void hub_send_web_ui_message(u64 web_ui_id, Arguments::SendWebUiMessage& argumen
     auto& [name, data] = arguments;
     if (auto* web_ui = WebView::ApplicationWebUI::find(web_ui_id))
         web_ui->send_to_page(name, data);
+}
+
+void hub_attach_devtools(u64 web_ui_id, Arguments::AttachDevtools& arguments)
+{
+    if (auto* web_ui = WebView::ApplicationWebUI::find(web_ui_id))
+        (void)web_ui->attach_devtools(arguments.take_over);
 }
 
 bool hub_web_ui_consume_user_activation(u64 web_ui_id)

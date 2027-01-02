@@ -6,7 +6,6 @@
 
 #include <AK/GenericShorthands.h>
 #include <QHBoxLayout>
-#include <QMouseEvent>
 #include <QVBoxLayout>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/BrowserWindow.h>
@@ -23,29 +22,16 @@ namespace Ladybird {
 
 static constexpr int HEADER_HEIGHT = 36;
 static constexpr int HEADER_ICON_SIZE = 16;
-static constexpr int RESIZE_HANDLE_WIDTH = 4;
 
 ExtensionSidePanel::ExtensionSidePanel(BrowserWindow& window, Optional<u64> hub_view_id, String extension_id)
-    : QWidget(&window.tab_widget().page_column())
+    : DockedPanel(&window.tab_widget().page_column(), DockSide::Right, { .minimum = minimum_width, .by_default = default_width }, {})
     , m_window(window)
     , m_extension_id(AK::move(extension_id))
 {
-    setAutoFillBackground(true);
-    auto* layout = new QHBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(0);
-
-    m_resize_handle = new QWidget(this);
-    m_resize_handle->setFixedWidth(RESIZE_HANDLE_WIDTH);
-    m_resize_handle->setCursor(Qt::SplitHCursor);
-    m_resize_handle->installEventFilter(this);
-    layout->addWidget(m_resize_handle);
-
-    auto* column = new QWidget(this);
+    auto* column = &content();
     auto* column_layout = new QVBoxLayout(column);
     column_layout->setContentsMargins(0, 0, 0, 0);
     column_layout->setSpacing(0);
-    layout->addWidget(column, 1);
 
     m_header = new QWidget(column);
     m_header->setFixedHeight(HEADER_HEIGHT);
@@ -106,7 +92,7 @@ bool ExtensionSidePanel::event(QEvent* event)
 {
     if (m_page_prompts && first_is_one_of(event->type(), QEvent::Show, QEvent::Hide, QEvent::WindowActivate, QEvent::WindowDeactivate))
         m_page_prompts->host_visibility_changed();
-    return QWidget::event(event);
+    return DockedPanel::event(event);
 }
 
 void ExtensionSidePanel::set_header(QString const& title, QIcon const& icon)
@@ -117,54 +103,16 @@ void ExtensionSidePanel::set_header(QString const& title, QIcon const& icon)
     m_icon->setVisible(!icon.isNull());
 }
 
-void ExtensionSidePanel::set_panel_width(int width)
+int ExtensionSidePanel::maximum_panel_size() const
 {
-    m_width = width;
-    update_width();
+    return m_window.width() / 2;
 }
 
-void ExtensionSidePanel::apply_width(int width)
+void ExtensionSidePanel::user_did_resize_to(int width)
 {
-    setFixedWidth(clamp(width, minimum_width, max(minimum_width, m_window.width() / 2)));
-}
-
-bool ExtensionSidePanel::eventFilter(QObject* watched, QEvent* event)
-{
-    if (watched != m_resize_handle)
-        return QWidget::eventFilter(watched, event);
-    switch (event->type()) {
-    case QEvent::MouseButtonPress: {
-        auto* mouse_event = static_cast<QMouseEvent*>(event);
-        if (mouse_event->button() != Qt::LeftButton)
-            break;
-        m_drag_start_x = mouse_event->globalPosition().toPoint().x();
-        m_drag_start_width = width();
-        return true;
-    }
-    case QEvent::MouseMove: {
-        if (!m_drag_start_x.has_value())
-            break;
-        auto* mouse_event = static_cast<QMouseEvent*>(event);
-        auto delta = *m_drag_start_x - mouse_event->globalPosition().toPoint().x();
-        apply_width(m_drag_start_width + delta);
-        return true;
-    }
-    case QEvent::MouseButtonRelease: {
-        if (!m_drag_start_x.has_value() || static_cast<QMouseEvent*>(event)->button() != Qt::LeftButton)
-            break;
-        m_drag_start_x = {};
-        if (width() == m_drag_start_width)
-            return true;
-        m_width = width();
-        auto tabs = Application::settings().tab_settings();
-        tabs.extension_side_panel_width = clamp(m_width, 0, NumericLimits<u16>::max());
-        Application::settings().set_tab_settings(tabs);
-        return true;
-    }
-    default:
-        break;
-    }
-    return QWidget::eventFilter(watched, event);
+    auto tabs = Application::settings().tab_settings();
+    tabs.extension_side_panel_width = clamp(width, 0, NumericLimits<u16>::max());
+    Application::settings().set_tab_settings(tabs);
 }
 
 void ExtensionSidePanel::update_chrome_style()
@@ -178,7 +126,7 @@ void ExtensionSidePanel::update_chrome_style()
     auto header_palette = palette;
     header_palette.setColor(QPalette::Window, colors.toolbar);
     header_palette.setColor(QPalette::WindowText, colors.toolbar_text.isValid() ? colors.toolbar_text : colors.text);
-    for (auto* widget : { m_header, m_resize_handle }) {
+    for (auto* widget : { m_header, &resize_handle() }) {
         widget->setAutoFillBackground(true);
         widget->setPalette(header_palette);
     }
