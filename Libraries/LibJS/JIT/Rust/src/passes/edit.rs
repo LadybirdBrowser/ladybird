@@ -27,6 +27,21 @@ pub struct Replacements<'w> {
     initial_node_count: usize,
 }
 
+impl Clone for Replacements<'_> {
+    fn clone(&self) -> Self {
+        Self {
+            map: self.map.clone(),
+            initial_node_count: self.initial_node_count,
+        }
+    }
+
+    fn clone_from(&mut self, other: &Self) {
+        // Keep the memory of the map for the next round.
+        self.map.assign(&other.map);
+        self.initial_node_count = other.initial_node_count;
+    }
+}
+
 impl<'w> Replacements<'w> {
     /// No replacements, which keep their table in `work`.
     pub fn new(graph: &Graph, work: &'w Zone) -> Self {
