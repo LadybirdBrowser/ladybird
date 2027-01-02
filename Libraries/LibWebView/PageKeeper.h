@@ -1,0 +1,53 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#pragma once
+
+#include <AK/Function.h>
+#include <AK/Noncopyable.h>
+#include <AK/Optional.h>
+#include <AK/RefPtr.h>
+#include <AK/Span.h>
+#include <AK/String.h>
+#include <LibIPC/ReplyScope.h>
+#include <LibWebCommon/HTML/CrossProcessId.h>
+#include <LibWebCommon/HTML/SessionHistoryEntryDescriptor.h>
+#include <LibWebView/Forward.h>
+
+namespace WebView {
+
+enum class GiveWrongKeyForTesting : u8 {
+    No,
+    Yes,
+};
+
+// Has the page of a tab written to a file, and keeps it while the tab has no process, until the tab goes back to it.
+class PageKeeper {
+    AK_ALLOC_WITH_KMALLOC;
+    AK_MAKE_NONCOPYABLE(PageKeeper);
+    AK_MAKE_NONMOVABLE(PageKeeper);
+
+public:
+    explicit PageKeeper(ViewImplementation&);
+    ~PageKeeper();
+
+    // The callback gets why the page was not saved, if so, and else has to unload the tab, whose page stands still from
+    // then on. It is not called if the process of the page ends before.
+    void save(GiveWrongKeyForTesting, Function<void(Optional<String> why_not_saved)> on_done);
+
+    RefPtr<SavedPage> page_of(Web::HTML::PendingSessionHistoryEntryDescriptor const&) const;
+    void did_change_active_document();
+
+private:
+    Optional<String> why_page_cannot_be_saved() const;
+    Optional<String> why_saved_page_cannot_be_unloaded(ReadonlySpan<Web::HTML::CrossProcessId> saved_document_ids) const;
+
+    ViewImplementation& m_view;
+    RefPtr<SavedPage> m_page;
+    IPC::ReplyScope m_requests;
+};
+
+}

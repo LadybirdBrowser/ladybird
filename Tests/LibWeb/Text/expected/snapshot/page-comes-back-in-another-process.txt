@@ -1,0 +1,3 @@
+Is in another process: true
+Fragment of its URL: #changed-by-the-page
+Name of its window: given by the page

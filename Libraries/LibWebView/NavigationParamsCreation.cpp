@@ -31,6 +31,7 @@
 #include <LibWebView/ExtensionIdentity.h>
 #include <LibWebView/NavigationParamsCreation.h>
 #include <LibWebView/NavigationRequest.h>
+#include <LibWebView/PageKeeper.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/ServiceWorkerRegistry.h>
 #include <LibWebView/ViewImplementation.h>
@@ -63,6 +64,14 @@ ErrorOr<void> NavigationParamsCreation::create_the_navigation_params(RefPtr<Web:
     if (entry.document_state.resource.has<Utf16String>()) {
         create_navigation_params_from_a_srcdoc_resource();
         return {};
+    }
+
+    // A tab that goes back to its saved page fetches nothing.
+    if (auto view = m_navigable.top_level_traversable().view(); view.has_value() && m_navigable.is_top_level_traversable()) {
+        if (auto saved_page = view->page_keeper().page_of(entry)) {
+            create_navigation_params_of_a_saved_page(saved_page.release_nonnull());
+            return {};
+        }
     }
 
     // 2. Otherwise, if all of the following are true:
@@ -325,6 +334,60 @@ void NavigationParamsCreation::create_navigation_params_from_a_srcdoc_resource()
         .iframe_element_referrer_policy = target_snapshot_params.iframe_element_referrer_policy,
         .opener_policy = move(coop),
         .about_base_url = entry.document_state.about_base_url,
+    };
+}
+
+// Creates the navigation params that fetching gave the document when it was created, from the response of then.
+void NavigationParamsCreation::create_navigation_params_of_a_saved_page(NonnullRefPtr<SavedPage> saved_page)
+{
+    auto const& creation_url = saved_page->creation_url;
+    auto const& entry = m_population_request.history_entry;
+    auto const& target_snapshot_params = m_population_request.target_snapshot_params;
+
+    auto response = Web::Fetch::Infrastructure::Response::create();
+    response->set_url_list({ creation_url });
+    response->set_status(saved_page->response_status);
+    for (auto const& header : *saved_page->response_headers) {
+        // NB: The page did what these say when it was loaded first.
+        if (!header.name.view().is_one_of_ignoring_ascii_case("Link"sv, "Refresh"sv))
+            response->header_list()->append(header);
+    }
+
+    auto reserved_client = create_a_navigation_reserved_client(m_navigable, creation_url);
+    auto is_a_non_secure_context = reserved_client.context->is_secure_context == Web::Fetch::Infrastructure::ReservedClientContext::IsSecureContext::No;
+    auto response_policy_container = Web::HTML::create_a_policy_container_from_a_fetch_response(*response, {}, is_a_non_secure_context);
+    auto sandboxing_flags = target_snapshot_params.sandboxing_flags | response_policy_container->csp_list.csp_derived_sandboxing_flags();
+    auto origin = Web::HTML::determine_the_origin(creation_url, sandboxing_flags, entry.document_state.initiator_origin);
+    auto opener_policy = Web::HTML::obtain_an_opener_policy(*response->header_list(), is_a_non_secure_context);
+
+    auto const& active_document = m_navigable.active_document();
+    Web::HTML::OpenerPolicyEnforcementResult current_enforcement_result {
+        .url = m_navigable.active_document_url(),
+        .origin = active_document.origin(),
+        .opener_policy = active_document.opener_policy(),
+        .current_context_is_navigation_source = false,
+    };
+
+    m_result.navigation_params = NavigationParams {
+        .request = {},
+        .response = move(response),
+        .fetch_timing_info = {},
+        .coop_enforcement_result = Web::HTML::enforce_a_responses_opener_policy(active_document.is_initial_about_blank(), creation_url, origin, opener_policy, current_enforcement_result),
+        .reserved_environment = Web::HTML::NavigationEnvironmentDescriptor {
+            .id = reserved_client.id,
+            .creation_url = reserved_client.context->environment.creation_url,
+            .top_level_creation_url = reserved_client.context->environment.top_level_creation_url,
+            .top_level_origin = reserved_client.context->environment.top_level_origin,
+            .is_secure_context = !is_a_non_secure_context,
+        },
+        .reserved_environment_lifetime = reserved_client.lifetime,
+        .origin = move(origin),
+        .policy_container = Web::HTML::determine_navigation_params_policy_container(creation_url, {}, {}, {}, response_policy_container),
+        .final_sandboxing_flag_set = sandboxing_flags,
+        .iframe_element_referrer_policy = target_snapshot_params.iframe_element_referrer_policy,
+        .opener_policy = move(opener_policy),
+        .about_base_url = entry.document_state.about_base_url,
+        .saved_page = move(saved_page),
     };
 }
 

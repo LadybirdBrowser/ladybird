@@ -95,7 +95,11 @@ def show_results(directory, results, name_filter, details, test_root):
         # distinguish a variant separator from a literal '@' in a filename.
         test_filter = rerun_filter(name, test_root)
         if test_filter is not None:
-            options = "--run-extension-tests " if test_filter.startswith("Text/input/WebExtensions/") else ""
+            options = ""
+            if test_filter.startswith("Text/input/WebExtensions/"):
+                options = "--run-extension-tests "
+            elif test_filter.startswith("Text/input/snapshot/"):
+                options = "--run-page-snapshot-tests "
             print(f"  Rerun from the build directory: ./bin/test-web {options}-f {shlex.quote(test_filter)}")
         else:
             print("  Test source not found; use --test-root to enable a rerun suggestion.")

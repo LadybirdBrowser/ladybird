@@ -72,6 +72,7 @@ void Application::create_platform_arguments(Core::ArgsParser& args_parser)
     args_parser.add_option(rebaseline, "Rebaseline any executed layout or text tests", "rebaseline");
     args_parser.add_option(shuffle, "Shuffle the order of tests before running them", "shuffle", 's');
     args_parser.add_option(run_extension_tests, "Run only the WebExtension tests", "run-extension-tests");
+    args_parser.add_option(run_page_snapshot_tests, "Run only the tests of pages that come back from a file", "run-page-snapshot-tests");
     args_parser.add_option(run_ui_process_session_history_tests, "Run tests that require UI-process session history seeding",
         "run-ui-process-session-history-tests");
     args_parser.add_option(verify_style, "Enable all style engine verification modes", "verify-style");
@@ -105,6 +106,8 @@ void Application::create_platform_options(WebView::BrowserOptions& browser_optio
     }
     browser_options.headless_mode = WebView::HeadlessMode::Test;
     browser_options.disable_sql_database = WebView::DisableSQLDatabase::Yes;
+    if (run_page_snapshot_tests)
+        browser_options.enable_page_snapshots = WebView::EnablePageSnapshots::Yes;
 
     // Never send a cookie without a SameSite attribute on a cross-site POST. Otherwise, it's sent while it's recent, so a
     // test's result depends on how long the test runs.

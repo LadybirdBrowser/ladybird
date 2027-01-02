@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="unload-and-load.js"></script>
+<script>
+    internals.setPageFocus(true);
+    const whatPageHeard = [];
+    document.addEventListener("resume", () => whatPageHeard.push("resume"));
+    for (const type of ["focus", "blur", "message"]) addEventListener(type, () => whatPageHeard.push(type));
+    document.addEventListener("freeze", () => {
+        whatPageHeard.length = 0;
+        internals.setPageFocus(false);
+    });
+    promiseTest(async () => {
+        await unloadAndLoad();
+        postMessage("");
+        setTimeout(() => whatPageHeard.push("timer"), 0);
+        await timeout(100);
+        println(`The page heard: ${whatPageHeard.join(", ")}`);
+        internals.setPageFocus(true);
+    });
+</script>

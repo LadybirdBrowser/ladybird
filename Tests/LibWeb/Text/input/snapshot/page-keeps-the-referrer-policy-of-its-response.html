@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    addEventListener("DOMContentLoaded", async () => {
+        const server = httpTestServer();
+        const requested = await server.createEcho("GET", "/requested", {
+            status: 200,
+            headers: { "Cache-Control": "no-store" },
+        });
+        const headersURL = server.recordedRequestHeadersURL(requested);
+        const body = `<!DOCTYPE html>
+            <script src="${new URL("../include.js", location)}"><\/script>
+            <script src="${new URL("unload-and-load.js", location)}"><\/script>
+            <script>
+                promiseTest(async () => {
+                    await unloadAndLoad();
+                    await fetch("${requested}");
+                    const headers = await (await fetch("${headersURL}")).json();
+                    println("Referrer of a request: " + (headers.Referer ?? "none"));
+                });
+            <\/script>`;
+        location = await server.createEcho("GET", "/page-with-policy", {
+            status: 200,
+            headers: { "Content-Type": "text/html", "Referrer-Policy": "no-referrer" },
+            body,
+        });
+    });
+</script>

@@ -348,6 +348,7 @@ private:
     virtual void did_set_browser_zoom(double factor) override;
     virtual void did_set_device_pixel_ratio_for_testing(double device_pixel_ratio) override;
     virtual void did_find_in_page(size_t current_match_index, Optional<size_t> total_match_count) override;
+    virtual void could_not_load_saved_page(String why) override;
     virtual void did_request_certificate_warning(Web::HTML::CrossProcessId document_state_id) override;
     virtual void did_request_cursor_change(Gfx::Cursor cursor) override;
     virtual void did_update_editing_history_state(bool can_undo, bool can_redo) override;
@@ -557,6 +558,7 @@ private:
     virtual void did_request_close_tab_for_testing(bool prompt_to_unload) override;
     virtual void did_request_stop_loading_for_testing() override;
     virtual void did_request_reload_for_testing(bool bypass_cache) override;
+    virtual void did_request_unload_and_load_for_testing(bool give_wrong_key, bool stop_at_first) override;
     virtual void did_request_traverse_history_by_delta_for_testing(i32 delta) override;
     virtual void did_reset_state_for_testing(Web::HTML::SessionHistoryEntryDescriptor) override;
     virtual void reset_gamepad_access_for_testing() override;

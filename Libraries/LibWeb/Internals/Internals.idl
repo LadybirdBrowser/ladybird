@@ -399,6 +399,9 @@ interface Internals {
     undefined reloadThroughUIProcess();
     // Reloads bypassing the HTTP cache, as the browser's Reload Without Cache action does.
     undefined reloadBypassingCacheThroughUIProcess();
+    // Saves the page to a file, ends its process, and goes back to the page in another process. With the wrong key that
+    // process can't read the file, so the page is loaded anew. The browser can also stop to load the page at first.
+    undefined unloadAndLoadThroughUIProcess(optional boolean giveWrongKey = false, optional boolean stopAtFirst = false);
     // Traverses the history by a delta as the browser's Back and Forward buttons do, with no source document.
     undefined traverseHistoryThroughUIProcess(long delta);
     Promise<undefined> flushSessionHistoryTraversalQueue();

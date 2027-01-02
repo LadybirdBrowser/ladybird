@@ -776,6 +776,10 @@ CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initializ
     document->set_embedder_policy(navigation_params.policy_container->embedder_policy);
     document->set_csp_derived_sandboxing_flags(navigation_params.policy_container->csp_list.csp_derived_sandboxing_flags());
     document->set_permissions_policy(initialization.permissions_policy);
+    if (navigation_params.request || navigation_params.saved_page)
+        document->set_response(navigation_params.response->status(), header_list);
+    if (navigation_params.saved_page)
+        document->set_is_of_saved_page();
 
     // 17. Set document's internal ancestor origin objects list to the result of running the internal ancestor origin
     //     objects list creation steps given document and navigationParams's iframe element referrer policy.
@@ -1223,6 +1227,10 @@ RefPtr<WebContentClient> CanonicalNavigable::preferred_process_for(CanonicalDocu
 
 ErrorOr<RefPtr<WebContentClient>> CanonicalNavigable::process_to_host(CanonicalDocument const& document) const
 {
+    // NB: A process can end over a saved page that it can't load, which must not take other pages with it.
+    if (document.is_of_saved_page())
+        return nullptr;
+
     // NB: An agent that already has a process cannot move to another one.
     if (auto process = document.relevant_global_object().agent().hosting_process()) {
         if (!process->can_reuse_for(document))

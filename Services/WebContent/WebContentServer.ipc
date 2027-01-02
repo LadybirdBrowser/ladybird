@@ -247,6 +247,10 @@ endpoint WebContentServer routed by Web::PageId page_id
     set_listen_for_dom_mutations(Web::PageId page_id, bool listen_for_dom_mutations) =|
     set_has_devtools_client(Web::PageId page_id, bool has_devtools_client) =|
     save_session_history_entry_states(Web::PageId page_id) => async ()
+    // Freezes the page and writes it to the file, sealed with the key. A page that is saved stays frozen until it is
+    // closed, or let go on.
+    save_page(Web::PageId page_id, IPC::File file, Web::SavedPageKey key, AK::Duration limit) => async (Optional<String> why_not_saved)
+    resume_saved_page(Web::PageId page_id) =|
     start_sending_console_output(Web::PageId page_id, bool messages, bool errors) =|
     log_console_warning(Web::PageId page_id, Web::HTML::CrossProcessId document_id, String message) =|
     [RustReceiver] get_dom_node_inner_html(Web::PageId page_id, Web::UniqueNodeID node_id) => async (String html)

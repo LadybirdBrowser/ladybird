@@ -251,6 +251,7 @@ private:
     virtual void page_did_change_title(Utf16String const&) override;
     virtual void page_did_update_editing_history_state(bool can_undo, bool can_redo) override;
     virtual void page_did_set_text_fragment_indication_visibility(bool) override;
+    [[noreturn]] virtual void page_could_not_load_saved_page(String why) override;
     virtual void page_did_request_certificate_warning(Web::HTML::CrossProcessId document_state_id) override;
     virtual void page_did_request_resize_window(Gfx::IntSize, Function<void()> on_complete) override;
     virtual void page_did_request_reposition_window(Gfx::IntPoint, Function<void()> on_complete) override;

@@ -252,6 +252,8 @@ private:
     virtual void set_listen_for_dom_mutations(Web::PageId page_id, bool) override;
     virtual void set_has_devtools_client(Web::PageId page_id, bool has_devtools_client) override;
     virtual void save_session_history_entry_states(Web::PageId page_id, IPC::Reply<> reply) override;
+    virtual void save_page(Web::PageId page_id, IPC::File file, Web::SavedPageKey key, AK::Duration limit, IPC::Reply<Optional<String>> reply) override;
+    virtual void resume_saved_page(Web::PageId page_id) override;
     virtual void start_sending_console_output(Web::PageId page_id, bool messages, bool errors) override;
     virtual void log_console_warning(Web::PageId page_id, Web::HTML::CrossProcessId document_id, String message) override;
 

@@ -1171,6 +1171,8 @@ void WebContentClient::did_lose_process()
         crash_reason = ViewImplementation::WebContentCrashReason::RejectedIPC;
     else if (m_exceeded_memory_limit)
         crash_reason = ViewImplementation::WebContentCrashReason::ExceededMemoryLimit;
+    else if (m_could_not_load_saved_page)
+        crash_reason = ViewImplementation::WebContentCrashReason::CouldNotLoadSavedPage;
     for (auto& lost : lost_pages) {
         if (!lost.view_id.has_value())
             continue;

@@ -68,6 +68,7 @@
 #include <LibWebView/NavigationLoader.h>
 #include <LibWebView/NavigationRequest.h>
 #include <LibWebView/NotificationManager.h>
+#include <LibWebView/PageKeeper.h>
 #include <LibWebView/PageTranslation.h>
 #include <LibWebView/Passkeys.h>
 #include <LibWebView/PermissionManager.h>
@@ -1110,6 +1111,17 @@ void WebContentPage::did_find_in_page(size_t current_match_index, Optional<size_
         if (view().on_find_in_page)
             view().on_find_in_page(current_match_index, total_match_count);
     }
+}
+
+void WebContentPage::could_not_load_saved_page(String why)
+{
+    if (!displays_tab())
+        return;
+    auto const& document = traversable().active_document();
+    if (!document.is_of_saved_page())
+        return;
+    dbgln("The page {} is loaded anew, as it could not be brought back: {}", document.creation_url(), why);
+    client().will_end_without_its_saved_page();
 }
 
 void WebContentPage::did_request_certificate_warning(Web::HTML::CrossProcessId document_state_id)
@@ -5491,6 +5503,16 @@ void WebContentPage::did_request_reload_for_testing(bool bypass_cache)
 {
     if (displays_tab())
         view().reload(bypass_cache ? BypassCache::Yes : BypassCache::No);
+}
+
+void WebContentPage::did_request_unload_and_load_for_testing(bool give_wrong_key, bool stop_at_first)
+{
+    if (Application::browser_options().enable_page_snapshots != EnablePageSnapshots::Yes) {
+        client().did_misbehave("did_request_unload_and_load_for_testing"sv, "not a test"sv);
+        return;
+    }
+    if (displays_tab())
+        view().unload_and_load_for_testing(give_wrong_key ? GiveWrongKeyForTesting::Yes : GiveWrongKeyForTesting::No, stop_at_first ? ViewImplementation::StopAtFirst::Yes : ViewImplementation::StopAtFirst::No);
 }
 
 // The tab's Back and Forward buttons, which traverse the history with no source document.

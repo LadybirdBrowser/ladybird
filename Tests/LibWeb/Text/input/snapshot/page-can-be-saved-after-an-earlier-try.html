@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="why-page-cannot-be-saved.js"></script>
+<a id="link" href="http://example.com/" rel="nofollow">link</a>
+<table id="table">
+    <tr>
+        <td>1</td>
+    </tr>
+</table>
+<script>
+    promiseTest(async () => {
+        if (document.readyState !== "complete")
+            await new Promise(resolve => addEventListener("load", () => resolve(), { once: true }));
+        // Other attributes, which script never asks for, return objects of the same classes.
+        link.relList.expando = "of relList";
+        table.rows.expando = "of rows";
+        for (const time of ["first", "second", "third"])
+            println(`The ${time} time: ${(await whyPageCannotBeSaved()).join(", ") || "can be saved"}`);
+        println(`The page still has: ${[link.relList.expando, table.rows.expando].join(", ")}`);
+    });
+</script>

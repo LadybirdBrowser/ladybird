@@ -59,6 +59,7 @@
 #include <LibWebView/HelperProcess.h>
 #include <LibWebView/HistoryDebug.h>
 #include <LibWebView/PageHost.h>
+#include <LibWebView/PageKeeper.h>
 #include <LibWebView/PageTranslation.h>
 #include <LibWebView/PermissionManager.h>
 #include <LibWebView/PictureInPictureManager.h>
@@ -184,6 +185,7 @@ ViewImplementation::ViewImplementation(IsPrivate is_private)
     TabDiscarder::did_hide_a_tab();
 
     m_page_translation = make<PageTranslation>(*this);
+    m_page_keeper = make<PageKeeper>(*this);
 
     m_tab_indicators.on_visibility_change = [this](TabIndicator indicator, bool visible) {
         if (indicator == TabIndicator::PlayingAudio)
@@ -607,6 +609,7 @@ void ViewImplementation::stop_showing_overdue_load()
 void ViewImplementation::did_change_active_document(Badge<CanonicalTraversable>)
 {
     m_page_translation->did_change_active_document();
+    m_page_keeper->did_change_active_document();
     // A prompt the document that asked has left behind goes unanswered: the user ignored it.
     ignore_pending_permission_prompts();
     cancel_paste_confirmation();
@@ -1245,15 +1248,24 @@ void ViewImplementation::did_save_history_for_discard()
     });
 }
 
-void ViewImplementation::run_after_queued_history_steps_of_discard(Function<void()> steps)
+// A tab never ends the history steps that wait for its page once that is gone, so what closes the page comes after them.
+void ViewImplementation::run_after_queued_history_steps(Function<void()> steps)
 {
-    traversable().append_history_queue_steps([weak_this = make_weak_ptr(), generation = m_discard_generation, steps = move(steps)](NonnullRefPtr<Core::Promise<Empty>> promise) mutable {
-        // The step ahead can still be on the stack, called by a page that the discard closes.
-        Core::deferred_invoke([weak_this = move(weak_this), generation, steps = move(steps), promise = move(promise)] {
-            if (weak_this && generation == weak_this->m_discard_generation)
+    traversable().append_history_queue_steps([weak_this = make_weak_ptr(), steps = move(steps)](NonnullRefPtr<Core::Promise<Empty>> promise) mutable {
+        // The step ahead can still be on the stack, called by the page that is closed.
+        Core::deferred_invoke([weak_this = move(weak_this), steps = move(steps), promise = move(promise)] {
+            if (weak_this)
                 steps();
             promise->resolve({});
         });
+    });
+}
+
+void ViewImplementation::run_after_queued_history_steps_of_discard(Function<void()> steps)
+{
+    run_after_queued_history_steps([this, generation = m_discard_generation, steps = move(steps)] {
+        if (generation == m_discard_generation)
+            steps();
     });
 }
 
@@ -6557,6 +6569,8 @@ void ViewImplementation::handle_web_content_process_crash(WebContentCrashReason 
     auto recovery_mode = RecoveryMode::ShowOverlay;
     if (auto const& headless_mode = Application::browser_options().headless_mode; headless_mode.has_value())
         recovery_mode = *headless_mode == HeadlessMode::Test ? RecoveryMode::PrepareForNextNavigation : RecoveryMode::Restore;
+    if (crash_reason == WebContentCrashReason::CouldNotLoadSavedPage)
+        recovery_mode = RecoveryMode::Restore;
 
     if (recovery_mode == RecoveryMode::ShowOverlay) {
         if (crash_reason == WebContentCrashReason::ExceededMemoryLimit)
@@ -6573,7 +6587,8 @@ void ViewImplementation::handle_web_content_process_crash(WebContentCrashReason 
 
     constexpr size_t max_reasonable_crash_count = 5U;
     auto crashed_repeatedly = false;
-    if (recovery_mode == RecoveryMode::Restore) {
+    // NB: A saved page is only tried once, and what is loaded after that is not from its file.
+    if (recovery_mode == RecoveryMode::Restore && crash_reason != WebContentCrashReason::CouldNotLoadSavedPage) {
         // Only count crashes since the last explicit navigation towards the loop limit. Explicitly triggered crashes may
         // happen close together without indicating that automatic restoration is crash-looping.
         if (!pending_crash_commands.is_empty())
@@ -7883,6 +7898,23 @@ void ViewImplementation::close_tab_for_testing()
     prepare_for_immediate_close();
     if (on_close)
         on_close();
+}
+
+void ViewImplementation::unload_and_load_for_testing(GiveWrongKeyForTesting give_wrong_key, StopAtFirst stop_at_first)
+{
+    m_page_keeper->save(give_wrong_key, [this, stop_at_first](Optional<String> why_not_saved) {
+        if (!why_not_saved.has_value()) {
+            discard_document();
+            load_if_deferred();
+            if (stop_at_first == StopAtFirst::Yes) {
+                stop_loading();
+                load_if_deferred();
+            }
+            return;
+        }
+        if (on_page_not_saved_for_testing)
+            on_page_not_saved_for_testing(*why_not_saved);
+    });
 }
 
 }
