@@ -300,7 +300,7 @@
   "overrides": [
     {
       "name": "angle",
-      "version": "chromium_8154#5"
+      "version": "chromium_8154#6"
     },
     {
       "name": "brotli",
