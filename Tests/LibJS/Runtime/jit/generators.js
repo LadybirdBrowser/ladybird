@@ -182,6 +182,21 @@ describe("generators in compiled code", () => {
         expect(generator.next()).toEqual({ value: undefined, done: true });
     });
 
+    test("generators sharing code resume at their own yield sites", () => {
+        const values = prepared("n", "for (let i = 0; i < 2; ++i) yield n + i; yield -n; return n * 2;");
+        compile(values, () => [...values(1)]);
+        const left = values(10);
+        const right = values(20);
+        expect(left.next().value).toBe(10);
+        expect(left.next().value).toBe(11);
+        expect(right.next().value).toBe(20);
+        expect(left.next().value).toBe(-10);
+        expect(right.next().value).toBe(21);
+        expect(left.next()).toEqual({ value: 20, done: true });
+        expect(right.next().value).toBe(-20);
+        expect(right.next()).toEqual({ value: 40, done: true });
+    });
+
     test("suspended generators resume after their code is discarded and compiled again", () => {
         const values = prepared("for (let i = 0; i < 4; ++i) yield i;");
         compile(values, () => [...values()]);
