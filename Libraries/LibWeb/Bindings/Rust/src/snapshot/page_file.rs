@@ -11,10 +11,11 @@ use std::fs::File;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use ak::Span;
+use libjs_rust::api::Vm;
 use libsnapshot_rust::Refusal;
 use libsnapshot_rust::container::{self, Header, KEY_SIZE};
 
-use super::write_page;
+use super::{load_page, write_page};
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::dom::document::CppDocument;
 
@@ -123,4 +124,35 @@ pub unsafe extern "C" fn web_page_snapshot_write_file(
         return false;
     }
     true
+}
+
+fn load_page_from_file(vm: &Vm, document: &CppDocument, file: &mut File, key: &[u8; KEY_SIZE]) -> Result<(), String> {
+    let (_, body) = container::read(file, key).map_err(|error| format!("the file can't be read: {error:?}"))?;
+    load_page(vm, document, &body).map_err(|refusal| refusal.to_string())
+}
+
+/// Loads the page in the file into the document, which has to be empty and to stand still. Returns whether it did, and
+/// appends why not. What a page that is not loaded did to the document is of no use.
+///
+/// # Safety
+///
+/// The caller must own the file, which is gone afterwards, and `append_error` must take `context`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_page_snapshot_load(
+    document: &LentCppCell<cpp_class::Document>,
+    file: isize,
+    key: &[u8; KEY_SIZE],
+    context: *mut c_void,
+    append_error: Append,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let mut file = unsafe { take_file(file) };
+    match load_page_from_file(document.vm(), &CppDocument::from_lent(document), &mut file, key) {
+        Ok(()) => true,
+        Err(error) => {
+            // SAFETY: Guaranteed by the caller.
+            unsafe { append_text(context, append_error, &error) };
+            false
+        }
+    }
 }

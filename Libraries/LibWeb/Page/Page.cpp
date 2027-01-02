@@ -1870,6 +1870,8 @@ bool web_page_is_background_page_of_extension(Page const&);
 bool web_page_is_frozen(Page const&);
 bool web_page_enables_primary_paste(Page const&);
 bool web_page_stands_still(Page const&);
+bool web_page_had_system_focus_when_frozen(Page const&);
+void web_page_set_had_system_focus_when_frozen(Page&, bool had_system_focus);
 void web_page_window_position(Page const&, Gfx::IntPoint&);
 void web_page_window_size(Page const&, Gfx::IntSize&);
 void web_page_prepare_canvas_contexts_for_compositing(Page&);
@@ -1949,6 +1951,16 @@ bool web_page_enables_primary_paste(Page const& page)
 bool web_page_stands_still(Page const& page)
 {
     return page.stands_still();
+}
+
+bool web_page_had_system_focus_when_frozen(Page const& page)
+{
+    return page.had_system_focus_when_frozen();
+}
+
+void web_page_set_had_system_focus_when_frozen(Page& page, bool had_system_focus)
+{
+    page.set_had_system_focus_when_frozen(had_system_focus);
 }
 
 void web_page_window_position(Page const& page, Gfx::IntPoint& position)

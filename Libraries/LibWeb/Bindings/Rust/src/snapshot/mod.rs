@@ -454,7 +454,6 @@ fn write_page(vm: &Vm, document: &CppDocument) -> Result<Vec<u8>, Vec<Refusal>> 
 /// Loads the page into the document that a navigation has made for it, which is completely loaded without any nodes,
 /// and whose window has run no script. After an error, cells of the page may be incomplete, and the process has to end
 /// without running a script or allocating a cell.
-#[expect(dead_code, reason = "no page is loaded yet")]
 fn load_page(vm: &Vm, document: &CppDocument, file: &[u8]) -> Result<(), Refusal> {
     if !document.is_completely_loaded() {
         return Err(Refusal::new("the document to load the page into is not done loading"));

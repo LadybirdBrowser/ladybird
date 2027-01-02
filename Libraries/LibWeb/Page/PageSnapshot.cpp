@@ -17,6 +17,7 @@
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
+#include <LibWeb/HTML/NavigationParams.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
@@ -44,9 +45,13 @@ void web_page_snapshot_collect_garbage();
 OutcomeOfWriting web_page_snapshot_write(DOM::Document&, void** body, void* context, Append append_refusals);
 void web_page_snapshot_free_body(void* body);
 bool web_page_snapshot_write_file(void* body, FlatPtr file, u8 const* key, void* context, Append append_error);
+bool web_page_snapshot_load(DOM::Document&, FlatPtr file, u8 const* key, void* context, Append append_error);
 
 // Called by Bindings/Rust/src/page/unfinished_work.rs.
 void web_page_for_each_unfinished_work(DOM::Document&, void* context, void (*callback)(void* context, ReadonlyBytes what, bool is_over_soon));
+
+// Defined in Bindings/Rust/src/dom/document_loading.rs.
+void web_dom_load_document_without_content(DOM::Document&);
 }
 
 static FlatPtr take_native_handle(IPC::File const& file)
@@ -97,7 +102,7 @@ void web_page_for_each_unfinished_work(DOM::Document& document, void* context, v
             callback(context, what.bytes(), false);
     };
     auto navigable = document.navigable();
-    over_soon(!document.is_completely_loaded() || document.readiness() != HTML::DocumentReadyState::Complete, "a document that is still loading"sv);
+    over_soon(!document.is_completely_loaded() || document.readiness() != HTML::DocumentReadyState::Complete || document.waits_for_saved_page(), "a document that is still loading"sv);
     over_soon(navigable && !navigable->ongoing_navigation().has<Empty>(), "a navigation that is under way"sv);
     over_soon(has_request_under_way(document), "a request that is under way"sv);
 
@@ -284,6 +289,58 @@ void let_saved_page_go_on(Page& page)
     if (auto saver = PageSaver::current(); saver && &saver->page() == &page)
         return saver->give_up("the browser did not wait for it any longer"_string);
     page.resume();
+}
+
+class SavedPageLoader final : public RefCounted<SavedPageLoader> {
+public:
+    SavedPageLoader(DOM::Document& document, HTML::NavigationSavedPage saved_page)
+        : m_document(GC::make_root(document))
+        , m_saved_page(move(saved_page))
+    {
+    }
+
+    void load_once_settled()
+    {
+        NonnullRefPtr protector { *this };
+        m_timer = nullptr;
+        // NB: The browser loads the page from its URL if the user comes back after going elsewhere before this.
+        if (!m_document->is_fully_active())
+            return;
+        auto& page = m_document->page();
+        if (!page.has_settled()) {
+            m_timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(1), [self = NonnullRefPtr { *this }] { self->load_once_settled(); });
+            m_timer->start();
+            return;
+        }
+
+        page.freeze();
+        StringBuilder error;
+        if (!web_page_snapshot_load(*m_document, take_native_handle(m_saved_page.file), m_saved_page.key.data(), &error, append_to_string))
+            page.client().page_could_not_load_saved_page(MUST(error.to_string()));
+        page.resume();
+        if (!m_document->is_fully_active())
+            return;
+        m_document->did_load_saved_page();
+        m_document->update_the_visibility_state(page.system_visibility_state());
+    }
+
+private:
+    GC::Root<DOM::Document> m_document;
+    HTML::NavigationSavedPage m_saved_page;
+    RefPtr<Core::Timer> m_timer;
+};
+
+GC::Ref<HTML::PendingDocument> load_document_of_saved_page(GC::Ref<HTML::NavigationParams> navigation_params, HTML::NavigationSavedPage saved_page)
+{
+    // NB: The content scripts of extensions ran in the page before it was saved, as far as they were to.
+    navigation_params->initialization.content_scripts.clear();
+    return HTML::PendingDocument::create(navigation_params, HTML::DocumentLoadingAlgorithm::HTML, "text/html"_utf16_fly_string, GC::create_function(GC::Heap::the(), GC::captures(move(saved_page)), [](auto& saved_page, GC::Ref<DOM::Document> document, HTML::NavigationParams const&) {
+        document->set_url(saved_page.url);
+        document->load_saved_page_once_loaded(GC::create_function(GC::Heap::the(), GC::captures(document, move(saved_page)), [](auto& document, auto& saved_page) {
+            make_ref_counted<SavedPageLoader>(*document, move(saved_page))->load_once_settled();
+        }));
+        web_dom_load_document_without_content(document);
+    }));
 }
 
 }

@@ -607,6 +607,14 @@ impl NativeEventListener for SendPdfToViewer {
     }
 }
 
+/// Has the document load nothing, for a saved page that is loaded into it afterwards.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_dom_load_document_without_content(document: &LentCppCell<cpp_class::Document>) {
+    let main_thread = on_main_thread(document.vm());
+    let document = CppDocument::from_lent(document);
+    dom_bindings::document_run_the_end_without_an_html_parser(main_thread, document.cell());
+}
+
 /// How to load a document, as HTML::DocumentLoadingAlgorithm numbers the ways.
 #[repr(u8)]
 #[derive(Clone, Copy)]

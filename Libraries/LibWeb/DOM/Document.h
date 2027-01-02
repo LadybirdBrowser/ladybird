@@ -315,6 +315,11 @@ public:
 
     void set_has_service_worker_jobs_waiting_for_dom_content_loaded() { m_document_core.has_service_worker_jobs_waiting_for_dom_content_loaded = true; }
 
+    // The steps run once the document, which stays empty, is loaded. Until did_load_saved_page(), it has not reported that.
+    void load_saved_page_once_loaded(GC::Ref<GC::Function<void()>>);
+    bool waits_for_saved_page() const { return !!m_steps_that_load_saved_page; }
+    void did_load_saved_page();
+
     void report_finished_loading();
     void notify_of_readiness();
 
@@ -700,6 +705,8 @@ private:
     Optional<CSSPixelRect> m_caret_hit_test_debug_rect;
 
     GC::Ptr<GC::ForeignCell> m_devtools_console;
+
+    GC::Ptr<GC::Function<void()>> m_steps_that_load_saved_page;
 
     Core::SharedVersion m_cookie_version { Core::INVALID_SHARED_VERSION };
     Optional<Core::SharedVersionIndex> m_cookie_version_index;

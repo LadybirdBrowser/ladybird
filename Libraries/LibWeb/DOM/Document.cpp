@@ -23,6 +23,7 @@
 #include <AK/Utf16StringBuilder.h>
 #include <AK/Utf16View.h>
 #include <AK/Utf8View.h>
+#include <LibCore/EventLoop.h>
 #include <LibFetch/Fetch/Engine/NetworkTransportHandle.h>
 #include <LibFetch/Fetch/Infrastructure/FetchTimingInfo.h>
 #include <LibFetch/Loader/ContentBlocker.h>
@@ -452,6 +453,7 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_font_computer);
 
     visitor.visit(m_devtools_console);
+    visitor.visit(m_steps_that_load_saved_page);
 }
 
 bool Document::content_blocking_enabled() const
@@ -865,8 +867,27 @@ Optional<URL::URL> Document::generate_text_fragment_url(Range const& range) cons
     return url;
 }
 
+void Document::load_saved_page_once_loaded(GC::Ref<GC::Function<void()>> steps)
+{
+    m_steps_that_load_saved_page = steps;
+}
+
+void Document::did_load_saved_page()
+{
+    m_steps_that_load_saved_page = nullptr;
+    // NB: Otherwise, it does once it is loaded.
+    if (readiness() == HTML::DocumentReadyState::Complete)
+        report_finished_loading();
+}
+
 void Document::report_finished_loading()
 {
+    if (m_steps_that_load_saved_page) {
+        // NB: The steps that finish loading the document are still on the stack.
+        Core::deferred_invoke([steps = GC::make_root(*m_steps_that_load_saved_page)] { steps->function()(); });
+        return;
+    }
+
     auto navigable = this->navigable();
     if (navigable)
         navigable->restore_pending_persisted_state_for_completed_document(*this);
