@@ -51,6 +51,7 @@ const OF_A_DOCUMENT_OR_A_WINDOW: &[&str] = &[
     "GlobalScopeObjects",
     "HTMLGlobalTimers",
     "HTMLTimer",
+    "HTMLTimerArguments",
     "HTMLTimerTask",
     "History",
     "Internals",

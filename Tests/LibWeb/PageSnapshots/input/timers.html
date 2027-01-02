@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+    <head>
+        <meta charset="utf-8" />
+        <title>Timers</title>
+    </head>
+    <body>
+        <script>
+            const object = { text: "an object" };
+            const argumentsOfTimeout = [],
+                argumentsOfInterval = [];
+            function rightBeforeSave() {
+                setTimeout((...values) => argumentsOfTimeout.push(values), 100, 1, "text", object);
+                const id = setInterval(
+                    (...values) => {
+                        if (argumentsOfInterval.push(values) === 2) clearInterval(id);
+                    },
+                    100,
+                    object
+                );
+            }
+            function isReadyFor(step) {
+                return step !== "later" || argumentsOfTimeout.length + argumentsOfInterval.length === 3;
+            }
+            function later() {
+                return {
+                    "arguments of a timeout": argumentsOfTimeout,
+                    "arguments of an interval": argumentsOfInterval,
+                    "the same object": [argumentsOfTimeout[0][2] === object, argumentsOfInterval[1][0] === object],
+                };
+            }
+        </script>
+        <script src="../../Text/input/include.js"></script>
+    </body>
+</html>
