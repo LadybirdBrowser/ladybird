@@ -1,0 +1,3 @@
+afterLoad, text of a range: "A paragraph"
+afterLoad, node of an iterator: "paragraph"
+afterLoad, media query matches: true

@@ -1,0 +1,31 @@
+<!doctype html>
+<html>
+    <head>
+        <meta charset="utf-8" />
+        <title>Objects that are gone</title>
+    </head>
+    <body>
+        <p id="paragraph">A paragraph</p>
+        <script>
+            // Each of these leaves something behind in the browser that no script can reach any more.
+            function beforeSave() {
+                document.createRange().selectNode(paragraph);
+                document.createNodeIterator(paragraph).nextNode();
+                matchMedia("(width > 1px)").matches;
+
+                const observer = new MutationObserver(() => {});
+                observer.observe(paragraph, { attributes: true, characterData: true, childList: true });
+                observer.disconnect();
+            }
+            function afterLoad() {
+                const range = document.createRange();
+                range.selectNodeContents(paragraph);
+                return {
+                    "text of a range": `${range}`,
+                    "node of an iterator": document.createNodeIterator(paragraph).nextNode().id,
+                    "media query matches": matchMedia("(width > 1px)").matches,
+                };
+            }
+        </script>
+    </body>
+</html>

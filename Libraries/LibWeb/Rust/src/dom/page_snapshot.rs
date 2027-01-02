@@ -116,6 +116,6 @@ impl AtRest for NodeListField {
 
 impl AtRest for WeakCoreListField {
     fn is_at_rest(&self) -> bool {
-        self.is_empty()
+        !self.has_live_object()
     }
 }

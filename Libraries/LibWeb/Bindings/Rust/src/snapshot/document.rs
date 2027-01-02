@@ -27,6 +27,7 @@ use super::nodes::{self, SavedTree};
 use super::{PageLoader, PageWriter, SavedCell, Stage, kind_of};
 use crate::bindings::world::on_main_thread;
 use crate::content_security_policy::policy::document_has_policies;
+use crate::css::document_media_query_lists::has_live_media_query_list;
 use crate::html::custom_element_registry::registry_of;
 use crate::html::preload_entry::refuse_preloaded_resources;
 use crate::html::shared_responses::refuse_responses_that_requests_wait_for;
@@ -101,6 +102,9 @@ impl SavedCell for SavedDocument {
         }
         if has_box_at_fallback_position(cx, document.cell()) {
             writer.refuse("a box at a fallback position of position-try-fallbacks");
+        }
+        if has_live_media_query_list(cx, document.cell()) {
+            writer.refuse("a MediaQueryList");
         }
         refuse_style_sheets_without_their_text(cx, document.cell(), writer);
         page.document.font_computer().refuse_what_files_lack(writer);

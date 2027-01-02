@@ -1316,7 +1316,7 @@ pub struct DocumentCore {
     has_last_modified: Cell<bool>,
     /// The cell of the MediaQueryLists of the document, or none where script made none, see
     /// Bindings/Rust/src/css/document_media_query_lists.rs.
-    #[snapshot(refused = "a MediaQueryList")]
+    #[snapshot(made_again = "by matchMedia(), and the bindings refuse one with a list that is alive")]
     media_query_lists: WrappableMember,
     /// The observable array of the adopted style sheets of the document, or none where script did not ask for it, see
     /// Bindings/Rust/src/dom/adopted_style_sheets.rs.

@@ -58,6 +58,13 @@ fn lists_of(cx: impl OnMainThread, document: &NodeCell) -> Option<Gc<EmbedderCel
     media_query_lists(cx, document).map(|lists| unsafe { Gc::from_non_null(lists.cast()) })
 }
 
+pub(crate) fn has_live_media_query_list(cx: impl OnMainThread, document: &NodeCell) -> bool {
+    lists_of(cx, document).is_some_and(|document_lists| {
+        let lists = document_lists.lists.borrow();
+        lists.iter().any(|list| list.get().is_some())
+    })
+}
+
 pub(super) fn add_media_query_list(vm: &Vm, cx: impl OnMainThread, document: &NodeCell, list: Ref<MediaQueryList>) {
     let document_lists = lists_of(cx, document).unwrap_or_else(|| {
         let lists = DOCUMENT_MEDIA_QUERY_LISTS_CLASS.allocate(vm, |_| DocumentMediaQueryLists::default());

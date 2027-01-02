@@ -277,11 +277,11 @@ pub fn has_random_style(cx: impl OnMainThread, document: &NodeCell) -> bool {
 pub(in crate::dom) enum DocumentFlags {
     #[snapshot(made_again = "as the listeners are added")]
     MayHaveBlockingWheelEventListener = DOCUMENT_MAY_HAVE_BLOCKING_WHEEL_EVENT_LISTENER,
-    #[snapshot(refused = "a MutationObserver")]
+    #[snapshot(made_again = "as script observes a node, and a node that is observed refuses the page")]
     ObservesChildList = DOCUMENT_OBSERVES_CHILD_LIST,
-    #[snapshot(refused = "a MutationObserver")]
+    #[snapshot(made_again = "as script observes a node, and a node that is observed refuses the page")]
     ObservesAttributes = DOCUMENT_OBSERVES_ATTRIBUTES,
-    #[snapshot(refused = "a MutationObserver")]
+    #[snapshot(made_again = "as script observes a node, and a node that is observed refuses the page")]
     ObservesCharacterData = DOCUMENT_OBSERVES_CHARACTER_DATA,
     #[snapshot(made_again = "by the developer tools")]
     HasMutationListener = DOCUMENT_HAS_MUTATION_LISTENER,

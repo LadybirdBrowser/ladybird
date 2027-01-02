@@ -45,6 +45,7 @@ const OF_A_DOCUMENT_OR_A_WINDOW: &[&str] = &[
     "CustomElementRegistry",
     "DOMStringList",
     "DevToolsConsole",
+    "DocumentMediaQueryLists",
     "DocumentPaintTimingState",
     "FontComputer",
     "FontFaceSet",

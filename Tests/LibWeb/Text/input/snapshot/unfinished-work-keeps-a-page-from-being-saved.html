@@ -106,6 +106,16 @@
         },
     };
     const neverEnds = {
+        // No script holds the objects that these three make.
+        "a Range or a selection": () => {
+            getSelection().selectAllChildren(document.body);
+        },
+        "a MediaQueryList": () => {
+            matchMedia("print").addEventListener("change", () => {});
+        },
+        "a MutationObserver that observes a node": () => {
+            new MutationObserver(() => {}).observe(document.body, { attributes: true });
+        },
         "a search in the page": () => {
             internals.findInPage("text");
         },
