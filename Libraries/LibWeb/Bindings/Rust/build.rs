@@ -51,6 +51,7 @@ fn generate_webgl_command_recording(libraries: &Path, out_dir: &Path) {
 fn generate_ipc_modules(libraries: &Path, out_dir: &Path) {
     let definitions = [
         "Libraries/LibWebCommon/WebAuthentication/AuthenticatorMessages",
+        "Libraries/LibWebCommon/WebView/Geolocation",
         "Services/WebContent/WebContentClient",
         "Services/WebContent/WebContentServer",
     ];

@@ -7,17 +7,19 @@
 //! The requests of the documents of a page for the position of the device, https://w3c.github.io/geolocation/, which the
 //! page client answers, and the position that a test has the page answer them with instead.
 
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
-use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
+use libjs_rust::api::{CellRoot, GcRefCell, MarkedVec, Trace, Vm};
 
+use super::page_client::RequestScope;
 use super::state::{PageState, PageStateRef};
-use crate::bindings::interface::Ref;
+use crate::bindings::interface::{Ref, allocate};
 use crate::dom::document::CppDocument;
 use crate::geolocation::geolocation::{Geolocation, GeolocationPositionResult, PositionRequest, PositionRequestRef};
 use crate::geolocation::geolocation_coordinates::GeolocationCoordinates;
 use crate::geolocation::geolocation_position_error_code::GeolocationPositionErrorCode;
+use crate::ipc_types::WebView_GeolocationPositionData;
 
 /// https://w3c.github.io/geolocation/#dfn-emulated-position-data
 #[derive(Clone, Copy, Trace)]
@@ -48,6 +50,9 @@ pub(super) struct GeolocationRequests {
     pending: GcRefCell<BTreeMap<u64, PendingRequest>>,
     next_id: Cell<u64>,
     active_id: Cell<Option<u64>>,
+    /// Cancels the request that the client has not answered yet, if any, as it is dropped.
+    #[gc(untraced)]
+    active_request: RefCell<Option<RequestScope>>,
     /// NB: The top-level traversable's, which the UI process tells every page representing it.
     emulated_position_data: GcRefCell<EmulatedPositionData>,
     /// The watches that wait for a change of the emulated position data, by their IDs, which are unique among all the
@@ -59,52 +64,60 @@ impl PageState {
     /// Asks for the position of the device, for a step "try to acquire position data from the underlying system". Answers
     /// the ID to cancel the request with. A watch is answered with every significant change until then.
     pub(crate) fn request_geolocation_position(
-        &self,
+        page: PageStateRef,
         vm: &Vm,
         document: CppDocument,
         request: PositionRequestRef,
         is_watch: bool,
     ) -> u64 {
-        let id = self.geolocation.next_id.replace(self.geolocation.next_id.get() + 1);
+        let id = page.geolocation.next_id.replace(page.geolocation.next_id.get() + 1);
         if is_watch {
-            self.client.start_geolocation_position_watch(id, &document);
+            page.client.start_geolocation_position_watch(id, &document);
         }
         let pending_request = PendingRequest {
             request,
             document,
             is_watch,
         };
-        self.geolocation.pending.borrow_mut(vm).insert(id, pending_request);
-        if !is_watch && self.geolocation.active_id.get().is_none() {
-            self.start_next_geolocation_request();
+        page.geolocation.pending.borrow_mut(vm).insert(id, pending_request);
+        if !is_watch && page.geolocation.active_id.get().is_none() {
+            Self::start_next_geolocation_request(page);
         }
         id
     }
 
-    pub(crate) fn cancel_geolocation_position_request(&self, vm: &Vm, id: u64) {
-        let removed = self.geolocation.pending.borrow_mut(vm).remove(&id);
+    pub(crate) fn cancel_geolocation_position_request(page: PageStateRef, vm: &Vm, id: u64) {
+        let removed = page.geolocation.pending.borrow_mut(vm).remove(&id);
         let Some(PendingRequest { is_watch, .. }) = removed else {
             return;
         };
         if is_watch {
-            self.client.stop_geolocation_position_watch(id);
-        } else if self.geolocation.active_id.get() == Some(id) {
-            self.client.cancel_geolocation_position_request();
-            self.start_next_geolocation_request();
+            page.client.stop_geolocation_position_watch(id);
+        } else if page.geolocation.active_id.get() == Some(id) {
+            page.geolocation.active_request.take();
+            Self::start_next_geolocation_request(page);
         }
     }
 
-    fn start_next_geolocation_request(&self) {
-        let next = self
+    fn start_next_geolocation_request(page: PageStateRef) {
+        let next = page
             .geolocation
             .pending
             .borrow()
             .iter()
             .find(|(_, request)| !request.is_watch)
             .map(|(id, request)| (*id, request.document.clone()));
-        self.geolocation.active_id.set(next.as_ref().map(|(id, _)| *id));
+        page.geolocation.active_id.set(next.as_ref().map(|(id, _)| *id));
         if let Some((id, document)) = next {
-            self.client.request_geolocation_position(id, &document);
+            let scope = RequestScope::new();
+            let root = CellRoot::new(page);
+            page.client
+                .request_geolocation_position(id, &document, &scope, move |answer| {
+                    let result = answer.and_then(|answer| position_result(answer.position, answer.error_code));
+                    let result = result.unwrap_or(Err(GeolocationPositionErrorCode::PositionUnavailable));
+                    receive_geolocation_position(root.cell(), id, &result);
+                });
+            page.geolocation.active_request.replace(Some(scope));
         }
     }
 
@@ -137,15 +150,29 @@ impl PageState {
     }
 }
 
+/// None if there is neither an error nor a position.
+pub(super) fn position_result(
+    position: WebView_GeolocationPositionData,
+    error_code: Option<u16>,
+) -> Option<GeolocationPositionResult> {
+    if let Some(code) = error_code {
+        return Some(Err(GeolocationPositionErrorCode::from_u16(code)));
+    }
+    Some(Ok(GeolocationCoordinates {
+        accuracy: position.accuracy?,
+        latitude: position.latitude?,
+        longitude: position.longitude?,
+        altitude: position.altitude,
+        altitude_accuracy: position.altitude_accuracy,
+        heading: position.heading,
+        speed: position.speed,
+    }))
+}
+
 /// The client answers the request with the ID, or tells the watch with it of a significant change.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_receive_geolocation_position(
-    page: PageStateRef,
-    id: u64,
-    result: &GeolocationPositionResult,
-) {
+pub(super) fn receive_geolocation_position(page: PageStateRef, id: u64, result: &GeolocationPositionResult) {
     let vm = Vm::of_this_thread();
-    let is_denied = result.error_code() == Some(GeolocationPositionErrorCode::PermissionDenied);
+    let is_denied = matches!(result, Err(GeolocationPositionErrorCode::PermissionDenied));
     let geolocation = &page.geolocation;
     let completed = MarkedVec::new(vm);
     {
@@ -177,7 +204,7 @@ pub extern "C" fn web_page_receive_geolocation_position(
         }
     }
     if geolocation.active_id.get().is_none() {
-        page.start_next_geolocation_request();
+        PageState::start_next_geolocation_request(page);
     }
     for request in (0..).map_while(|index| completed.get(index)) {
         PositionRequest::receive_position(request, vm, result);
@@ -185,15 +212,18 @@ pub extern "C" fn web_page_receive_geolocation_position(
 }
 
 /// The UI process sets the emulated position data, or null.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_set_emulated_position_data(page: PageStateRef, data: Option<&GeolocationPositionResult>) {
+pub(super) fn set_emulated_position_data(page: PageStateRef, data: Option<GeolocationPositionResult>) {
     let vm = Vm::of_this_thread();
     let data = match data {
         None => EmulatedPositionData::None,
-        Some(data) => match data.error_code() {
-            Some(code) => EmulatedPositionData::Error(code),
-            None => EmulatedPositionData::Coordinates(GeolocationCoordinates::create(vm, &data.coordinates)),
-        },
+        Some(Err(code)) => EmulatedPositionData::Error(code),
+        Some(Ok(coordinates)) => EmulatedPositionData::Coordinates(allocate(vm, |_| coordinates)),
     };
     page.set_emulated_position_data(vm, data);
+}
+
+/// The page closes, so nothing waits for the position that it has asked for.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_page_cancel_geolocation_position_request(page: PageStateRef) {
+    page.geolocation.active_request.take();
 }

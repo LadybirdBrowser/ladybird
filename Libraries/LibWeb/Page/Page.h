@@ -413,7 +413,7 @@ public:
     // Has the client show the items below the element, in the drop-down box that already shows if the ID is 0.
     CSSPixelRect request_select_dropdown(HTML::HTMLElement& target, Vector<HTML::SelectItem> items, CSSPixelRect target_rect, CSSPixels item_font_size, u64 request_id);
 
-    void receive_geolocation_position(u64 request_id, Geolocation::GeolocationPositionResult const&);
+    void cancel_geolocation_position_request();
 
     // What the UI process reports back about a notification that it was asked to show.
     enum class NotificationReport : u8 {
@@ -423,10 +423,6 @@ public:
         Closed,
     };
     void receive_notification_report(u64 notification_id, NotificationReport);
-
-    // https://w3c.github.io/geolocation/#dfn-emulated-position-data
-    // NB: The top-level traversable's, which the UI process tells every page representing it.
-    void set_emulated_position_data(Geolocation::GeolocationPositionResult const*);
 
     void handle_media_session_action(Bindings::MediaSessionAction, Optional<double> seek_offset = {}, Optional<double> seek_time = {}, Optional<bool> fast_seek = {});
 
@@ -909,9 +905,6 @@ public:
     virtual void page_did_show_validation_message(HTML::CrossProcessId, CSSPixelPoint, Utf16String) { }
     virtual void page_did_close_select_dropdown() { }
     virtual void page_did_request_select_dropdown([[maybe_unused]] HTML::CrossProcessId local_root_id, [[maybe_unused]] Web::DevicePixelRect select_rect, [[maybe_unused]] Web::CSSPixels item_font_size, [[maybe_unused]] Vector<Web::HTML::SelectItem> items, GC::Ptr<GC::Function<void(Optional<u32>)>>) { }
-    virtual void page_did_request_geolocation_position([[maybe_unused]] u64 request_id, [[maybe_unused]] HTML::CrossProcessId requesting_document_id) { }
-    // The page has one such request at a time.
-    virtual void page_did_cancel_geolocation_position_request() { }
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_request_permission_snapshot([[maybe_unused]] HTML::EnvironmentId const& requesting_environment_id) { return {}; }
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_set_permission_for_testing([[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] String const& name, [[maybe_unused]] String const& state) { return {}; }
     // Has the browser carry out the request of a test, named by the action, with the arguments, and gives its answer:

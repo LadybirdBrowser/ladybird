@@ -307,8 +307,8 @@ endpoint WebContentServer routed by Web::PageId page_id
     set_network_prediction_enabled(Web::PageId page_id, bool enabled) =|
     [RustReceiver] set_spell_checking_available(Web::PageId page_id, bool available) =|
     [RustReceiver] set_writing_suggestions_available(Web::PageId page_id, bool available) =|
-    set_geolocation_emulated_position(Web::PageId page_id, WebView::GeolocationPositionData position, Optional<u16> error_code) =|
-    geolocation_position_response(Web::PageId page_id, u64 request_id, WebView::GeolocationPositionData position, Optional<u16> error_code) =|
+    [RustReceiver] set_geolocation_emulated_position(Web::PageId page_id, WebView::GeolocationPositionData position, Optional<u16> error_code) =|
+    [RustReceiver] geolocation_position_response(Web::PageId page_id, u64 request_id, WebView::GeolocationPositionData position, Optional<u16> error_code) =|
     [RustReceiver] notification_clicked(Web::PageId page_id, u64 notification_id) =|
     [RustReceiver] notification_closed(Web::PageId page_id, u64 notification_id, bool by_user) =|
     set_has_focus(Web::PageId page_id, bool has_focus) =|

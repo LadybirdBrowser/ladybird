@@ -35,7 +35,6 @@
 #include <LibWeb/Dump.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
-#include <LibWeb/Geolocation/GeolocationPositionResult.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/HTMLIFrameElement.h>
@@ -58,7 +57,6 @@
 #include <LibWeb/WebDriver/Actions.h>
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
 #include <LibWeb/WebDriver/UserPrompt.h>
-#include <LibWebCommon/Geolocation/GeolocationPositionErrorCode.h>
 #include <LibWebCommon/HTML/NavigationParamsDescriptor.h>
 #include <LibWebCommon/HTML/NavigationPopulationRequest.h>
 #include <LibWebCommon/WebDriver/Input.h>
@@ -81,47 +79,6 @@ namespace WebContent {
 static bool s_is_headless { false };
 
 GC_DEFINE_ALLOCATOR(PageClient);
-
-static Web::Geolocation::GeolocationPositionErrorCode geolocation_position_error_code_from_ipc(u16 error_code)
-{
-    using ErrorCode = Web::Geolocation::GeolocationPositionErrorCode;
-
-    switch (error_code) {
-    case to_underlying(ErrorCode::PermissionDenied):
-        return ErrorCode::PermissionDenied;
-    case to_underlying(ErrorCode::PositionUnavailable):
-        return ErrorCode::PositionUnavailable;
-    case to_underlying(ErrorCode::Timeout):
-        return ErrorCode::Timeout;
-    default:
-        return ErrorCode::PositionUnavailable;
-    }
-}
-
-// Empty if there is neither an error nor a position.
-static Optional<Web::Geolocation::GeolocationPositionResult> geolocation_result_from_ipc(WebView::GeolocationPositionData const& position, Optional<u16> error_code)
-{
-    if (error_code.has_value())
-        return Web::Geolocation::GeolocationPositionResult { .is_error = true, .error_code = geolocation_position_error_code_from_ipc(*error_code) };
-    if (!position.latitude.has_value() || !position.longitude.has_value() || !position.accuracy.has_value())
-        return {};
-
-    return Web::Geolocation::GeolocationPositionResult {
-        .coordinates = {
-            .accuracy = *position.accuracy,
-            .latitude = *position.latitude,
-            .longitude = *position.longitude,
-            .has_altitude = position.altitude.has_value(),
-            .altitude = position.altitude.value_or(0),
-            .has_altitude_accuracy = position.altitude_accuracy.has_value(),
-            .altitude_accuracy = position.altitude_accuracy.value_or(0),
-            .has_heading = position.heading.has_value(),
-            .heading = position.heading.value_or(0),
-            .has_speed = position.speed.has_value(),
-            .speed = position.speed.value_or(0),
-        },
-    };
-}
 
 bool PageClient::is_headless() const
 {
@@ -1410,32 +1367,6 @@ void PageClient::page_did_request_media_context_menu(Web::HTML::CrossProcessId l
     client().async_did_request_media_context_menu(m_id, local_root_id, navigable_id, page().css_to_device_point(content_position).to_type<int>(), target, modifiers, menu, move(navigation), request_settings, move(extension_options));
 }
 
-void PageClient::set_geolocation_emulated_position(WebView::GeolocationPositionData const& position, Optional<u16> error_code)
-{
-    auto data = geolocation_result_from_ipc(position, error_code);
-    page().set_emulated_position_data(data.has_value() ? &data.value() : nullptr);
-}
-
-static void receive_geolocation_position(Web::Page& page, u64 request_id, WebView::GeolocationPositionData const& position, Optional<u16> error_code)
-{
-    page.receive_geolocation_position(request_id, geolocation_result_from_ipc(position, error_code).value_or({ .is_error = true, .error_code = Web::Geolocation::GeolocationPositionErrorCode::PositionUnavailable }));
-}
-
-void PageClient::geolocation_position_response(u64 request_id, WebView::GeolocationPositionData const& position, Optional<u16> error_code)
-{
-    receive_geolocation_position(page(), request_id, position, error_code);
-}
-
-void PageClient::page_did_request_geolocation_position(u64 request_id, Web::HTML::CrossProcessId requesting_document_id)
-{
-    client().async_did_request_geolocation_position(m_id, request_id, requesting_document_id, m_geolocation_request.track([page = GC::Root { page() }, request_id](IPC::ReplyOr<Messages::WebContentClient::DidRequestGeolocationPositionResponse> reply) {
-        if (!reply.is_error())
-            receive_geolocation_position(*page, request_id, reply.value().position(), reply.value().error_code());
-        else if (reply.error() != IPC::ReplyError::Cancelled)
-            receive_geolocation_position(*page, request_id, {}, {});
-    }));
-}
-
 void PageClient::page_did_request_show_notification(u64 notification_id, Web::HTML::CrossProcessId document_id, Web::NotificationsAPI::NotificationData const& data, RefPtr<Gfx::Bitmap const> icon, GC::Ref<GC::Function<void(bool)>> callback)
 {
     Optional<Gfx::ShareableBitmap> shareable_icon;
@@ -1712,11 +1643,6 @@ Optional<Web::Permissions::PermissionSnapshot> PageClient::page_did_advance_perm
     if (!response)
         return {};
     return response->take_snapshot();
-}
-
-void PageClient::page_did_cancel_geolocation_position_request()
-{
-    m_geolocation_request.cancel_all();
 }
 
 void PageClient::page_did_request_alert(Web::HTML::CrossProcessId document_id, Utf16String const& message, GC::Ref<GC::Function<void()>> callback)
@@ -2009,7 +1935,7 @@ void PageClient::page_did_close()
     // FIXME: Rename this IPC call
     client().async_did_close_browsing_context(m_id);
     m_requests.cancel_all();
-    m_geolocation_request.cancel_all();
+    page().cancel_geolocation_position_request();
     m_picker_request.cancel_all();
     m_select_dropdown_request.cancel_all();
 

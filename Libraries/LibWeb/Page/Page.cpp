@@ -1561,15 +1561,9 @@ void Page::receive_notification_report(u64 notification_id, NotificationReport r
     web_page_receive_notification_report(m_state, notification_id, report);
 }
 
-void Page::receive_geolocation_position(u64 request_id, Geolocation::GeolocationPositionResult const& result)
+void Page::cancel_geolocation_position_request()
 {
-    web_page_receive_geolocation_position(m_state, request_id, &result);
-}
-
-// https://w3c.github.io/geolocation/#dfn-emulated-position-data
-void Page::set_emulated_position_data(Geolocation::GeolocationPositionResult const* data)
-{
-    web_page_set_emulated_position_data(m_state, data);
+    web_page_cancel_geolocation_position_request(m_state);
 }
 
 // https://w3c.github.io/mediasession/#handle-media-session-action
@@ -2008,8 +2002,6 @@ void web_page_client_disconnect_virtual_gamepad(PageClient&, Gamepad::GamepadHan
 void web_page_client_virtual_gamepad_received_rumble_effects(PageClient&, Gamepad::GamepadHandle, void* context, void (*receive)(void* context, ReadonlySpan<Gamepad::ReceivedDualRumbleEffect>, ReadonlySpan<Gamepad::ReceivedTriggerRumbleEffect>));
 void web_page_client_received_message_from_web_ui(PageClient&, FlatPtr name, void* context, WebDriver::JSONCloneSteps);
 void web_page_client_page_did_complete_container_unfullscreen(PageClient&, HTML::CrossProcessId const& requesting_navigable_id);
-void web_page_client_page_did_request_geolocation_position(PageClient&, u64 request_id, HTML::CrossProcessId const& document_id);
-void web_page_client_page_did_cancel_geolocation_position_request(PageClient&);
 void web_page_client_close_select_dropdown(DOM::Node&);
 void web_page_client_withdraw_picker(DOM::Node&);
 void web_page_client_request_color_picker(DOM::Node& input, u64 request_id, u32 color);
@@ -2268,16 +2260,6 @@ void web_page_client_received_message_from_web_ui(PageClient& page_client, FlatP
 void web_page_client_page_did_complete_container_unfullscreen(PageClient& page_client, HTML::CrossProcessId const& requesting_navigable_id)
 {
     page_client.page_did_complete_container_unfullscreen(requesting_navigable_id);
-}
-
-void web_page_client_page_did_request_geolocation_position(PageClient& page_client, u64 request_id, HTML::CrossProcessId const& document_id)
-{
-    page_client.page_did_request_geolocation_position(request_id, document_id);
-}
-
-void web_page_client_page_did_cancel_geolocation_position_request(PageClient& page_client)
-{
-    page_client.page_did_cancel_geolocation_position_request();
 }
 
 void web_page_client_close_select_dropdown(DOM::Node& document)

@@ -215,6 +215,7 @@ pub(crate) mod web_audio;
 #[cfg(not(test))]
 mod ipc_types {
     include!(concat!(env!("OUT_DIR"), "/AuthenticatorMessages.rs"));
+    include!(concat!(env!("OUT_DIR"), "/Geolocation.rs"));
     include!(concat!(env!("OUT_DIR"), "/WebContentClient.rs"));
     include!(concat!(env!("OUT_DIR"), "/WebContentServer.rs"));
 

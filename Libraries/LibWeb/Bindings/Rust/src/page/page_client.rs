@@ -158,12 +158,6 @@ unsafe extern "C" {
         page_client: *mut c_void,
         requesting_navigable_id: &CrossProcessId,
     );
-    fn web_page_client_page_did_request_geolocation_position(
-        page_client: *mut c_void,
-        request_id: u64,
-        document_id: &CrossProcessId,
-    );
-    fn web_page_client_page_did_cancel_geolocation_position_request(page_client: *mut c_void);
 }
 
 /// Ends the requests that were sent in it as it is dropped: Their callbacks are dropped without a call, and the Browser
@@ -600,21 +594,19 @@ impl CppPageClient {
         self.post_to_browser(GamepadStopEffects { handle });
     }
 
-    pub(super) fn request_geolocation_position(&self, request_id: u64, document: &CppDocument) {
-        // SAFETY: The page client is live, and the ID is lent for the call.
-        unsafe {
-            web_page_client_page_did_request_geolocation_position(
-                self.0.as_ptr(),
-                request_id,
-                &document.cross_process_id(),
-            );
-        }
-    }
-
-    /// Cancels the one request for a position that the page has at a time.
-    pub(super) fn cancel_geolocation_position_request(&self) {
-        // SAFETY: The page client is live.
-        unsafe { web_page_client_page_did_cancel_geolocation_position_request(self.0.as_ptr()) };
+    pub(super) fn request_geolocation_position(
+        &self,
+        request_id: u64,
+        document: &CppDocument,
+        scope: &RequestScope,
+        on_reply: impl FnOnce(Option<DidRequestGeolocationPositionResponse>) + 'static,
+    ) {
+        let request = DidRequestGeolocationPosition {
+            page_id: self.id(),
+            request_id,
+            document_id: document.cross_process_id(),
+        };
+        self.request_in_scope(request, Some(scope), on_reply);
     }
 
     pub(super) fn start_geolocation_position_watch(&self, request_id: u64, document: &CppDocument) {
