@@ -722,8 +722,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("StyleScopeField", "void*"),
         // NB: What a document keeps for its style, which only Rust reads.
         ("DocumentStyleField", "void*"),
-        // NB: The anchor names of a document or shadow root, which only Rust reads.
-        ("AnchorNameMapField", "void*"),
         // NB: The list of available images of a document, which only Rust reads.
         ("AvailableImagesField", "void*"),
     ] {
@@ -740,7 +738,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     generate_ffi_header_strict(
         dom_config,
         &[
-            manifest_dir.join("src/dom/anchor_name_map.rs"),
             manifest_dir.join("src/dom/anchor_visibility.rs"),
             manifest_dir.join("src/dom/document.rs"),
             manifest_dir.join("src/dom/document_shadow_roots.rs"),

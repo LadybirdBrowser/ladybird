@@ -623,6 +623,7 @@ pub(crate) struct EngineMemo {
     pub(super) identities: std::cell::RefCell<super::identities::StyleNodeIdAllocator>,
     /// The nodes of the document by their identities, and the tree scopes numbered for its shadow roots.
     pub(crate) style_nodes: super::style_nodes::StyleNodes,
+    pub(crate) anchor_registrations: crate::dom::anchor_name_map::AnchorRegistrations,
     /// The nodes that wait to arrive in the document's style engine.
     pub(crate) arrivals: super::arrivals::Arrivals,
     pub(crate) initial_features: super::arrival_walk::InitialFeatures,
@@ -704,6 +705,7 @@ impl EngineMemo {
             + self.deferred.borrow().heap_size()
             + self.baselines.borrow().heap_size()
             + self.atoms.borrow().heap_size()
+            + self.anchor_registrations.heap_size()
             + vec_bytes(&unpublished.backing_elements)
             + vec_bytes(&unpublished.view_transition_names)
             + vec_bytes(&unpublished.declarations)
@@ -805,6 +807,7 @@ impl Default for EngineMemo {
             atoms: Default::default(),
             identities: Default::default(),
             style_nodes: Default::default(),
+            anchor_registrations: Default::default(),
             arrivals: Default::default(),
             initial_features: Default::default(),
             has_sheet_input: Default::default(),

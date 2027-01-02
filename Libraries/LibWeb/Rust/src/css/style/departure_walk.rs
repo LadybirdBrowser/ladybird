@@ -118,6 +118,7 @@ fn record_element_disconnecting(
         }
     }
 
+    crate::dom::anchor_name_map::unregister(host, style_node);
     arrival_walk::cancel_deferred_element_initial_features(host, element);
 
     request_frame_for_first_non_replayable_input(host, element.document());

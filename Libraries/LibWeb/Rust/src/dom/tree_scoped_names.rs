@@ -11,7 +11,6 @@ use smallvec::SmallVec;
 
 use super::cssom_view::forced_read;
 use super::node_ref::NodeRef;
-use super::queries::is_before;
 use crate::css::style::engine_calls::with_engine;
 use crate::render_state::BegunRead;
 use crate::stage::MainThread;
@@ -57,24 +56,4 @@ pub(crate) fn root_of_declaring_tree(
 /// Whether `inner_root` is the root of the tree whose root is `outer_root`, or of a shadow tree in it.
 pub(crate) fn is_tree_within(inner_root: NodeRef, outer_root: NodeRef) -> bool {
     std::iter::successors(Some(inner_root), |root| root.host().map(NodeRef::root)).any(|root| root == outer_root)
-}
-
-/// Whether `node` comes before `other` in shadow-including tree order.
-/// https://dom.spec.whatwg.org/#concept-shadow-including-tree-order
-pub(super) fn is_before_in_shadow_including_tree_order(node: NodeRef, other: NodeRef) -> bool {
-    let hosts_around = |node: NodeRef| -> SmallVec<[NodeRef; 4]> {
-        std::iter::successors(Some(node), |node| node.root().host()).collect()
-    };
-    for (depth, &node) in hosts_around(node).iter().enumerate() {
-        for (other_depth, &other) in hosts_around(other).iter().enumerate() {
-            if node == other {
-                // NB: One is in a shadow tree that the other hosts.
-                return depth < other_depth;
-            }
-            if node.root() == other.root() {
-                return is_before(node, other);
-            }
-        }
-    }
-    false
 }

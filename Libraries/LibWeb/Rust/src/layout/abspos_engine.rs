@@ -711,33 +711,16 @@ impl AbsposEngine<'_> {
             if a.style_node == b.style_node {
                 return a_place < b_place;
             }
-            let chain = |node: StyleNodeID| {
-                std::iter::successors(Some(node), |&node| engine.dom_parent(node))
-                    .collect::<smallvec::SmallVec<[StyleNodeID; 32]>>()
-            };
-            let (a_chain, b_chain) = (chain(a.style_node), chain(b.style_node));
-            // Walk both from the root end to where they part.
-            let shared = a_chain
-                .iter()
-                .rev()
-                .zip(b_chain.iter().rev())
-                .take_while(|(a, b)| a == b)
-                .count();
-            if shared == 0 {
+            if a_place == 4 && engine.is_in_shadow_including_subtree_of(b.style_node, a.style_node) {
                 return false;
             }
-            // NB: A candidate on an ancestor comes before the descendant's, unless it comes after the children.
-            if shared == a_chain.len() {
-                return a_place < 4;
+            if b_place == 4 && engine.is_in_shadow_including_subtree_of(a.style_node, b.style_node) {
+                return true;
             }
-            if shared == b_chain.len() {
-                return b_place == 4;
-            }
-            let (left, right) = (a_chain[a_chain.len() - shared - 1], b_chain[b_chain.len() - shared - 1]);
-            std::iter::successors(engine.next_sibling_in_dom_order(left), |&sibling| {
-                engine.next_sibling_in_dom_order(sibling)
-            })
-            .any(|sibling| sibling == right)
+            let mut remaining = usize::MAX;
+            engine
+                .precedes_in_shadow_including_order(a.style_node, b.style_node, &mut remaining)
+                .unwrap_or(false)
         })
     }
 

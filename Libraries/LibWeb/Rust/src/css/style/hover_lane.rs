@@ -117,14 +117,11 @@ impl HoverCursorFacts {
 }
 
 impl StyleEngine {
-    /// Whether `record` names an anchor the host registers, or is gone.
-    fn record_names_anchors(&self, record: u64) -> bool {
+    /// Whether `record` has anchor names, or a scope for them, which the host registers, or is gone.
+    fn record_names_or_scopes_anchors(&self, record: u64) -> bool {
         self.style_record_payloads(record).is_none_or(|payloads| {
-            !ComputedValuesView::of(payloads)
-                .anchor()
-                .anchor_names
-                .as_slice()
-                .is_empty()
+            let values = ComputedValuesView::of(payloads).anchor();
+            !values.anchor_names.as_slice().is_empty() || crate::dom::anchor_name_map::holds_anchor_scope(values)
         })
     }
 
@@ -720,8 +717,8 @@ impl StyleEngine {
         if self.projection.adjustment_facts(node) & element_adjustment_fact::IS_DOCUMENT_ELEMENT != 0 {
             return Some("the document element");
         }
-        if (row.old_style_record != 0 && self.record_names_anchors(row.old_style_record))
-            || self.record_names_anchors(row.new_style_record)
+        if (row.old_style_record != 0 && self.record_names_or_scopes_anchors(row.old_style_record))
+            || self.record_names_or_scopes_anchors(row.new_style_record)
         {
             return Some("anchors the host registers");
         }

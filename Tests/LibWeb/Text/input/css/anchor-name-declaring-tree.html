@@ -1,0 +1,87 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    .export::part(anchor) {
+        anchor-name: --part;
+    }
+    .also-named::after {
+        content: "";
+        display: block;
+        anchor-name: --part;
+        width: 80px;
+    }
+</style>
+<script>
+    test(() => {
+        function add(parent, width, name = "none") {
+            const box = parent.appendChild(document.createElement("div"));
+            box.style.cssText = `width: ${width}px; anchor-name: ${name}`;
+            return box;
+        }
+        function target(parent, name) {
+            const box = parent.appendChild(document.createElement("div"));
+            box.style.cssText = `position: absolute; position-anchor: ${name}; width: anchor-size(width, 1px)`;
+            return box;
+        }
+
+        add(document.body, 10, "--shared");
+        const host = add(document.body, 20, "--shared");
+        const outside = target(document.body, "--shared");
+        println(`before attachment ${outside.offsetWidth}`);
+        const root = host.attachShadow({ mode: "open" });
+        root.innerHTML = `<style>
+            :host { anchor-name: --shared !important }
+        </style><style id="names">
+            slot[name=a]::slotted(div) { anchor-name: --shared !important }
+        </style><slot name="a"></slot><slot name="b"></slot>`;
+        const inside = target(root, "--shared");
+        const read = label => println(`${label} ${outside.offsetWidth} ${inside.offsetWidth}`);
+        read("host");
+        const light = add(host, 30, "--shared");
+        light.slot = "a";
+        read("slotted");
+        light.slot = "b";
+        read("reassigned");
+        light.slot = "a";
+        read("back");
+        const sheet = root.querySelector("#names");
+        sheet.remove();
+        read("removed sheet");
+        root.prepend(sheet);
+        read("restored sheet");
+
+        const parent = document.body.appendChild(document.createElement("div"));
+        const group = add(parent, 100);
+        for (let i = 0; i < 10; ++i) {
+            const item = add(group, 100);
+            item.className = "export";
+            item.attachShadow({ mode: "open" }).innerHTML = `<div part="anchor" style="width:${40 + i}px"></div>`;
+        }
+        const other = add(parent, 60, "--part");
+        const result = target(parent, "--part");
+        println(`parts ${result.offsetWidth}`);
+        other.className = "also-named";
+        println(`pseudo after parts ${result.offsetWidth}`);
+        parent.moveBefore(group, result);
+        println(`moved hosts ${result.offsetWidth}`);
+        other.className = "";
+        group.lastChild.remove();
+        println(`removed host ${result.offsetWidth}`);
+        parent.moveBefore(group, other);
+        println(`moved back ${result.offsetWidth}`);
+        const last = group.lastChild;
+        parent.moveBefore(last, result);
+        println(`one host ${result.offsetWidth}`);
+        document.implementation.createHTMLDocument().adoptNode(last);
+        println(`adopted ${result.offsetWidth}`);
+        parent.insertBefore(last, result);
+        println(`returned ${result.offsetWidth}`);
+
+        add(root, 70, "--part");
+        const innerResult = target(root, "--part");
+        root.moveBefore(other, innerResult);
+        println(`into shadow ${result.offsetWidth} ${innerResult.offsetWidth}`);
+        parent.moveBefore(other, result);
+        println(`out of shadow ${result.offsetWidth} ${innerResult.offsetWidth}`);
+    });
+</script>

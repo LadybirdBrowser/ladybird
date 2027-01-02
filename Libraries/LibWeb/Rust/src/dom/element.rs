@@ -38,7 +38,6 @@ use super::element_core::ElementCore;
 use super::element_core::ElementRareCore;
 use super::element_style::{
     clear_styles, invalidate_style_after_children_changed, play_or_cancel_animations_after_display_property_change,
-    record_partial_relayout_escape,
 };
 use super::fullscreen;
 use super::hooks::IsSubtreeRoot;
@@ -631,10 +630,6 @@ pub(super) fn removing_steps(
         if core.id().is_some() {
             document::element_with_id_was_added_or_removed(tree, document, removed_node);
         }
-        // Only an element with an installed style could have registered anchor names.
-        if has_installed_style {
-            unregister_anchor_names_before_leaving_tree_scope(tree, removed_node);
-        }
     }
 
     // OPTIMIZATION: An element with its fullscreen flag set is in the top layer, so without a fullscreen element the
@@ -680,15 +675,6 @@ pub(super) fn children_changed_steps(main_thread: &mut MayRunScript<'_>, element
         if ancestor.class_id().is_a(NodeClassId::HTMLOptionElement) {
             update_selection_label(main_thread, ancestor);
         }
-    }
-}
-
-/// Unregisters the anchor names of `element` from the tree scope that they are registered in.
-pub(super) fn unregister_anchor_names_before_leaving_tree_scope(main_thread: &MainThread<'_>, element: NodeRef) {
-    // Positioned boxes in the scope left behind may hold geometry resolved against these names, which the partial
-    // relayout planner's subtree check can no longer see.
-    if anchor_name_map::unregister_names_of(main_thread, element) {
-        record_partial_relayout_escape(main_thread, element, "AnchorNamesUnregisteredByElementRemoval");
     }
 }
 

@@ -84,16 +84,17 @@ pub(crate) enum LayoutChange {
     /// The nodes these identities named left the document, and other nodes may take the identities: they leave every
     /// row and table that carries them.
     ForgetStyleNodes(SmallVec<[StyleNodeID; 4]>),
-    /// The elements registered under one anchor name in one tree scope, in tree order. The scope is named by the
-    /// identity of its shadow host, or none for the document tree; no element forgets the name.
-    SetAnchorNameElements {
+    ChangeAnchorName {
         scope_host: Option<StyleNodeID>,
         anchor_name: usize,
-        elements: Box<[StyleNodeID]>,
+        change: AnchorChange,
     },
     SetAnchorTreeScopes {
         element: StyleNodeID,
         scopes: super::AnchorTreeScopes,
+    },
+    RelayoutBoxAround {
+        element: StyleNodeID,
     },
     SetImplicitAnchorElement {
         element: StyleNodeID,
@@ -242,8 +243,9 @@ impl LayoutChange {
             | Self::MarkBox { .. }
             | Self::ApplyLayoutTreeUpdateMark { .. }
             | Self::RecordPartialRelayoutEscape
-            | Self::SetAnchorNameElements { .. }
+            | Self::ChangeAnchorName { .. }
             | Self::SetAnchorTreeScopes { .. }
+            | Self::RelayoutBoxAround { .. }
             | Self::SetImplicitAnchorElement { .. }
             | Self::SetElementsRelevantToTheUser(_)
             | Self::LayOutSkippedContentsAround { .. }
@@ -345,12 +347,13 @@ impl LayoutChange {
                     arena.forget_style_node(style_node);
                 }
             }
-            Self::SetAnchorNameElements {
+            Self::ChangeAnchorName {
                 scope_host,
                 anchor_name,
-                elements,
-            } => arena.set_anchor_name_elements(scope_host, anchor_name, elements.iter().copied()),
+                change,
+            } => arena.change_anchor_name(scope_host, anchor_name, change),
             Self::SetAnchorTreeScopes { element, scopes } => arena.set_anchor_tree_scopes(element, scopes),
+            Self::RelayoutBoxAround { element } => arena.relayout_box_around(element),
             Self::SetImplicitAnchorElement { element, anchor } => arena.set_implicit_anchor_element(element, anchor),
             Self::LayOutSkippedContentsAround { node } => {
                 if arena.slot_is_live(node) {
@@ -667,16 +670,21 @@ pub extern "C" fn render_state_record_last_remembered_sizes(
     );
 }
 
-pub(crate) fn set_anchor_name_elements(
+pub(crate) enum AnchorChange {
+    Add(StyleNodeID),
+    Remove(StyleNodeID),
+}
+
+pub(crate) fn change_anchor_name(
     host: &DocumentHost,
     scope_host: Option<StyleNodeID>,
     anchor_name: usize,
-    elements: impl Iterator<Item = StyleNodeID>,
+    change: AnchorChange,
 ) {
-    let change = LayoutChange::SetAnchorNameElements {
+    let change = LayoutChange::ChangeAnchorName {
         scope_host,
         anchor_name,
-        elements: elements.collect(),
+        change,
     };
     queue(host, change);
 }
@@ -712,6 +720,10 @@ pub(crate) fn set_elements_relevant_to_the_user(host: &DocumentHost, elements: V
 
 pub(crate) fn set_anchor_tree_scopes(host: &DocumentHost, element: StyleNodeID, scopes: super::AnchorTreeScopes) {
     queue(host, LayoutChange::SetAnchorTreeScopes { element, scopes });
+}
+
+pub(crate) fn relayout_box_around(host: &DocumentHost, element: StyleNodeID) {
+    queue(host, LayoutChange::RelayoutBoxAround { element });
 }
 
 pub(crate) fn set_implicit_anchor_element(host: &DocumentHost, element: StyleNodeID, anchor: Option<StyleNodeID>) {

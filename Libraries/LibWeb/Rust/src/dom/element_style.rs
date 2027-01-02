@@ -23,8 +23,7 @@ use super::element_core::{
     ELEMENT_STYLE_USES_TREE_COUNTING_FUNCTION, InstalledStyleField,
 };
 use super::layout_invalidation::{
-    LayoutTreeUpdateReason, UPDATE_LAYOUT_DEBUG, has_display_contents, may_have_layout_box,
-    set_needs_layout_tree_update,
+    LayoutTreeUpdateReason, has_display_contents, may_have_layout_box, set_needs_layout_tree_update,
 };
 use super::node_class::NodeClassId;
 use super::node_core::{CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT, CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING, NodeType};
@@ -69,7 +68,6 @@ use crate::css::style::tree::StyleNodeID;
 use crate::css::style_compute::{declare_timelines, timeline_declarations_equal};
 use crate::dom::element::has_custom_highlight_styles;
 use crate::html::document_accessibility;
-use crate::layout::layout_changes::render_state_record_partial_relayout_escape;
 use crate::layout::node_style::{
     apply_style_to_box, attach_images_of_box, box_of, keep_style_of_box, repaint_box_subtree, take_installed_style,
 };
@@ -355,11 +353,18 @@ fn replace_held_style(
 
 fn replace_held_style_of_element(
     main_thread: &mut MainThread<'_>,
+    read: &BegunRead,
     element: NodeRef,
     record: Option<Arc<Record>>,
 ) -> Option<Arc<Record>> {
     let core = element.element_core().expect("only an element holds a style");
-    replace_held_style(main_thread, core.installed_style(), record)
+    let has_anchors = |style: &Record| anchor_name_map::holds_anchor_names(style.computed_values().anchor());
+    let registers_anchors = record.as_deref().is_some_and(has_anchors);
+    let old = replace_held_style(main_thread, core.installed_style(), record);
+    if registers_anchors || old.as_deref().is_some_and(has_anchors) {
+        anchor_name_map::update(main_thread, Some(read), element);
+    }
+    old
 }
 
 fn identity_of(record: Option<&Arc<Record>>) -> u64 {
@@ -378,17 +383,6 @@ fn queue_style_change(main_thread: &MainThread<'_>, element: NodeRef, change: St
     host_of(main_thread, element)
         .expect("a document with style nodes has a style engine")
         .queue_change(ArenaChange::Style(change));
-}
-
-pub(super) fn record_partial_relayout_escape(main_thread: &MainThread<'_>, element: NodeRef, reason: &str) {
-    if UPDATE_LAYOUT_DEBUG {
-        ak::dbgln!("Pending updates escape partial relayout boundaries ({reason})");
-    }
-    // A document without a host has no layout root either, and the full pass that builds one clears the bit before any
-    // boundary can be registered.
-    if let Some(host) = host_of(main_thread, element) {
-        render_state_record_partial_relayout_escape(host);
-    }
 }
 
 pub(crate) fn set_needs_layout_tree_rebuild(
@@ -729,29 +723,6 @@ pub(crate) fn invalidate_descendant_styles_depending_on_style_container_query(
     });
 }
 
-/// https://drafts.csswg.org/css-anchor-position-1/#determining
-// Update the anchor name registry when anchor-name changes, from whichever record the element installs.
-fn update_anchor_name_registry(
-    main_thread: &MainThread<'_>,
-    read: &BegunRead,
-    element: NodeRef,
-    old_style: Option<&Arc<Record>>,
-) {
-    if !element.is_connected() {
-        return;
-    }
-    let old_names = old_style.map_or_else(Vec::new, |style| anchor_name_map::anchor_names(style.computed_values()));
-    anchor_name_map::unregister(element, &old_names);
-    let element_has_anchor_names = anchor_name_map::register_names_of(main_thread, Some(read), element);
-    anchor_name_map::publish_tree_scopes(main_thread, Some(read), element);
-
-    // Anchor names that vanish here become invisible to the partial relayout planner's
-    // subtree check, while positioned boxes anywhere may hold geometry resolved against them.
-    if !old_names.is_empty() && !element_has_anchor_names {
-        record_partial_relayout_escape(main_thread, element, "AnchorNamesUnregisteredByStyleChange");
-    }
-}
-
 /// What the container conditions the style engine decided for the record read of the containers.
 pub(crate) fn record_engine_container_query_effects(
     main_thread: &mut MainThread<'_>,
@@ -815,8 +786,7 @@ pub(crate) fn note_subtree_style_moved(element: NodeRef) {
     set_subtree_style_generation(element, generation);
 }
 
-/// Swaps in the style record the render side installed for the element, or for one of its synthetic pseudo-elements, in
-/// its box too. The side effects of the move are left to [`apply_style_main_effects`].
+/// The box and its element or synthetic pseudo-element take the record the render side installed.
 pub(crate) fn swap_in_style_record(
     main_thread: &mut MayRunScript<'_>,
     read: &BegunRead,
@@ -851,7 +821,7 @@ pub(crate) fn swap_in_style_record(
     }
     note_style_moved_for_animations(element);
     assert!(record.is_some());
-    drop(replace_held_style_of_element(main_thread, element, record));
+    drop(replace_held_style_of_element(main_thread, read, element, record));
     // A new style can change the states and the text formatting the accessibility tree reports for the element.
     if element.document().document_core().accessibility_interested() {
         document_accessibility::invalidate_after_style_change(main_thread, element);
@@ -969,8 +939,8 @@ pub(crate) fn apply_style_main_effects(
         install_custom_property_environments_of_records(main_thread, read, element, old_style.is_some());
     }
 
-    if effects.intersects(MainEffects::ANCHOR_NAMES) {
-        update_anchor_name_registry(main_thread, read, element, old_style);
+    if effects.intersects(MainEffects::RECHECK_ANCHOR_SCOPES) {
+        anchor_name_map::update(main_thread, Some(read), element);
     }
 
     // Root-relative units read document-global font metrics rather than inherited style.
@@ -1209,16 +1179,10 @@ pub(crate) fn clear_computed_style_below_display_none(
         return;
     }
 
-    // Anchor names are registered outside the style record, so unregister them before discarding the only record
-    // that identifies them. Rematerializing the element's style will register its current names again.
-    if element.is_connected() && anchor_name_map::unregister_names_of(main_thread, element) {
-        record_partial_relayout_escape(main_thread, element, "AnchorNamesUnregisteredByStyleChange");
-    }
-
     // The layout tree is torn down after the style update. Keep its style alive until then without
     // retaining the record as the descendant's current computed style.
     keep_style_of_box(main_thread, read, AbstractElement::of_element(element));
-    let held_before = replace_held_style_of_element(main_thread, element, None);
+    let held_before = replace_held_style_of_element(main_thread, read, element, None);
     let document = element.document();
     if !is_svg_element(element) && may_name_svg_resource(held_before.as_ref()) {
         let host = sheet_input::host_of(document);
@@ -1295,7 +1259,7 @@ fn replace_installed_style(
         return;
     }
     let document = element.document();
-    let held_before = replace_held_style_of_element(main_thread, element, style.clone());
+    let held_before = replace_held_style_of_element(main_thread, read, element, style.clone());
     // Every new style, an animation's included, can change the states and the text formatting the accessibility tree
     // reports for the element.
     if document.document_core().accessibility_interested() {

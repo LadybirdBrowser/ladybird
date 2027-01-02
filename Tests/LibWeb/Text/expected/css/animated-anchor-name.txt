@@ -1,0 +1,13 @@
+start 40 1
+anim --b 1 40
+canceled 40 1
+anim none 1 1
+restored 40 1
+important --a 40 1
+unmasked --b 1 40
+reset 40 1
+frame 1 40
+ended 40 1
+anim --b 1 40
+removed 1 1
+other 1 1

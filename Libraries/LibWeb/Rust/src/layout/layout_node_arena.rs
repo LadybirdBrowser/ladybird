@@ -38,7 +38,6 @@ use crate::painting::paint_read::{GeometryRead, PaintRead, PaintRow};
 use crate::painting::record::change_ticks::RowPaintChange;
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
-use std::hash::Hash;
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 
@@ -1270,9 +1269,7 @@ struct StyleNodeTables {
     /// The masks the mask layers of a CSS box with more than one mask layer name, one atom per layer, as its style
     /// publication named them.
     css_box_mask_layer_references: CowMap<StyleNodeID, std::sync::Arc<[u32]>>,
-    /// The elements carrying each anchor name, in tree order. The DOM's registry republishes a
-    /// name's list whenever it changes.
-    anchor_name_elements: CowMap<ScopedAnchorName, Vec<StyleNodeID>>,
+    anchor_name_elements: CowMap<Option<StyleNodeID>, AnchorNames>,
     /// The elements whose anchor properties were declared in another tree scope than the one they are in.
     anchor_tree_scopes: CowMap<StyleNodeID, AnchorTreeScopes>,
     implicit_anchor_elements: CowMap<StyleNodeID, StyleNodeID>,
@@ -1337,13 +1334,108 @@ pub(crate) struct AnchorTreeScopes {
     pub(crate) position_anchor: Option<Option<StyleNodeID>>,
 }
 
-/// An anchor name as a tree scope registers it.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-struct ScopedAnchorName {
-    /// The shadow host of the scope's root, or none for the document tree.
-    scope_host: Option<StyleNodeID>,
-    /// The name's interned string.
-    name: usize,
+#[derive(Clone, Default)]
+struct AnchorElements {
+    members: CowSet<StyleNodeID>,
+    ordered: std::sync::OnceLock<Arc<Vec<StyleNodeID>>>,
+    previous: Option<Arc<Vec<StyleNodeID>>>,
+    added: smallvec::SmallVec<[StyleNodeID; 2]>,
+}
+
+impl AnchorElements {
+    const MAX_INSERTIONS: usize = 8;
+
+    fn changed(&mut self, change: super::layout_changes::AnchorChange) {
+        use super::layout_changes::AnchorChange;
+        if let Some(ordered) = self.ordered.take() {
+            self.previous = Some(ordered);
+            self.added.clear();
+        }
+        if self.members.len() <= 1 {
+            self.previous = None;
+            self.added.clear();
+        }
+        if self.previous.is_none() {
+            return;
+        }
+        match change {
+            AnchorChange::Add(member) if self.added.len() < Self::MAX_INSERTIONS => self.added.push(member),
+            AnchorChange::Add(_) => {
+                self.previous = None;
+                self.added.clear();
+            }
+            AnchorChange::Remove(member) => self.added.retain(|id| *id != member),
+        }
+    }
+
+    fn try_order(&self, mut precedes: impl FnMut(StyleNodeID, StyleNodeID) -> Option<bool>) -> Option<()> {
+        if self.previous.is_none() && self.members.len() > Self::MAX_INSERTIONS {
+            return None;
+        }
+        let mut ordered = Vec::with_capacity(self.members.len());
+        let mut added = self.added.clone();
+        if let Some(previous) = &self.previous {
+            // A subtree move removes and adds its members, so even a member still present can have a different place.
+            ordered.extend(
+                previous
+                    .iter()
+                    .copied()
+                    .filter(|id| self.members.contains(id) && !added.contains(id)),
+            );
+        } else {
+            added.extend(self.members.iter().copied());
+        }
+        for member in added {
+            let (mut low, mut high) = (0, ordered.len());
+            while low < high {
+                let mid = low + (high - low) / 2;
+                #[cfg(test)]
+                tests::ANCHOR_COMPARISONS.set(tests::ANCHOR_COMPARISONS.get() + 1);
+                if precedes(ordered[mid], member)? {
+                    low = mid + 1;
+                } else {
+                    high = mid;
+                }
+            }
+            ordered.insert(low, member);
+        }
+        self.ordered.get_or_init(|| Arc::new(ordered));
+        Some(())
+    }
+}
+
+type AnchorNames = CowMap<usize, Arc<AnchorElements>>;
+
+fn order_anchor_names(scopes: &CowMap<Option<StyleNodeID>, AnchorNames>, preorder: impl Iterator<Item = StyleNodeID>) {
+    let mut pending = Vec::new();
+    let mut by_element = HashMap::<StyleNodeID, smallvec::SmallVec<[usize; 1]>>::default();
+    for elements in scopes.values().flat_map(|names| names.values()) {
+        if elements.members.len() == 1 || elements.ordered.get().is_some() {
+            continue;
+        }
+        for &member in elements.members.iter() {
+            by_element.entry(member).or_default().push(pending.len());
+        }
+        pending.push((&elements.ordered, Vec::with_capacity(elements.members.len())));
+    }
+    #[cfg(test)]
+    tests::ANCHOR_WALKS.set(tests::ANCHOR_WALKS.get() + 1);
+    for member in preorder {
+        #[cfg(test)]
+        tests::ANCHOR_VISITS.set(tests::ANCHOR_VISITS.get() + 1);
+        let Some(indices) = by_element.remove(&member) else {
+            continue;
+        };
+        for index in indices {
+            pending[index].1.push(member);
+        }
+        if by_element.is_empty() {
+            break;
+        }
+    }
+    for (cache, ordered) in pending {
+        cache.get_or_init(|| Arc::new(ordered));
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2917,24 +3009,28 @@ impl LayoutNodeArena {
         })
     }
 
-    /// Replaces the elements registered under `anchor_name` in the tree scope hosted by
-    /// `scope_host`, in tree order. An empty list forgets the name.
-    pub(crate) fn set_anchor_name_elements(
+    pub(crate) fn change_anchor_name(
         &mut self,
         scope_host: Option<StyleNodeID>,
         anchor_name: usize,
-        elements: impl Iterator<Item = StyleNodeID>,
+        change: super::layout_changes::AnchorChange,
     ) {
-        let names = &mut self.style_node_tables.anchor_name_elements;
-        let key = ScopedAnchorName {
-            scope_host,
-            name: anchor_name,
+        use super::layout_changes::AnchorChange;
+        let scopes = &mut self.style_node_tables.anchor_name_elements;
+        let names = scopes.entry(scope_host).or_default();
+        let entry = Arc::make_mut(names.entry(anchor_name).or_default());
+        let changed = match change {
+            AnchorChange::Add(element) => entry.members.insert(element),
+            AnchorChange::Remove(element) => entry.members.remove(&element),
         };
-        let entry = names.entry(key).or_default();
-        entry.clear();
-        entry.extend(elements);
-        if entry.is_empty() {
-            names.remove(&key);
+        if changed {
+            entry.changed(change);
+        }
+        if entry.members.is_empty() {
+            names.remove(&anchor_name);
+            if names.is_empty() {
+                scopes.remove(&scope_host);
+            }
         }
     }
 
@@ -2946,8 +3042,24 @@ impl LayoutNodeArena {
         };
         // NB: The same name can come from another style sheet with a change of style that affects no layout.
         let row = self.bound_row(element);
-        if old_scopes.unwrap_or_default().position_anchor != scopes.position_anchor && self.slot_is_live(row) {
+        let old_scopes = old_scopes.unwrap_or_default();
+        if old_scopes.anchor_scope != scopes.anchor_scope && self.slot_is_live(row) {
+            self.record_partial_relayout_escape();
+            self.set_needs_layout_update(row, true);
+        }
+        if old_scopes.position_anchor != scopes.position_anchor && self.slot_is_live(row) {
             self.mark_positioned_box_for_layout(row);
+        }
+    }
+
+    /// Marks the box that the contents of `element`, which has no box itself, are laid out in for relayout.
+    pub(crate) fn relayout_box_around(&mut self, element: StyleNodeID) {
+        let row = std::iter::successors(Some(element), |&element| self.style_node_flat_tree_parent(element))
+            .map(|element| self.bound_row(element))
+            .find(|&row| self.slot_is_live(row));
+        if let Some(row) = row {
+            self.record_partial_relayout_escape();
+            self.set_needs_layout_update(row, true);
         }
     }
 
@@ -2976,12 +3088,30 @@ impl LayoutNodeArena {
         anchor_name: usize,
         is_acceptable: impl FnMut(&StyleNodeID) -> bool,
     ) -> Option<StyleNodeID> {
-        let names = &self.style_node_tables.anchor_name_elements;
-        names
-            .get(&ScopedAnchorName {
-                scope_host,
-                name: anchor_name,
-            })?
+        let names = self.style_node_tables.anchor_name_elements.get(&scope_host)?;
+        let elements = names.get(&anchor_name)?;
+        if elements.members.len() == 1 {
+            return elements.members.iter().copied().find(is_acceptable);
+        }
+        if elements.ordered.get().is_none() {
+            // Share the limit across all comparisons so distant siblings cost at most one document walk.
+            let mut remaining = 128;
+            let precedes =
+                |a, b| self.with_style_store(|engine| engine.precedes_in_shadow_including_order(a, b, &mut remaining));
+            if elements.try_order(precedes).is_none() {
+                let first = *elements.members.iter().next().expect("an empty name is removed");
+                self.with_style_store(|engine| {
+                    order_anchor_names(
+                        &self.style_node_tables.anchor_name_elements,
+                        engine.shadow_including_preorder(first),
+                    );
+                });
+            }
+        }
+        elements
+            .ordered
+            .get()
+            .expect("the lookup ordered the members")
             .iter()
             .rev()
             .copied()
@@ -3259,9 +3389,7 @@ impl LayoutNodeArena {
             });
             last_remembered_sizes.remove(&style_node);
             elements_relevant_to_the_user.remove(&style_node);
-            // A retired shadow host takes its tree scope with it. The registry withdraws no names from a
-            // scope it can no longer name.
-            anchor_name_elements.retain(|name, _| name.scope_host != Some(style_node));
+            anchor_name_elements.remove(&Some(style_node));
             if removed_implicit_anchor {
                 self.record_partial_relayout_escape();
             }
@@ -8784,22 +8912,20 @@ mod tests {
         let anchor_in_shadow_tree = StyleNodeID::element(5);
         let anchor_in_document = StyleNodeID::element(6);
         let name = 0x1000;
-        arena.set_anchor_name_elements(Some(host), name, [anchor_in_shadow_tree].into_iter());
-        arena.set_anchor_name_elements(None, name, [anchor_in_document].into_iter());
+        use super::super::layout_changes::AnchorChange;
+        arena.change_anchor_name(Some(host), name, AnchorChange::Add(anchor_in_shadow_tree));
+        arena.change_anchor_name(None, name, AnchorChange::Add(anchor_in_document));
 
         arena.forget_style_node(host);
         // Whatever element is issued the identity next hosts no names it did not register.
         let names = &arena.style_node_tables.anchor_name_elements;
-        assert!(!names.contains_key(&super::ScopedAnchorName {
-            scope_host: Some(host),
-            name
-        }));
+        assert!(!names.contains_key(&Some(host)));
         assert_eq!(
-            names.get(&super::ScopedAnchorName { scope_host: None, name }),
-            Some(&vec![anchor_in_document])
+            arena.last_element_with_anchor_name(None, name, |_| true),
+            Some(anchor_in_document)
         );
 
-        arena.set_anchor_name_elements(None, name, std::iter::empty());
+        arena.change_anchor_name(None, name, AnchorChange::Remove(anchor_in_document));
         assert!(arena.style_node_tables.anchor_name_elements.is_empty());
     }
 
@@ -8809,14 +8935,131 @@ mod tests {
         let mut arena = LayoutNodeArena::new();
         let [first, second, third] = [7, 8, 9].map(StyleNodeID::element);
         let name = 0x2000;
-        arena.set_anchor_name_elements(None, name, [first, second, third].into_iter());
+        use super::super::layout_changes::AnchorChange;
+        let other = name + 1;
+        for id in [third, first, second] {
+            arena.change_anchor_name(None, name, AnchorChange::Add(id));
+        }
+        for id in [second, first] {
+            arena.change_anchor_name(None, other, AnchorChange::Add(id));
+        }
+        let names = &arena.style_node_tables.anchor_name_elements[&None];
+        let preorder = [first, second, third]
+            .into_iter()
+            .chain(std::iter::once_with(|| panic!("walked past the last anchor")));
+        super::order_anchor_names(&arena.style_node_tables.anchor_name_elements, preorder);
+        assert_eq!(arena.last_element_with_anchor_name(None, other, |_| true), Some(second));
         assert_eq!(arena.last_element_with_anchor_name(None, name, |_| true), Some(third));
         assert_eq!(
             arena.last_element_with_anchor_name(None, name, |&element| element != third),
             Some(second)
         );
         assert_eq!(arena.last_element_with_anchor_name(Some(first), name, |_| true), None);
-        assert_eq!(arena.last_element_with_anchor_name(None, name + 1, |_| true), None);
+        assert_eq!(arena.last_element_with_anchor_name(None, name + 2, |_| true), None);
+        let snapshot = names.clone();
+        arena.change_anchor_name(None, other, AnchorChange::Add(third));
+        let names = &arena.style_node_tables.anchor_name_elements[&None];
+        assert!(std::sync::Arc::ptr_eq(&snapshot[&name], &names[&name]));
+        assert!(names[&other].ordered.get().is_none());
+        assert_eq!(arena.last_element_with_anchor_name(None, name, |_| true), Some(third));
+        for id in [second, third] {
+            arena.change_anchor_name(None, name, AnchorChange::Remove(id));
+        }
+        assert_eq!(arena.last_element_with_anchor_name(None, name, |_| true), Some(first));
+    }
+
+    thread_local! {
+        pub(super) static ANCHOR_COMPARISONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        pub(super) static ANCHOR_WALKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        pub(super) static ANCHOR_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    #[test]
+    fn bulk_anchor_edits_defer_ordering_to_one_document_walk_on_lookup() {
+        use super::super::layout_changes::AnchorChange;
+        use crate::css::style::input_types::TreeRelations;
+        use crate::css::style::tree::{StyleNodeID, TreeScopeID};
+        use crate::css::style::{StyleEngine, StyleEngineHandle};
+
+        let mut engine = StyleEngine::new();
+        let mut raw = [0; 1025];
+        engine.allocate_style_nodes(&mut raw);
+        let nodes = raw.map(|id| StyleNodeID::from_raw(id).unwrap());
+        let detached = TreeRelations::detached(TreeScopeID::DOCUMENT);
+        engine.record_tree_delta(nodes[0], None, Some(detached));
+        let mut previous = None;
+        for &node in &nodes[1..] {
+            let links = TreeRelations {
+                parent: Some(nodes[0]),
+                previous_element_sibling: previous,
+                ..detached
+            };
+            engine.record_tree_delta(node, None, Some(links));
+            previous = Some(node);
+        }
+        let transaction = engine.take_transaction();
+        engine.release_transaction(transaction);
+        let mut arena = LayoutNodeArena::new();
+        arena.set_style_engine(StyleEngineHandle::from_raw(&raw mut engine));
+
+        let work = || (ANCHOR_COMPARISONS.take(), ANCHOR_WALKS.take(), ANCHOR_VISITS.take());
+        work();
+        for (scope, name) in [(None, 1), (Some(nodes[0]), 2)] {
+            for &node in nodes[1..].iter().rev() {
+                arena.change_anchor_name(scope, name, AnchorChange::Add(node));
+            }
+            for &node in nodes[1..].iter().step_by(2) {
+                arena.change_anchor_name(scope, name, AnchorChange::Remove(node));
+            }
+        }
+        assert_eq!(work(), (0, 0, 0));
+        assert_eq!(
+            arena.last_element_with_anchor_name(None, 1, |_| true),
+            nodes.last().copied()
+        );
+        assert_eq!(work(), (0, 1, nodes.len()));
+        for (scope, name) in [(None, 1), (Some(nodes[0]), 2)] {
+            assert_eq!(
+                arena.last_element_with_anchor_name(scope, name, |_| true),
+                nodes.last().copied()
+            );
+        }
+        assert_eq!(work(), (0, 0, 0));
+        arena.set_style_engine(StyleEngineHandle::null());
+    }
+
+    #[test]
+    fn a_sparse_anchor_edit_reuses_the_order_of_the_other_members() {
+        use super::super::layout_changes::AnchorChange;
+        use crate::css::style::tree::StyleNodeID;
+        let mut arena = LayoutNodeArena::new();
+        let name = 0x2000;
+        let [first, second, third] = [9, 7, 8].map(StyleNodeID::element);
+        for id in [third, second, first] {
+            arena.change_anchor_name(None, name, AnchorChange::Add(id));
+        }
+        let snapshot = arena.style_node_tables.anchor_name_elements[&None].clone();
+        super::order_anchor_names(
+            &arena.style_node_tables.anchor_name_elements,
+            [first, second, third].into_iter(),
+        );
+
+        arena.change_anchor_name(None, name, AnchorChange::Remove(second));
+        assert_eq!(arena.last_element_with_anchor_name(None, name, |_| true), Some(third));
+
+        arena.change_anchor_name(None, name, AnchorChange::Add(second));
+        let elements = &arena.style_node_tables.anchor_name_elements[&None][&name];
+        elements
+            .try_order(|_, added| {
+                assert_eq!(added, second);
+                Some(true)
+            })
+            .unwrap();
+        assert_eq!(arena.last_element_with_anchor_name(None, name, |_| true), Some(second));
+        assert_eq!(
+            snapshot[&name].ordered.get().unwrap().as_slice(),
+            &[first, second, third]
+        );
     }
 
     #[test]

@@ -737,6 +737,8 @@ impl RetainedState {
                 }
             }
             let hidden_by_composition = live.hidden_by_composition.contains(&node) && self.record_is_display_none(new);
+            let recheck_anchor_scopes =
+                main_holds_new && crate::dom::anchor_name_map::holds_anchor_names(installed.computed_values().anchor());
             if old != new
                 || !main_holds_new
                 || hidden_by_composition
@@ -744,6 +746,7 @@ impl RetainedState {
                 || composition_owed
                 || pseudo_elements.moved
                 || self.container_effects_for_host.get(&node).is_some()
+                || recheck_anchor_scopes
             {
                 let sets = &self.computed_group_sets;
                 let old_view = match old == 0 || below_display_none {
@@ -776,6 +779,7 @@ impl RetainedState {
                 let mut effects = self.main_effects(node, old_view, new_view, facts);
                 effects.effects = effects
                     .effects
+                    .with(bridge::MainEffects::RECHECK_ANCHOR_SCOPES, recheck_anchor_scopes)
                     .with(bridge::MainEffects::CLEAR_HIDDEN_DESCENDANTS, hidden_by_composition);
                 if effects
                     .effects

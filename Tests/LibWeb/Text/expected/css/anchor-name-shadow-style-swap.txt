@@ -1,0 +1,10 @@
+--old
+renamed 1 40
+--new
+cleared 1 1
+60 1 1 1
+1 60 1 1
+60 1 1 1
+container 1 1
+container 70 1
+container 1 1

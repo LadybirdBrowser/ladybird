@@ -1,0 +1,69 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const host = document.createElement("div");
+        document.body.append(host);
+        const root = host.attachShadow({ mode: "open" });
+        root.innerHTML = `<style>
+            i { display: block; anchor-name: --a, --b, --a; width: 20px }
+            section { position: absolute; width: anchor-size(--a width, 1px); height: anchor-size(--b width, 1px); }
+        </style>${"<i></i>".repeat(512)}<div><i style="width:40px"></i></div><section></section>`;
+        const target = root.querySelector("section");
+        const wrapper = target.previousElementSibling;
+        const first = root.querySelector("i");
+        const read = () => println([target.offsetWidth, target.offsetHeight].join());
+        read();
+        first.style.width = "60px";
+        first.style.anchorName = "--b";
+        read();
+        root.moveBefore(wrapper, first);
+        read();
+        root.moveBefore(first, target);
+        read();
+        first.remove();
+        read();
+        root.insertBefore(first, target);
+        read();
+        root.querySelector("style").sheet.cssRules[0].style.anchorName = "--c";
+        read();
+
+        root.querySelector("style").sheet.cssRules[0].style.anchorName = "--a, --b, --a";
+        read();
+        for (const item of root.querySelectorAll("i")) item.remove();
+        read();
+
+        root.innerHTML = `<style>
+            i { display: block; anchor-name: --a }
+            section { position: absolute; width: anchor-size(--a width, 1px) }
+        </style><div><i style="width:30px"></i><i style="width:40px"></i></div>
+        <i style="width:60px"></i><i style="width:80px"></i><section></section>`;
+        const group = root.querySelector("div");
+        const result = root.querySelector("section");
+        println(result.offsetWidth);
+        root.moveBefore(group, result.previousElementSibling);
+        group.lastChild.remove();
+        result.previousElementSibling.remove();
+        println(result.offsetWidth);
+
+        group.previousElementSibling.remove();
+        const anchor = group.firstElementChild;
+        anchor.style.color = "green";
+        println(result.offsetWidth);
+        anchor.style.anchorName = "--a, --b";
+        const earlier = document.createElement("i");
+        earlier.style.width = "90px";
+        root.prepend(earlier);
+        println(result.offsetWidth);
+        group.style.display = "none";
+        println(result.offsetWidth);
+        group.style.display = "";
+        println(result.offsetWidth);
+        const other = document.body.appendChild(document.createElement("div")).attachShadow({ mode: "open" });
+        other.innerHTML =
+            "<style>i { display:block; anchor-name:--a }</style><section style='position:absolute;width:anchor-size(--a width,1px)'></section>";
+        other.insertBefore(group, other.lastChild);
+        println(result.offsetWidth);
+        println(other.lastChild.offsetWidth);
+    });
+</script>

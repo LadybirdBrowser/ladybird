@@ -1,0 +1,17 @@
+before attachment 20
+host 10 20
+slotted 10 30
+reassigned 30 20
+back 10 30
+removed sheet 30 20
+restored sheet 10 30
+parts 60
+pseudo after parts 80
+moved hosts 49
+removed host 48
+moved back 60
+one host 48
+adopted 60
+returned 48
+into shadow 48 60
+out of shadow 60 70

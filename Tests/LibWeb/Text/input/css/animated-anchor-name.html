@@ -1,0 +1,62 @@
+<!doctype html>
+<script src="../include.js"></script>
+<div id="anchor" style="width: 40px; anchor-name: --a"></div>
+<div id="first" style="position: absolute; width: anchor-size(--a width, 1px)"></div>
+<div id="second" style="position: absolute; width: anchor-size(--b width, 1px)"></div>
+<script>
+    asyncTest(async done => {
+        const results = [];
+        const read = label => results.push(`${label} ${first.offsetWidth} ${second.offsetWidth}`);
+        const frames = (to = "--b") => [{ anchorName: "--a" }, { anchorName: to }];
+        const animate = to => {
+            const animation = anchor.animate(frames(to), { duration: 1000, fill: "both" });
+            animation.pause();
+            animation.currentTime = 750;
+            return animation;
+        };
+
+        read("start");
+        const sampled = animate();
+        read(`anim ${getComputedStyle(anchor).anchorName}`);
+        sampled.cancel();
+        read("canceled");
+
+        const disappearing = animate("none");
+        read(`anim ${getComputedStyle(anchor).anchorName}`);
+        disappearing.cancel();
+        read("restored");
+
+        anchor.style.setProperty("anchor-name", "--a", "important");
+        const overridden = animate();
+        read(`important ${getComputedStyle(anchor).anchorName}`);
+        anchor.style.removeProperty("anchor-name");
+        read(`unmasked ${getComputedStyle(anchor).anchorName}`);
+        overridden.cancel();
+        anchor.style.anchorName = "--a";
+        read("reset");
+
+        const timeline = internals.createInternalAnimationTimeline();
+        timeline.setTime(0);
+        const running = new Animation(new KeyframeEffect(anchor, frames(), 1000), timeline);
+        running.startTime = 0;
+        await animationFrame();
+        timeline.setTime(750);
+        await animationFrame();
+        await animationFrame();
+        read("frame");
+        timeline.setTime(1001);
+        await running.finished;
+        read("ended");
+
+        animate();
+        read(`anim ${getComputedStyle(anchor).anchorName}`);
+        anchor.remove();
+        read("removed");
+        const other = document.createElement("div");
+        other.style.cssText = "width: 90px; anchor-name: --other";
+        document.body.prepend(other);
+        read("other");
+        results.forEach(println);
+        done();
+    });
+</script>

@@ -5,174 +5,112 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The elements of a tree scope by the anchor names registered on them, which a document keeps for its document tree
-//! and a shadow root for its shadow tree.
 //! https://drafts.csswg.org/css-anchor-position-1/#typedef-anchor-name
-//!
-//! The elements a name is registered on are published to the layout node arena as they change, because an anchor query
-//! happens during layout. The arena names a scope by the shadow host of its root, or by nothing for the document tree.
-//!
-//! An anchor name is in the tree scope of the style sheet that declares it, which need not be that of the element, see
-//! [`super::tree_scoped_names`].
 
-use core::cell::OnceCell;
-use core::cell::RefCell;
-use std::collections::HashMap;
-
-use libgc_api::Trace;
-use libgc_api::member::remember;
+use smallvec::SmallVec;
+use std::cell::RefCell;
 
 use super::element::as_element;
-use super::node_core::NodeMember;
 use super::node_ref::NodeRef;
-use super::tree_scoped_names::{is_before_in_shadow_including_tree_order, root_of_declaring_tree};
+use super::tree_scoped_names::root_of_declaring_tree;
 use crate::css::computed_value_types::AnchorValues;
-use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::property_metadata::property_id;
+use crate::css::retained_fly_string::RetainedUtf16FlyString;
+use crate::css::style::pipeline::Record;
 use crate::css::style::sheet_input::host_if_made;
 use crate::css::style::tree::StyleNodeID;
+use crate::fast_hash::FastMap;
 use crate::layout::AnchorTreeScopes;
-use crate::layout::layout_changes::{set_anchor_name_elements, set_anchor_tree_scopes};
-use crate::render_state::BegunRead;
+use crate::layout::layout_changes::{
+    AnchorChange, change_anchor_name, relayout_box_around, render_state_relayout_element_after_style_change,
+    set_anchor_tree_scopes,
+};
+use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
 
-/// The elements each anchor name is registered on, in tree order, where any was ever registered.
+#[derive(Default, PartialEq, Eq)]
+struct Registration {
+    scope_host: Option<StyleNodeID>,
+    names: SmallVec<[RetainedUtf16FlyString; 1]>,
+    scopes: AnchorTreeScopes,
+    boxless_scope: Option<BoxlessScope>,
+}
+
+/// The anchor-scope of a display:contents element, whose change of style marks no box for layout.
+#[derive(PartialEq, Eq)]
+struct BoxlessScope {
+    covers_all: bool,
+    names: SmallVec<[RetainedUtf16FlyString; 1]>,
+}
+
 #[derive(Default)]
-#[repr(transparent)]
-pub struct AnchorNameMapField(OnceCell<Box<RefCell<AnchorNameMap>>>);
+pub(crate) struct AnchorRegistrations(RefCell<FastMap<StyleNodeID, Registration>>);
 
-#[derive(Default)]
-struct AnchorNameMap {
-    elements_by_name: HashMap<ak::Utf16FlyString, Vec<NodeMember>>,
-    /// The shadow roots of the tree scopes that elements are registered in, by the compressed addresses of the elements,
-    /// which only the map of a document knows. An element that is not here is registered in the document's.
-    shadow_roots_of_registered_elements: HashMap<u32, NodeMember>,
-}
-
-const _: () = assert!(size_of::<AnchorNameMapField>() == 8);
-
-impl AnchorNameMapField {
-    pub(super) const fn empty() -> Self {
-        Self(OnceCell::new())
+impl AnchorRegistrations {
+    pub(crate) fn heap_size(&self) -> usize {
+        let entries = self.0.borrow();
+        crate::heap_size::map_bytes(&entries)
+            + entries
+                .values()
+                .map(|entry| {
+                    let scope = entry.boxless_scope.as_ref();
+                    crate::heap_size::small_vec_bytes(&entry.names)
+                        + scope.map_or(0, |scope| crate::heap_size::small_vec_bytes(&scope.names))
+                })
+                .sum::<usize>()
     }
 }
 
-// SAFETY: Visits the elements in place, in memory that the document or shadow root owns, which only this module
-//         changes while it lives, never a finalizer or sweep callback.
-unsafe impl Trace for AnchorNameMapField {
-    fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
-        let Some(map) = self.0.get() else {
-            return;
-        };
-        // SAFETY: Tracing runs while the main thread, which alone changes the map, is stopped.
-        let Ok(map) = (unsafe { map.try_borrow_unguarded() }) else {
-            return;
-        };
-        for elements in map.elements_by_name.values() {
-            elements.iter().for_each(|element| element.trace(visitor));
-        }
-        for shadow_root in map.shadow_roots_of_registered_elements.values() {
-            shadow_root.trace(visitor);
-        }
+impl Registration {
+    fn contains(&self, scope_host: Option<StyleNodeID>, name: usize) -> bool {
+        self.scope_host == scope_host
+            && self
+                .names
+                .binary_search_by_key(&name, RetainedUtf16FlyString::raw)
+                .is_ok()
     }
-}
 
-/// The anchor names of the tree scope of the tree whose root is `tree_root`, in the document of `element`.
-fn anchor_names_field_of<'a>(element: &'a NodeRef, tree_root: &'a NodeRef) -> &'a AnchorNameMapField {
-    match tree_root.shadow_root_core() {
-        Some(shadow_root) => shadow_root.anchor_names(),
-        None => element.document_core().anchor_names(),
-    }
-}
-
-fn anchor_names_of<'a>(element: &'a NodeRef, tree_root: &'a NodeRef) -> &'a RefCell<AnchorNameMap> {
-    anchor_names_field_of(element, tree_root)
-        .0
-        .get_or_init(Default::default)
-}
-
-fn register(element: NodeRef, tree_root: NodeRef, name: ak::Utf16FlyString) {
-    {
-        let mut names = anchor_names_of(&element, &tree_root).borrow_mut();
-        let elements = names.elements_by_name.entry(name.clone()).or_default();
-        let pointer = element.pointer();
-        if elements.iter().any(|existing| existing.get() == Some(pointer)) {
+    fn publish(self, host: &DocumentHost, node: StyleNodeID) {
+        let mut entries = host.engine_memo().anchor_registrations.0.borrow_mut();
+        let empty = Self::default();
+        let old = entries.get(&node).unwrap_or(&empty);
+        if *old == self {
             return;
         }
-        // NB: Kept in tree order, so that the last element is always the last in tree order.
-        let index = elements
-            .iter()
-            .position(|existing| {
-                // SAFETY: The document or shadow root keeps the elements alive.
-                let existing = unsafe { NodeRef::from_member(existing) };
-                existing.is_some_and(|existing| is_before_in_shadow_including_tree_order(element, existing))
-            })
-            .unwrap_or(elements.len());
-        elements.insert(index, NodeMember::new(pointer));
-    }
-    // SAFETY: The field is in a live cell of the heap of this thread.
-    unsafe { remember(anchor_names_field_of(&element, &tree_root)) };
-    publish(element, tree_root, &name);
-}
-
-/// Registers `names` on `element` in the tree scope of the tree whose root is `tree_root`.
-fn register_in(element: NodeRef, tree_root: NodeRef, names: Vec<ak::Utf16FlyString>) {
-    if tree_root.is_shadow_root() {
-        let document = element.document();
-        anchor_names_of(&element, &document)
-            .borrow_mut()
-            .shadow_roots_of_registered_elements
-            .insert(element.pointer().compressed(), NodeMember::new(tree_root.pointer()));
-        // SAFETY: The field is in a live cell of the heap of this thread.
-        unsafe { remember(anchor_names_field_of(&element, &document)) };
-    }
-    for name in names {
-        register(element, tree_root, name);
-    }
-}
-
-/// Unregisters `names`, which are all those of `element`, from the tree scope that they are registered in.
-pub(super) fn unregister(element: NodeRef, names: &[ak::Utf16FlyString]) {
-    if names.is_empty() {
-        return;
-    }
-    let document = element.document();
-    let shadow_root = anchor_names_of(&element, &document)
-        .borrow_mut()
-        .shadow_roots_of_registered_elements
-        .remove(&element.pointer().compressed());
-    // SAFETY: The document kept the shadow root alive until now.
-    let root = shadow_root
-        .and_then(|shadow_root| unsafe { NodeRef::from_member(&shadow_root) })
-        .unwrap_or(document);
-    for name in names {
+        for name in &old.names {
+            let name = name.raw();
+            if !self.contains(old.scope_host, name) {
+                change_anchor_name(host, old.scope_host, name, AnchorChange::Remove(node));
+            }
+        }
+        for name in &self.names {
+            let name = name.raw();
+            if !old.contains(self.scope_host, name) {
+                change_anchor_name(host, self.scope_host, name, AnchorChange::Add(node));
+            }
+        }
+        // A different rule can win without changing the computed name or causing any layout damage.
+        if old.scope_host != self.scope_host && !old.names.is_empty() && !self.names.is_empty() {
+            render_state_relayout_element_after_style_change(host, node.raw(), false);
+        }
+        if old.scopes != self.scopes {
+            set_anchor_tree_scopes(host, node, self.scopes);
+        }
+        if old.boxless_scope != self.boxless_scope
+            || (self.boxless_scope.is_some() && old.scopes.anchor_scope != self.scopes.anchor_scope)
         {
-            let mut names = anchor_names_of(&element, &root).borrow_mut();
-            let Some(elements) = names.elements_by_name.get_mut(name) else {
-                continue;
-            };
-            let count = elements.len();
-            elements.retain(|existing| existing.get() != Some(element.pointer()));
-            if elements.len() == count {
-                continue;
-            }
-            if elements.is_empty() {
-                names.elements_by_name.remove(name);
-            }
+            relayout_box_around(host, node);
         }
-        publish(element, root, name);
+        if !old.names.is_empty() && self.names.is_empty() {
+            // Once the last name goes, the partial relayout planner can't see dependencies outside this subtree.
+            crate::layout::layout_changes::render_state_record_partial_relayout_escape(host);
+        }
+        if self == Self::default() {
+            entries.remove(&node);
+        } else {
+            entries.insert(node, self);
+        }
     }
-}
-
-/// Registers the anchor names that the style of `element` has, and answers whether it has any.
-pub(super) fn register_names_of(main_thread: &MainThread<'_>, read: Option<&BegunRead>, element: NodeRef) -> bool {
-    let names = anchor_names_of_installed_style(main_thread, element);
-    if names.is_empty() {
-        return false;
-    }
-    let root = root_of_declaring_tree(main_thread, read, element, property_id::ANCHOR_NAME);
-    register_in(element, root, names);
-    true
 }
 
 /// Whether `values` declare or reference anchor names.
@@ -180,7 +118,7 @@ pub(crate) fn holds_anchor_names(values: &AnchorValues) -> bool {
     !values.anchor_names.as_slice().is_empty() || holds_anchor_scope(values) || references_anchor_by_name(values)
 }
 
-fn holds_anchor_scope(values: &AnchorValues) -> bool {
+pub(crate) fn holds_anchor_scope(values: &AnchorValues) -> bool {
     values.anchor_scope_all || !values.anchor_scope_names.raws().is_empty()
 }
 
@@ -188,108 +126,93 @@ fn references_anchor_by_name(values: &AnchorValues) -> bool {
     values.position_anchor_type == 3
 }
 
-/// Publishes the tree scopes that the anchor-scope and position-anchor of `element` were declared in to the layout node
-/// arena, where they are not the one that the element is in.
-pub(super) fn publish_tree_scopes(main_thread: &MainThread<'_>, read: Option<&BegunRead>, element: NodeRef) {
-    let (Some(host), Some(style_node)) = (host_if_made(element.document()), element.style_node_id()) else {
-        return;
-    };
-    let own_root = element.root();
-    let scope_host_of = |property: u16| -> Option<Option<StyleNodeID>> {
-        let root = root_of_declaring_tree(main_thread, read, element, property);
-        (root != own_root).then(|| root.host().and_then(NodeRef::style_node_id))
-    };
-    let style = as_element(main_thread, element).installed_style();
-    let values = style.as_ref().map(|style| style.computed_values().anchor());
-    let scopes = AnchorTreeScopes {
-        anchor_scope: values
-            .filter(|values| holds_anchor_scope(values))
-            .and_then(|_| scope_host_of(property_id::ANCHOR_SCOPE)),
-        position_anchor: values
-            .filter(|values| references_anchor_by_name(values))
-            .and_then(|_| scope_host_of(property_id::POSITION_ANCHOR)),
-    };
-    set_anchor_tree_scopes(host, style_node, scopes);
+pub(crate) fn unregister(host: &DocumentHost, node: StyleNodeID) {
+    if !host.engine_memo().anchor_registrations.0.borrow().is_empty() {
+        Registration::default().publish(host, node);
+    }
 }
 
-/// Publishes the elements that `name` is registered on to the layout node arena.
-fn publish(element: NodeRef, tree_root: NodeRef, name: &ak::Utf16FlyString) {
-    let scope_host = if tree_root.is_shadow_root() {
-        // NB: A shadow host whose identity is already retired has left the tree with its shadow root, and the arena
-        //     forgot the scope with the identity. Naming it anyway would name the document tree.
-        let Some(scope_host) = tree_root.host().and_then(NodeRef::style_node_id) else {
-            return;
-        };
-        Some(scope_host)
-    } else {
+fn registration(style: &Record, element: NodeRef, root: impl Fn(u16) -> NodeRef) -> Registration {
+    let values = style.computed_values().anchor();
+    let mut names: SmallVec<[RetainedUtf16FlyString; 1]> = values.anchor_names.as_slice().iter().cloned().collect();
+    let scope_host = if names.is_empty() {
         None
+    } else {
+        names.sort_unstable_by_key(RetainedUtf16FlyString::raw);
+        names.dedup();
+        let tree = root(property_id::ANCHOR_NAME);
+        if tree.is_shadow_root() {
+            let Some(host) = tree.host().and_then(NodeRef::style_node_id) else {
+                return Registration::default();
+            };
+            Some(host)
+        } else {
+            None
+        }
     };
+    let scope_host_of = |property| {
+        let root = root(property);
+        (root != element.root()).then(|| root.host().and_then(NodeRef::style_node_id))
+    };
+    let scopes = AnchorTreeScopes {
+        anchor_scope: holds_anchor_scope(values)
+            .then(|| scope_host_of(property_id::ANCHOR_SCOPE))
+            .flatten(),
+        position_anchor: references_anchor_by_name(values)
+            .then(|| scope_host_of(property_id::POSITION_ANCHOR))
+            .flatten(),
+    };
+    let has_boxless_scope = holds_anchor_scope(values) && style.computed_values().display().is_contents();
+    Registration {
+        scope_host,
+        names,
+        scopes,
+        boxless_scope: has_boxless_scope.then(|| BoxlessScope {
+            covers_all: values.anchor_scope_all,
+            names: values.anchor_scope_names.as_slice().iter().cloned().collect(),
+        }),
+    }
+}
 
-    let names = anchor_names_of(&element, &tree_root).borrow();
-    let elements = names.elements_by_name.get(name);
-    // NB: The names come from the style of elements, so nothing was published to a document without render state.
-    let Some(host) = host_if_made(element.document()) else {
+pub(super) fn update(main_thread: &MainThread<'_>, read: Option<&BegunRead>, element: NodeRef) {
+    if !element.is_connected() {
+        return;
+    }
+    let (Some(host), Some(node)) = (host_if_made(element.document()), element.style_node_id()) else {
         return;
     };
-    let style_nodes = elements
-        .into_iter()
-        .flatten()
-        // SAFETY: The document or shadow root keeps the elements alive.
-        .filter_map(|element| unsafe { NodeRef::from_member(element) })
-        .filter_map(NodeRef::style_node_id);
-    set_anchor_name_elements(host, scope_host, name.raw_identity(), style_nodes);
+    let Some(style) = as_element(main_thread, element).installed_style() else {
+        unregister(host, node);
+        return;
+    };
+    registration(style, element, |property| {
+        root_of_declaring_tree(main_thread, read, element, property)
+    })
+    .publish(host, node);
 }
 
-pub(super) fn anchor_names(style: ComputedValuesView<'_>) -> Vec<ak::Utf16FlyString> {
-    style
-        .anchor()
-        .anchor_names
-        .raws()
-        .iter()
-        // SAFETY: The style keeps its names alive.
-        .map(|&name| unsafe { ak::Utf16FlyString::from_raw_borrowed(name) })
-        .collect()
-}
-
-pub(super) fn anchor_names_of_installed_style(
-    main_thread: &MainThread<'_>,
-    element: NodeRef,
-) -> Vec<ak::Utf16FlyString> {
-    as_element(main_thread, element)
-        .installed_style()
-        .map_or_else(Vec::new, |style| anchor_names(style.computed_values()))
-}
-
-/// Answers whether the style of `element` has any anchor names.
-pub(super) fn unregister_names_of(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
-    let names = anchor_names_of_installed_style(main_thread, element);
-    unregister(element, &names);
-    !names.is_empty()
-}
-
-/// The elements with a name are kept in tree order, which a move of `moved_root`, an inclusive ancestor of `element` that
-/// was in the tree whose root is `old_root`, changes.
 pub(super) fn register_again_after_move(
     main_thread: &MainThread<'_>,
     element: NodeRef,
     moved_root: NodeRef,
     old_root: NodeRef,
 ) {
-    let names = anchor_names_of_installed_style(main_thread, element);
-    if names.is_empty() {
+    let Some(style) = as_element(main_thread, element).installed_style() else {
+        return;
+    };
+    let values = style.computed_values().anchor();
+    if !holds_anchor_names(values) {
         return;
     }
-    unregister(element, &names);
+    let (Some(host), Some(node)) = (host_if_made(element.document()), element.style_node_id()) else {
+        return;
+    };
+    unregister(host, node);
     let tree_root = element.root();
-    let moved_into_another_tree = tree_root != old_root && tree_root == moved_root.root();
-    if !moved_into_another_tree {
-        register_names_of(main_thread, None, element);
-        return;
-    }
-    // NB: The style of an element that comes into another tree scope is not up to date with the style sheets there. Until
-    //     its names change, they are in the tree scope of the element.
-    register_in(element, tree_root, names);
-    if let (Some(host), Some(style_node)) = (host_if_made(element.document()), element.style_node_id()) {
-        set_anchor_tree_scopes(host, style_node, AnchorTreeScopes::default());
+    if tree_root != old_root && tree_root == moved_root.root() {
+        // Until the cascade in the destination runs, the held style belongs to the element's own tree.
+        registration(style, element, |_| tree_root).publish(host, node);
+    } else {
+        update(main_thread, None, element);
     }
 }

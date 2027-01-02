@@ -29,7 +29,6 @@ use liburl_rust::origin::{OpaqueOriginKind, Origin};
 use liburl_rust::url::{BasicParseOptions, basic_parse};
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 
-use super::anchor_name_map::AnchorNameMapField;
 use super::attributes::SharedElementDataField;
 use super::direct_getters::Field;
 use super::document_highlights::DocumentHighlightsField;
@@ -1187,8 +1186,6 @@ pub struct DocumentCore {
     /// The shadow roots of the document, see document_shadow_roots.rs.
     #[gc(untraced = "the document holds its shadow roots weakly")]
     shadow_roots: ShadowRootLists,
-    /// The anchor names of the document tree, see anchor_name_map.rs.
-    anchor_names: AnchorNameMapField,
     /// The scope that serves the insertion steps running in the document, see subtree_insertion_scope.rs.
     #[gc(untraced = "the scope lives on the stack")]
     subtree_insertion_scope: SubtreeInsertionScopeField,
@@ -1284,7 +1281,7 @@ pub const COLLECTION_ATTRIBUTE_TYPE_COUNT: usize = 6;
 const _: () = assert!(core::mem::offset_of!(DocumentCore, window) == 4);
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 880);
+const _: () = assert!(size_of::<DocumentCore>() == 872);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -1399,7 +1396,6 @@ impl DocumentCore {
             adopted_style_sheets: WrappableMember::null(),
             available_images: AvailableImagesField::null(),
             shadow_roots: ShadowRootLists::default(),
-            anchor_names: AnchorNameMapField::empty(),
             subtree_insertion_scope: SubtreeInsertionScopeField::null(),
             visual_viewport: VisualViewportState::new(),
             first_base_element_with_href: NodeMember::null(),
@@ -2357,10 +2353,6 @@ impl DocumentCore {
             true => flags | DOCUMENT_EXTRA_COUNTER_STYLE_SCOPES_NEED_UPDATE,
             false => flags,
         });
-    }
-
-    pub(super) fn anchor_names(&self) -> &AnchorNameMapField {
-        &self.anchor_names
     }
 
     pub(super) fn shadow_roots(&self) -> &ShadowRootLists {
