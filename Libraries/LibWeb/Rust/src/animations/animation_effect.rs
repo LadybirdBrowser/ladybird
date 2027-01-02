@@ -38,11 +38,13 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::fast_hash::FastMap;
+use crate::html::input_shadow_tree;
 use crate::layout::node_style::{
     apply_animated_style_to_box, repaint_box_after_animated_style_change, schedule_accumulated_visual_context_update,
 };
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use crate::svg::referrers::followed_shape_changed;
 use crate::svg::svg_element;
 use smallvec::SmallVec;
@@ -87,20 +89,32 @@ pub(crate) struct AnimationUpdateContext<'a, 'nodes> {
 }
 
 impl AnimationUpdateContext<'_, '_> {
-    pub(crate) fn update<R>(
-        main_thread: &mut MainThread<'_>,
-        steps: impl FnOnce(&mut MainThread<'_>, &mut AnimationUpdateContext<'_, '_>) -> R,
-    ) -> R {
+    pub(super) fn update(
+        main_thread: &mut MayRunScript<'_>,
+        steps: impl FnOnce(&mut MayRunScript<'_>, &mut AnimationUpdateContext<'_, '_>),
+    ) {
         with_rooted_nodes(main_thread, |main_thread, rooted_elements| {
             let mut context = AnimationUpdateContext {
                 rooted_elements,
                 elements: Vec::new(),
                 indices: FastMap::default(),
             };
-            let result = steps(main_thread, &mut context);
-            publish(main_thread, &mut context.elements);
-            result
-        })
+            steps(main_thread, &mut context);
+
+            // NB: Animation-only updates skip the usual computed property change steps. Updating an input's
+            //     shadow tree can flush deferred styles and start another animation, so wait until sampling finishes.
+            for data in &context.elements {
+                let element = data.target.element;
+                if data.target.pseudo_element.is_none() && element.class_id() == NodeClassId::HTMLInputElement {
+                    let old_style = data.style_before_update.computed_values();
+                    input_shadow_tree::animated_style_changed(main_thread, element, old_style);
+                }
+            }
+        });
+    }
+
+    pub(super) fn publish(&mut self, main_thread: &mut MainThread<'_>) {
+        publish(main_thread, &mut self.elements);
     }
 
     /// Has the update apply `effect` to the style of `target`, answering whether `target` has one.
@@ -393,8 +407,9 @@ pub(crate) fn update_computed_properties(
 }
 
 /// Recomputes the style of the target of `effect`, which no longer applies as it did.
-pub(super) fn recompute_style(main_thread: &mut MainThread<'_>, effect: &EffectHandle) {
+pub(super) fn recompute_style(main_thread: &mut MayRunScript<'_>, effect: &EffectHandle) {
     AnimationUpdateContext::update(main_thread, |main_thread, context| {
         update_computed_properties(main_thread, effect, context);
+        context.publish(main_thread);
     });
 }

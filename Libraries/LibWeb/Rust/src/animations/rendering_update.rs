@@ -40,6 +40,7 @@ pub(super) fn sample_effects(
     document: NodeRef,
     force_throttled: bool,
     has_throttled: bool,
+    context: &mut AnimationUpdateContext<'_, '_>,
 ) -> Option<bool> {
     let document_animations = animations_of(document);
     let mut effects: Vec<(AnimationHandle, EffectHandle)> = Vec::new();
@@ -92,9 +93,10 @@ pub(super) fn sample_effects(
             roots.keep_alive(animation);
         }
         let sampled = DocumentAnimations::at_observed_times(document_animations, at_all_observed_times, || {
-            AnimationUpdateContext::update(main_thread, |main_thread, context| {
-                sample_effects_in_composite_order(main_thread, effects, force_throttled, has_throttled, context)
-            })
+            let sampled =
+                sample_effects_in_composite_order(main_thread, effects, force_throttled, has_throttled, context);
+            context.publish(main_thread);
+            sampled
         });
         // OPTIMIZATION: A canceled transition stays associated with its target until the next rendering update finds
         //               the events due for it. Script that changes a style back and forth, and reads style or layout in

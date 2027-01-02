@@ -13,6 +13,7 @@
 
 //! When a document samples the effects of its animations into style, and which of them it may leave for a later read.
 
+use super::animation_effect::AnimationUpdateContext;
 use super::document_animations::{CssAnimationsBegin, DocumentAnimations};
 use super::effect::EffectHandle;
 use super::effect_target::is_in_hidden_navigable;
@@ -189,22 +190,25 @@ pub(crate) fn sample_effects_needing_style_update(main_thread: &mut MayRunScript
     begin_update(document);
     updates.needed.set(false);
 
-    let has_throttled = sample_effects(
-        main_thread,
-        document,
-        updates.forces_throttled.get(),
-        updates.has_throttled.get(),
-    );
-    let forced_throttled = updates.forces_throttled.replace(false);
-    if let Some(has_throttled) = has_throttled {
-        updates.has_throttled.set(has_throttled);
-        if forced_throttled {
-            updates
-                .last_forced_task_generation
-                .set(Some(main_thread_task_generation(main_thread)));
+    AnimationUpdateContext::update(main_thread, |main_thread, context| {
+        let has_throttled = sample_effects(
+            main_thread,
+            document,
+            updates.forces_throttled.get(),
+            updates.has_throttled.get(),
+            context,
+        );
+        let forced_throttled = updates.forces_throttled.replace(false);
+        if let Some(has_throttled) = has_throttled {
+            updates.has_throttled.set(has_throttled);
+            if forced_throttled {
+                updates
+                    .last_forced_task_generation
+                    .set(Some(main_thread_task_generation(main_thread)));
+            }
         }
-    }
-    finish_update(document);
+        finish_update(document);
+    });
 }
 
 fn begin_update(document: NodeRef) {

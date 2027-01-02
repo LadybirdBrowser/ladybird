@@ -24,6 +24,7 @@ use crate::css::style_value::RetainedStyleValueData;
 use crate::css::style_value::StyleValueData;
 use crate::css::style_value::{CalculatedPayload, ContentPayload, CounterDefinitionsPayload};
 use crate::css::table_group_builder::group_index;
+use libgfx_rust::Color;
 use std::ffi::c_void;
 
 pub(crate) fn resolve_calc_to_px_without_rounding(calculated: *const c_void, percentage_basis: CssPixels) -> f64 {
@@ -843,6 +844,23 @@ impl<'a> ComputedValuesView<'a> {
     #[inline]
     pub(crate) fn current_color(self) -> u32 {
         self.inherited_text().color
+    }
+
+    /// The opaque accent color for a native control.
+    pub(crate) fn used_accent_color(self) -> Color {
+        use crate::css::color_resolution::PREFERRED_COLOR_SCHEME_DARK;
+        use crate::css::css_enums::keyword;
+        use crate::painting::style_queries::system_color;
+
+        let ui = self.inherited_ui();
+        let dark = ui.color_scheme == PREFERRED_COLOR_SCHEME_DARK;
+
+        // https://drafts.csswg.org/css-ui-4/#widget-accent
+        // If the color supplied is partially or fully transparent, the user agent must first pre-compose it over the
+        // Canvas system color and use the resulting (now opaque) color as the accent color.
+        // NB: For 'auto', the computed style already holds the system accent color.
+        let color = Color(ui.accent_color.color.resolve(self.current_color()));
+        system_color(keyword::CANVAS, dark).blend(color)
     }
 
     pub(crate) fn border_top_color(self) -> u32 {

@@ -14,6 +14,7 @@ use crate::css::element_states::{
     ValidityState, element_matches_state, element_range_state, elements_that_have_the_focus, focus_within_chain,
     matches_focus_within, user_validity_state, validity_state,
 };
+use crate::css::style::arrival_walk::defer_input_style;
 use crate::css::style::arrivals::{
     queue_change_of_document, request_frame_for_first_recorded_input, waiting_element_state_change_matters,
 };
@@ -27,6 +28,7 @@ use crate::css::style::presentational_hints::presentational_hint_attribute_chang
 use crate::css::style::sheet_input::flush_deferred_style_change_event;
 use crate::dom::element::as_element;
 use crate::dom::element_core::ELEMENT_STYLE_USES_ATTR_CSS_FUNCTION;
+use crate::dom::element_core::INPUT_TYPE_STATE_RANGE;
 use crate::dom::element_steps::attribute_is_presentational_hint;
 use crate::dom::inline_style::record_inline_style_changed;
 use crate::dom::node_class::NodeClassId;
@@ -213,6 +215,10 @@ pub(crate) fn record_disabled_state(main_thread: &MainThread<'_>, element: NodeR
     }
     record_element_state_changed(element, StateFact::Disabled, matches_disabled);
     record_element_state_changed(element, StateFact::Enabled, matches_enabled);
+    // NB: The inline colors in a slider's shadow tree depend on whether the input is disabled.
+    if element.class_id() == NodeClassId::HTMLInputElement && type_state(element) == INPUT_TYPE_STATE_RANGE {
+        defer_input_style(element);
+    }
     if can_be_read_write(element) && !has_attribute(as_element(main_thread, element), ak::fly_string_raw!("readonly")) {
         let is_read_write = element_matches_state(main_thread, element, StateFact::ReadWrite);
         invalidate_after_read_write_state_change(main_thread, element, !is_read_write);

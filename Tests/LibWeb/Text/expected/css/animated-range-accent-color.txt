@@ -1,0 +1,4 @@
+Start: thumb rgb(255, 0, 0), fill rgb(255, 0, 0)
+Halfway: thumb rgb(128, 0, 128), fill rgb(128, 0, 128)
+Canceled: thumb rgb(0, 128, 0), fill rgb(0, 128, 0)
+Without native appearance: thumb AccentColor, fill rgba(0, 0, 0, 0)

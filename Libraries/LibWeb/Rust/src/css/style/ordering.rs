@@ -67,8 +67,14 @@ impl RetainedState {
         kind: ElementDeclarationKind,
         important: bool,
     ) -> CascadePriority {
-        let tree_scope = self.projection.tree_scope(node);
+        let mut tree_scope = self.projection.tree_scope(node);
         let (origin, element_attachment) = match kind {
+            // NB: The UA sets the inline style of an element backing a pseudo-element. Cascade it alongside the
+            //     UA style sheet so that an author's 'revert' restores it.
+            ElementDeclarationKind::InlineStyle if self.projection.associated_pseudo_kind(node).is_some() => {
+                tree_scope = TreeScopeID::DOCUMENT;
+                (CascadeOrigin::UserAgent, ElementAttachment::InlineStyle)
+            }
             ElementDeclarationKind::InlineStyle => (CascadeOrigin::Author, ElementAttachment::InlineStyle),
             ElementDeclarationKind::PresentationalHint => (
                 CascadeOrigin::AuthorPresentationalHint,

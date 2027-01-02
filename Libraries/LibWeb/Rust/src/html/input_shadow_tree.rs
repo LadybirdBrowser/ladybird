@@ -12,6 +12,7 @@
 //! The element keeps the parts of the tree of a text input in its payload, see html/html_input_element.rs, and the other
 //! parts of these trees in its InputExtras.
 
+use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_enums;
 use crate::css::selector::PseudoElementType;
 use crate::css::state_invalidation::invalidate_after_validity_change;
@@ -19,6 +20,7 @@ use crate::css::state_invalidation::record_current_state;
 use crate::css::style::computed_style_read::is_in_display_none_subtree;
 use crate::css::style::input_types::StateFact;
 use crate::css::style::replaced_content::record_replaced_content_input;
+use crate::css::style::sheet_input::flush_deferred_style_change_event;
 use crate::dom::pre_insert::append;
 use crate::dom::pseudo_element::set_associated_shadow_host_pseudo_element;
 use crate::dom::shadow_root::create_user_agent_shadow_root;
@@ -504,7 +506,7 @@ fn update_text_decorations(main_thread: &mut MayRunScript<'_>, input: NodeRef, p
     // reflects the new value, selection and :placeholder-shown state.
     if placeholder_update == PlaceholderUpdate::BeforeStyle
         && can_defer_placeholder(input, placeholder)
-        && crate::css::style::arrival_walk::defer_placeholder_style(input)
+        && crate::css::style::arrival_walk::defer_input_style(input)
     {
         return;
     }
@@ -530,8 +532,10 @@ pub(crate) fn placeholder_element(input: NodeRef) -> Option<NodeRef> {
     (Some(placeholder.root()) == input.shadow_root()).then_some(placeholder)
 }
 
-pub(crate) fn prepare_placeholder_for_style(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
-    if let Some(placeholder) = placeholder_element(input) {
+pub(crate) fn prepare_for_style_computation(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
+    if type_state(input) == INPUT_TYPE_STATE_RANGE {
+        update_slider_colors(main_thread, input);
+    } else if let Some(placeholder) = placeholder_element(input) {
         update_placeholder_style(main_thread, input, placeholder);
     }
 }
@@ -1014,21 +1018,46 @@ fn update_slider_shadow_tree_elements(main_thread: &mut MayRunScript<'_>, input:
     }
 
     if let Some(progress) = parts.and_then(|parts| part(&parts.slider_progress_element)) {
-        let fill_color = if !is_native {
-            "transparent"
-        } else if is_disabled_form_control(main_thread, input) {
-            "GrayText"
-        } else {
-            "AccentColor"
-        };
-        let style = format!(
-            "inline-size: calc({position}% + {}px); background-color: {fill_color};",
-            THUMB_WIDTH / 2.0 - thumb_offset
-        );
-        set_style(main_thread, progress, &style);
+        let size = ak::Utf16String::from_utf8(&format!("calc({position}% + {}px)", THUMB_WIDTH / 2.0 - thumb_offset));
+        set_inline_style_property(main_thread, progress, property_id::INLINE_SIZE, Some(&size));
     }
 
+    update_slider_colors(main_thread, input);
     update_slider_ticks(main_thread, input);
+}
+
+fn update_slider_colors(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
+    // NB: Writing an inline style can flush a pending style change. Read the slider's colors after that flush.
+    flush_deferred_style_change_event(main_thread, input.document());
+    let Some(parts) = shadow_parts(input) else {
+        return;
+    };
+    let (Some(thumb), Some(progress)) = (part(&parts.slider_thumb), part(&parts.slider_progress_element)) else {
+        return;
+    };
+
+    let is_native = !computed_appearance_is(main_thread, input, css_enums::appearance::NONE);
+
+    // https://drafts.csswg.org/css-ui-4/#widget-accent
+    // The UA should use the specified accent-color to draw whichever parts of the element’s control(s) would have
+    // otherwise been styled with an accent color.
+    // NB: On an enabled native slider, these are the thumb and fill.
+    let color = if is_disabled_form_control(main_thread, input) {
+        ak::Utf16String::from_ascii(b"GrayText")
+    } else if is_native && let Some(style) = as_element(main_thread, input).installed_style() {
+        let accent_color = style.computed_values().used_accent_color();
+        ak::Utf16String::from_utf8(&format!("#{:06x}", accent_color.0 & 0xff_ffff))
+    } else {
+        ak::Utf16String::from_ascii(b"AccentColor")
+    };
+    set_inline_style_property(main_thread, thumb, property_id::BACKGROUND_COLOR, Some(&color));
+
+    let fill_color = if is_native {
+        color
+    } else {
+        ak::Utf16String::from_ascii(b"transparent")
+    };
+    set_inline_style_property(main_thread, progress, property_id::BACKGROUND_COLOR, Some(&fill_color));
 }
 
 /// The element that the list attribute of `input` names, where it is a datalist element.
@@ -1355,4 +1384,20 @@ pub(crate) fn computed_properties_changed(main_thread: &mut MayRunScript<'_>, in
         create_shadow_tree_if_needed(main_thread, input);
     }
     update_shadow_tree(main_thread, input);
+}
+
+pub(crate) fn animated_style_changed(main_thread: &mut MayRunScript<'_>, input: NodeRef, old: ComputedValuesView<'_>) {
+    if type_state(input) != INPUT_TYPE_STATE_RANGE {
+        return;
+    }
+    let Some(style) = as_element(main_thread, input).installed_style() else {
+        return;
+    };
+    let new = style.computed_values();
+    if old.appearance() != new.appearance() {
+        computed_properties_changed(main_thread, input);
+    } else if new.appearance() != css_enums::appearance::NONE && old.used_accent_color() != new.used_accent_color() {
+        // NB: Animating 'color' can also change the used accent color through 'currentColor'.
+        update_slider_colors(main_thread, input);
+    }
 }
