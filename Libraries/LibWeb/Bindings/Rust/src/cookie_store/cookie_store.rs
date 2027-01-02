@@ -9,19 +9,23 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use ak::Utf16String;
+use ak::time::{Duration, UnixDateTime};
+use libhttp_rust::cookie::{MAXIMUM_COOKIE_AGE_IN_SECONDS, ParsedCookie, SameSite, expiry_time_from_max_age_attribute};
+use libhttp_rust::ipc_types::HTTP_Cookie_Cookie as Cookie;
+use libipc_rust::wire::Utf8String;
 use libjs_rust::api::{Gc, Realm, Trace, Value, Vm};
 use liburl_rust::origin::Host;
 use liburl_rust::url::{ExcludeFragment, UrlInput, parse_host};
-use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
+use liburl_rust::{BasicParseOptions, Url, basic_parse};
 
 use crate::bindings::conversions::UsvString;
 #[cfg(web_idl_bindings)]
 use crate::bindings::conversions::{ToJs, sequence_to_js};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::event_target::CppEventTarget;
+use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context};
 use crate::bindings::promise::{TaskSource, deferred_invoke, queue_a_global_task};
 use crate::bindings::world::with_call_context;
@@ -30,36 +34,7 @@ use crate::bindings::{Exception, WebIdlResult};
 use crate::cookie_store::cookie_change_event::{CookieChangeEvent, CookieChangeEventInit};
 use crate::dom::document::is_a_registrable_domain_suffix_of_or_is_equal_to;
 use crate::dom::event::EventInit;
-
-#[repr(C)]
-struct ParsedCookieAbi<'a> {
-    name: ak::Span<'a, u8>,
-    value: ak::Span<'a, u8>,
-    has_expiry_time: bool,
-    expiry_time: i64,
-    has_max_age: bool,
-    max_age: ak::Span<'a, u8>,
-    has_domain: bool,
-    domain: ak::Span<'a, u8>,
-    path: ak::Span<'a, u8>,
-    secure_attribute_present: bool,
-    same_site_attribute: u8,
-}
-
-/// The values of HTTP::Cookie::SameSite.
-const SAME_SITE_NONE: u8 = 1;
-const SAME_SITE_STRICT: u8 = 2;
-const SAME_SITE_LAX: u8 = 3;
-
-unsafe extern "C" {
-    fn web_cookie_store_request_all_cookies(
-        settings_object: *mut c_void,
-        url: *const RustUrl,
-        ctx: *mut c_void,
-        on_cookie: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>, ak::Span<'_, u8>, bool),
-    );
-    fn web_cookie_store_set_cookie(settings_object: *mut c_void, url: *const RustUrl, cookie: *const ParsedCookieAbi);
-}
+use crate::html::window_or_worker_global_scope::global_scope_object_in;
 
 /// The dictionary CookieListItem of CookieStore/CookieStore.idl.
 #[derive(Clone)]
@@ -102,14 +77,6 @@ pub(crate) struct CookieStoreDeleteOptions {
     pub(crate) domain: Option<UsvString>,
     pub(crate) path: UsvString,
     pub(crate) partitioned: bool,
-}
-
-/// A cookie of the cookie store, as the UI process reports its changes.
-#[derive(Clone, Trace)]
-pub(crate) struct Cookie {
-    pub(crate) name: String,
-    pub(crate) value: String,
-    pub(crate) expiry_time_in_milliseconds: i64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -343,13 +310,15 @@ fn complete_cookie_mutation(
 }
 
 // https://cookiestore.spec.whatwg.org/#create-a-cookielistitem
-fn create_a_cookie_list_item(name: &str, value: &str) -> CookieListItem {
+fn create_a_cookie_list_item(cookie: &Cookie) -> CookieListItem {
+    let decode = |text: &Utf8String| UsvString::from_utf8(&String::from_utf8_lossy(text.as_bytes()));
+
     // 1. Let name be the result of running UTF-8 decode without BOM on cookie’s name.
     // 2. Let value be the result of running UTF-8 decode without BOM on cookie’s value.
     // 3. Return «[ "name" → name, "value" → value ]».
     CookieListItem {
-        name: Some(UsvString::from_utf8(name)),
-        value: Some(UsvString::from_utf8(value)),
+        name: Some(decode(&cookie.name)),
+        value: Some(decode(&cookie.value)),
     }
 }
 
@@ -361,35 +330,10 @@ fn normalize(input: &str) -> &str {
 
 // https://cookiestore.spec.whatwg.org/#query-cookies
 fn query_cookies(environment: &CppEnvironmentSettingsObject, url: &Url, name: Option<&str>) -> Vec<CookieListItem> {
-    struct QueriedCookie {
-        name: String,
-        value: String,
-        http_only: bool,
-    }
-
-    unsafe extern "C" fn on_cookie(ctx: *mut c_void, name: ak::Span<'_, u8>, value: ak::Span<'_, u8>, http_only: bool) {
-        // SAFETY: ctx is the list below, and LibWeb lends the name and the value, which are UTF-8, for the call.
-        unsafe { &mut *ctx.cast::<Vec<QueriedCookie>>() }.push(QueriedCookie {
-            name: String::from_utf8_lossy(name.as_slice()).into_owned(),
-            value: String::from_utf8_lossy(value.as_slice()).into_owned(),
-            http_only,
-        });
-    }
-
     // 1. Perform the steps defined in Cookies § Retrieval Model to compute the "cookie-string from a given cookie store"
     //    with url as request-uri. The cookie-string itself is ignored, but the intermediate cookie-list is used in subsequent steps.
     //    For the purposes of the steps, the cookie-string is being generated for a "non-HTTP" API.
-    let mut cookie_list: Vec<QueriedCookie> = Vec::new();
-    let rust_url = RustUrl::from_url(url);
-    // SAFETY: The settings object is live, and the URL and the list outlive the call.
-    unsafe {
-        web_cookie_store_request_all_cookies(
-            environment.as_ptr(),
-            &raw const rust_url,
-            (&raw mut cookie_list).cast(),
-            on_cookie,
-        );
-    }
+    let cookie_list = environment.page_client().cookies_for_script(environment, url);
 
     // 2. Let list be « ».
     let mut list = Vec::new();
@@ -406,13 +350,13 @@ fn query_cookies(environment: &CppEnvironmentSettingsObject, url: &Url, name: Op
 
             // 2. Let cookieName be the result of running UTF-8 decode without BOM on cookie’s name.
             // 3. If cookieName does not equal name, then continue.
-            if cookie.name != normalized_name {
+            if cookie.name.as_bytes() != normalized_name.as_bytes() {
                 continue;
             }
         }
 
         // 3. Let item be the result of running create a CookieListItem from cookie.
-        let item = create_a_cookie_list_item(&cookie.name, &cookie.value);
+        let item = create_a_cookie_list_item(cookie);
 
         // 4. Append item to list.
         list.push(item);
@@ -454,14 +398,6 @@ fn serialized_cookie_default_path(url: &Url) -> String {
 
 const MAXIMUM_NAME_VALUE_PAIR_SIZE: usize = 4096;
 const MAXIMUM_ATTRIBUTE_VALUE_SIZE: usize = 1024;
-
-/// LibHTTP's MAXIMUM_COOKIE_AGE: 400 days.
-const MAXIMUM_COOKIE_AGE_IN_MILLISECONDS: i64 = 400 * 24 * 60 * 60 * 1000;
-
-fn unix_now_in_milliseconds() -> i64 {
-    let since_epoch = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
-    i64::try_from(since_epoch.as_millis()).unwrap_or(i64::MAX)
-}
 
 // https://cookiestore.spec.whatwg.org/#set-a-cookie
 #[allow(clippy::too_many_arguments, reason = "the algorithm has these arguments")]
@@ -584,7 +520,7 @@ fn set_a_cookie(
     }
 
     let mut expiry_time = None;
-    let mut encoded_max_age = None;
+    let mut expiry_time_from_max_age = None;
 
     // 13. If expires is non-null:
     if let Some(expires) = expires {
@@ -598,16 +534,16 @@ fn set_a_cookie(
             clippy::cast_possible_truncation,
             reason = "a timestamp is milliseconds since the epoch"
         )]
-        let mut expires = expires as i64;
+        let mut expires = UnixDateTime::from_milliseconds_since_epoch(expires as i64);
 
         // https://www.ietf.org/archive/id/draft-ietf-httpbis-rfc6265bis-15.html#section-5.6.1
         // 3. Let cookie-age-limit be the maximum age of the cookie (which SHOULD be 400 days in the future or sooner, see
         //    Section 5.5).
-        let cookie_age_limit = unix_now_in_milliseconds().saturating_add(MAXIMUM_COOKIE_AGE_IN_MILLISECONDS);
+        let cookie_age_limit = UnixDateTime::now() + Duration::from_seconds(MAXIMUM_COOKIE_AGE_IN_SECONDS);
 
         // 4. If the expiry-time is more than cookie-age-limit, the user agent MUST set the expiry time to cookie-age-limit
         //    in seconds.
-        if expires.div_euclid(1000) > cookie_age_limit.div_euclid(1000) {
+        if expires > cookie_age_limit {
             expires = cookie_age_limit;
         }
 
@@ -615,7 +551,7 @@ fn set_a_cookie(
     }
     // 14. Otherwise, if maxAge is non-null, then append (`Max-Age`, ToString(maxAge)) to attributes.
     else if let Some(max_age) = max_age {
-        encoded_max_age = Some(max_age.to_string());
+        expiry_time_from_max_age = expiry_time_from_max_age_attribute(&max_age.to_string());
     }
 
     // 15. If path is the empty string, then set path to the serialized cookie default path of url.
@@ -651,13 +587,13 @@ fn set_a_cookie(
     let same_site_attribute = match same_site {
         // -> "none"
         //    Append (`SameSite`, `None`) to attributes.
-        CookieSameSite::None => SAME_SITE_NONE,
+        CookieSameSite::None => SameSite::None,
         // -> "strict"
         //    Append (`SameSite`, `Strict`) to attributes.
-        CookieSameSite::Strict => SAME_SITE_STRICT,
+        CookieSameSite::Strict => SameSite::Strict,
         // -> "lax"
         //    Append (`SameSite`, `Lax`) to attributes.
-        CookieSameSite::Lax => SAME_SITE_LAX,
+        CookieSameSite::Lax => SameSite::Lax,
     };
 
     // FIXME: 23. If partitioned is true, Append (`Partitioned`, ``) to attributes.
@@ -666,22 +602,20 @@ fn set_a_cookie(
     // 24. Perform the steps defined in Cookies § Storage Model for when the user agent "receives a cookie" with url as
     //     request-uri, encodedName as cookie-name, encodedValue as cookie-value, and attributes as cookie-attribute-list.
     //     For the purposes of the steps, the newly-created cookie was received from a "non-HTTP" API.
-    let attributes = ParsedCookieAbi {
-        name: ak::Span::new(encoded_name),
-        value: ak::Span::new(encoded_value),
-        has_expiry_time: expiry_time.is_some(),
-        expiry_time: expiry_time.unwrap_or_default(),
-        has_max_age: encoded_max_age.is_some(),
-        max_age: ak::Span::new(encoded_max_age.as_deref().unwrap_or_default().as_bytes()),
-        has_domain: encoded_domain.is_some(),
-        domain: ak::Span::new(encoded_domain.as_deref().unwrap_or_default().as_bytes()),
-        path: ak::Span::new(encoded_path),
-        secure_attribute_present,
+    let cookie = ParsedCookie {
+        name: name.to_owned(),
+        value: value.to_owned(),
         same_site_attribute,
+        expiry_time_from_expires_attribute: expiry_time,
+        expiry_time_from_max_age_attribute: expiry_time_from_max_age,
+        domain: encoded_domain,
+        path: Some(path),
+        secure_attribute_present,
+        http_only_attribute_present: false,
     };
-    let rust_url = RustUrl::from_url(url);
-    // SAFETY: The settings object is live, and the URL and the attributes outlive the call.
-    unsafe { web_cookie_store_set_cookie(environment.as_ptr(), &raw const rust_url, &raw const attributes) };
+    environment
+        .page_client()
+        .set_cookie_from_script(environment, url, cookie);
 
     // 25. Return success.
     true
@@ -726,6 +660,7 @@ fn delete_a_cookie(
 // https://cookiestore.spec.whatwg.org/#cookie-change
 #[derive(Clone, Trace)]
 struct CookieChange {
+    #[gc(untraced)]
     cookie: Cookie,
     #[gc(untraced)]
     r#type: CookieChangeType,
@@ -742,7 +677,7 @@ fn observable_changes(changes: Vec<Cookie>) -> Vec<CookieChange> {
     // The observable changes for url are the set of cookie changes to cookies in a cookie store which meet the
     // requirements in step 1 of Cookies § Retrieval Algorithm’s steps to compute the "cookie-string from a given
     // cookie store" with url as request-uri, for a "non-HTTP" API.
-    let now = unix_now_in_milliseconds();
+    let now = UnixDateTime::now();
 
     changes
         .into_iter()
@@ -752,7 +687,7 @@ fn observable_changes(changes: Vec<Cookie>) -> Vec<CookieChange> {
             // - A newly-created cookie which is not immediately evicted is considered changed.
             // - A newly-created cookie which is immediately evicted is considered deleted.
             // - A cookie which is otherwise evicted or removed is considered deleted
-            let r#type = if cookie.expiry_time_in_milliseconds < now {
+            let r#type = if cookie.expiry_time < now {
                 CookieChangeType::Deleted
             } else {
                 CookieChangeType::Changed
@@ -773,7 +708,7 @@ fn prepare_lists(changes: &[CookieChange]) -> (Vec<CookieListItem>, Vec<CookieLi
     // 3. For each change in changes, run these steps:
     for change in changes {
         // 1. Let item be the result of running create a CookieListItem from change’s cookie.
-        let mut item = create_a_cookie_list_item(&change.cookie.name, &change.cookie.value);
+        let mut item = create_a_cookie_list_item(&change.cookie);
 
         // 2. If change’s type is changed, then append item to changedList.
         if change.r#type == CookieChangeType::Changed {
@@ -1097,6 +1032,12 @@ impl CookieStore {
     ) -> WebIdlResult<world::Promise<'w>> {
         let promise = self.request_cookie_deletion(cx.vm(), &options, cx.realm());
         Ok(promise.load(cx))
+    }
+
+    /// The Window's associated CookieStore, as its cookieStore getter returns it.
+    pub(crate) fn of_window(vm: &Vm, window: &CppWindow) -> Ref<Self> {
+        let realm = window.realm();
+        global_scope_object_in(vm, realm, |objects| &objects.cookie_store, || Self::create(vm, realm))
     }
 
     // https://cookiestore.spec.whatwg.org/#process-cookie-changes

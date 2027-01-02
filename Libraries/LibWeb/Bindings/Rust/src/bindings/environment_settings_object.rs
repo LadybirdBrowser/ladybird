@@ -25,6 +25,7 @@ use crate::bindings::global_object::CppWindow;
 use crate::html::environments::realm_execution_context;
 use crate::html::worker_global_scope::{WorkerGlobalScope, WorkerGlobalScopeRef};
 use crate::html::{window_environment_settings_object, worker_environment_settings_object};
+use crate::page::page_client::CppPageClient;
 
 unsafe extern "C" {
     fn web_high_resolution_time_current_high_resolution_time(settings_object: *mut c_void) -> f64;
@@ -132,6 +133,14 @@ impl CppEnvironmentSettingsObject {
     fn worker_global_scope(&self) -> WorkerGlobalScopeRef {
         // SAFETY: The settings object keeps the WorkerGlobalScope alive.
         unsafe { WorkerGlobalScope::of(self.core().global_scope().as_ptr()) }
+    }
+
+    /// The client of the page of the Window or the worker.
+    pub(crate) fn page_client(&self) -> CppPageClient {
+        match self.core().algorithms() {
+            EnvironmentSettingsObjectAlgorithms::Window { .. } => self.window().page_client(),
+            _ => self.worker_global_scope().page().client(),
+        }
     }
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-id

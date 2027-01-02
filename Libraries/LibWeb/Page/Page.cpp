@@ -1889,6 +1889,7 @@ u64 web_page_client_id(PageClient const&);
 void web_page_client_allocate_cross_process_id(PageClient&, HTML::CrossProcessId&);
 bool web_page_client_connection_to_browser(PageClient&, IPC::FfiConnection* connection);
 bool web_page_client_test_connection(PageClient&, IPC::FfiConnection* connection);
+bool web_page_client_worker_connection_to_browser(PageClient&, IPC::FfiConnection* connection);
 void web_page_client_request_from_browser(PageClient&, ReadonlyBytes request, ReadonlySpan<IPC::RawAttachment>, i32 response_message_id, IPC::ReplyScope*, void* context, void (*on_reply)(void* context, IPC::FfiRawMessage const*), void (*destroy_context)(void*));
 IPC::ReplyScope* web_page_client_create_request_scope();
 void web_page_client_delete_request_scope(IPC::ReplyScope*);
@@ -2011,6 +2012,11 @@ bool web_page_client_connection_to_browser(PageClient& page_client, IPC::FfiConn
 bool web_page_client_test_connection(PageClient& page_client, IPC::FfiConnection* connection)
 {
     return lend_connection(page_client.test_connection(), connection);
+}
+
+bool web_page_client_worker_connection_to_browser(PageClient& page_client, IPC::FfiConnection* connection)
+{
+    return lend_connection(page_client.worker_connection_to_browser(), connection);
 }
 
 void web_page_client_request_from_browser(PageClient& page_client, ReadonlyBytes request, ReadonlySpan<IPC::RawAttachment> attachments, i32 response_message_id, IPC::ReplyScope* scope, void* context, void (*on_reply)(void* context, IPC::FfiRawMessage const*), void (*destroy_context)(void*))

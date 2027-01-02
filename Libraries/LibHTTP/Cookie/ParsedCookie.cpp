@@ -88,13 +88,6 @@ ErrorOr<ParsedCookie> parse_cookie(Cookie const& cookie)
     return result.release_value();
 }
 
-// https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#section-5.6.2
-void on_max_age_attribute(ParsedCookie& parsed_cookie, StringView attribute_value)
-{
-    if (auto expiry_time = time_from_ffi(FFI::http_cookie_expiry_time_from_max_age_attribute(attribute_value.bytes())); expiry_time.has_value())
-        parsed_cookie.expiry_time_from_max_age_attribute = expiry_time;
-}
-
 // https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#section-5.1.1
 Optional<UnixDateTime> parse_cookie_date(StringView date_string)
 {

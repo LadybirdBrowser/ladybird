@@ -11,7 +11,6 @@ set(SOURCES
     Compositor/NavigablePresenter.cpp
     Compositor/RenderClock.cpp
     ContentSecurityPolicy/BlockingAlgorithms.cpp
-    CookieStore/CookieStore.cpp
     Crypto/CryptoKey.cpp
     CSS/ProcessStyleData.cpp
     CSS/MediaList.cpp

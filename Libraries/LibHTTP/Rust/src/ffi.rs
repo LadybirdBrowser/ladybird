@@ -20,7 +20,7 @@ use crate::cache::{
 };
 use crate::cookie::{
     CookieToValidate, ParsedCookie, SameSite, cookie_contains_invalid_control_character, default_path, domain_matches,
-    expiry_time_from_max_age_attribute, parse_cookie, parse_cookie_date, path_matches,
+    parse_cookie, parse_cookie_date, path_matches,
 };
 use crate::header::Header;
 use crate::header::{
@@ -427,19 +427,6 @@ pub unsafe extern "C" fn http_parsed_cookie_from_cookie(
             Err(error) => unsafe { on_error(ctx, Span::new(error.as_bytes())) },
         }
     });
-}
-
-/// The expiry time that a Max-Age attribute with the value gives a cookie, or no time if the attribute is ignored.
-#[unsafe(no_mangle)]
-pub extern "C" fn http_cookie_expiry_time_from_max_age_attribute(
-    attribute_value: Span<'_, u8>,
-) -> FfiOptionalUnixDateTime {
-    // NB: A value that is not UTF-8 is not a number, so the attribute is ignored.
-    abort_on_panic(|| {
-        str_from_span(attribute_value)
-            .and_then(expiry_time_from_max_age_attribute)
-            .into()
-    })
 }
 
 #[unsafe(no_mangle)]

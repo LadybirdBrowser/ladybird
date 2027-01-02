@@ -51,6 +51,11 @@ void PageHost::setup_palette()
     m_palette_impl = Gfx::PaletteImpl::create_with_anonymous_buffer(buffer);
 }
 
+IPC::ConnectionBase* PageHost::worker_connection_to_browser()
+{
+    return &m_client;
+}
+
 bool PageHost::is_connection_open() const
 {
     return m_client.is_open();
@@ -100,30 +105,14 @@ Optional<Web::Permissions::PermissionSnapshot> PageHost::page_did_request_permis
     return response->take_snapshot();
 }
 
-// NB: The sync requests below fail once the worker is terminated or loses its connection, and the empty answers they
-//     fall back to grant nothing.
-Vector<HTTP::Cookie::Cookie> PageHost::page_did_request_all_cookies_cookiestore(Web::HTML::EnvironmentId const& environment_id, URL::URL const& url)
-{
-    auto response = m_client.send_sync_but_allow_failure<Messages::WebWorkerClient::DidRequestAllCookiesCookiestore>(environment_id, url);
-    if (!response)
-        return {};
-    return response->take_cookies();
-}
-
+// NB: This request fails once the worker is terminated or loses its connection, and the empty answer it falls back to
+//     grants nothing.
 HTTP::Cookie::VersionedCookie PageHost::page_did_request_cookie(Optional<Web::HTML::EnvironmentId> const&, URL::URL const& url, HTTP::Cookie::Source source)
 {
     auto response = m_client.send_sync_but_allow_failure<Messages::WebWorkerClient::DidRequestCookie>(url, source);
     if (!response)
         return {};
     return response->take_cookie();
-}
-
-void PageHost::page_did_set_cookie(Optional<Web::HTML::EnvironmentId> const& environment_id, URL::URL const& url, HTTP::Cookie::ParsedCookie const& cookie, HTTP::Cookie::Source source)
-{
-    if (!environment_id.has_value() || source != HTTP::Cookie::Source::NonHttp)
-        return;
-    // The Hub stores the cookie before replying, so a request made after the set observes it.
-    (void)m_client.send_sync_but_allow_failure<Messages::WebWorkerClient::DidSetCookie>(*environment_id, url, cookie);
 }
 
 void PageHost::page_did_report_worker_exception(Utf16String const& message, Utf16String const& filename, u32 lineno, u32 colno)

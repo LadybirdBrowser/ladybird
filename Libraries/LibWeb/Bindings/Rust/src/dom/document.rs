@@ -20,6 +20,7 @@ use std::rc::Rc;
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 use libfetch_rust::infrastructure::http::response::RedirectTaint;
 use libhttp_rust::cache::parse_http_date;
+use libhttp_rust::cookie::parse_cookie;
 use libhttp_rust::header_list::HeaderListView;
 use libjs_rust::api::{
     EmbedderCell, EmbedderValue, Gc, GcWeak, MarkedVec, Trace, Value, Vm, date_from_time, hour_from_time, local_time,
@@ -1131,7 +1132,7 @@ pub(crate) fn create_attribute_ns(
 
 unsafe extern "C" {
     fn web_dom_document_cookie_string(document: *mut c_void) -> usize;
-    fn web_dom_document_receive_set_cookie_string(document: *mut c_void, set_cookie_string: usize);
+    fn web_dom_document_reset_cookie_version(document: *mut c_void);
     fn web_dom_document_font_computer(document: *mut c_void) -> *mut c_void;
     fn web_dom_document_entry_document() -> *mut c_void;
     fn web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(document: *mut c_void);
@@ -1449,19 +1450,23 @@ pub(crate) fn set_cookie(this: &DomNode, cx: &BrandedCallContext<'_>, value: Usv
 
     // Otherwise, if the Document's origin is an opaque origin, the user agent must throw a "SecurityError" DOMException.
     // SAFETY: The node is a live document.
-    if unsafe { CppDocument::from_raw(document_ptr(this)) }
-        .origin()
-        .is_opaque()
-    {
+    let document = unsafe { CppDocument::from_raw(document_ptr(this)) };
+    if document.origin().is_opaque() {
         return Err(Exception::dom("SecurityError", "Document origin is opaque"));
     }
 
     // Otherwise, the user agent must act as it would when receiving a set-cookie-string for the document's URL via a
     // "non-HTTP" API, consisting of the new value encoded as UTF-8.
-    // SAFETY: The node is a live document, and the string is lent for the call.
-    unsafe {
-        web_dom_document_receive_set_cookie_string(document_ptr(this), value.as_utf16_string().raw_identity());
-    };
+    let url = document.shared_url();
+    if let Some(cookie) = parse_cookie(url.serialize_path(), &value.to_utf8()) {
+        let environment = document.relevant_settings_object();
+        document
+            .page()
+            .client()
+            .set_cookie_from_script(&environment, &url, cookie);
+        // SAFETY: The node is a live document.
+        unsafe { web_dom_document_reset_cookie_version(document_ptr(this)) };
+    }
     Ok(())
 }
 

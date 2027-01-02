@@ -5643,24 +5643,10 @@ static Optional<HTTP::Cookie::PartitionContext> cookie_partition_context_for(Web
     };
 }
 
-void WebContentPage::did_set_cookie(Optional<Web::HTML::EnvironmentId> environment_id, URL::URL url, HTTP::Cookie::ParsedCookie cookie, HTTP::Cookie::Source source)
+void WebContentPage::did_set_cookie(Web::HTML::EnvironmentId environment_id, URL::URL url, HTTP::Cookie::ParsedCookie cookie)
 {
-    // NB: Only WebDriver sets cookies like HTTP does, for the top-level documents it drives.
-    if (source == HTTP::Cookie::Source::Http) {
-        if (auto access = client().http_cookie_access_for(url); access != WebContentClient::HTTPCookieAccess::Allowed) {
-            if (access == WebContentClient::HTTPCookieAccess::Refused)
-                client().did_misbehave("did_set_cookie"sv, "HTTP cookie source"sv);
-            return;
-        }
-        client().session().cookie_jar->set_cookie(url, cookie, source, {}, HTTP::Cookie::SameSiteContext::same_site());
-        return;
-    }
-
-    auto partition_context = cookie_partition_context_for(*this, environment_id, url);
-    if (!partition_context.has_value())
-        return;
-
-    client().session().cookie_jar->set_cookie(url, cookie, source, partition_context, HTTP::Cookie::non_http_same_site_context(*partition_context));
+    if (auto partition_context = cookie_partition_context_for(*this, environment_id, url); partition_context.has_value())
+        client().session().cookie_jar->set_cookie(url, cookie, HTTP::Cookie::Source::NonHttp, partition_context, HTTP::Cookie::non_http_same_site_context(*partition_context));
 }
 
 Messages::WebContentClient::DidRequestAllCookiesCookiestoreResponse WebContentPage::did_request_all_cookies_cookiestore(Web::HTML::EnvironmentId const& environment_id, URL::URL url)

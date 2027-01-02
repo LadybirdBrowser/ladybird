@@ -23,6 +23,7 @@ use super::state::{PageState, PageStateRef};
 use super::{fullscreen, geolocation, media_context_menu, text_services, translation};
 use crate::bindings::world::on_main_thread;
 use crate::clipboard::clipboard_actions::ContentToPaste;
+use crate::cookie_store::cookie_store::CookieStore;
 use crate::dom::inspector_edits;
 use crate::geolocation::geolocation_position_error_code::GeolocationPositionErrorCode;
 use crate::html::window::Window;
@@ -53,6 +54,19 @@ fn attributes(attributes: Vec<Attribute>) -> Vec<(Utf16FlyString, Utf16String)> 
 }
 
 impl web_content_server::Stub for PageStateRef {
+    fn cookies_changed(&mut self, message: CookiesChanged) -> Handled {
+        let vm = Vm::of_this_thread();
+        // NB: The page can have moved to another process, or another document can have become active, since the Browser
+        //     chose the cookies for the document.
+        if let Some(document) = self.top_level_document(vm)
+            && document.cross_process_id() == message.document_id
+            && let Some(window) = document.window()
+        {
+            CookieStore::process_cookie_changes(CookieStore::of_window(vm, &window), vm, message.cookies);
+        }
+        Ok(())
+    }
+
     fn deny_fullscreen_window(&mut self, _: DenyFullscreenWindow) -> Handled {
         fullscreen::did_deny_fullscreen_window(*self);
         Ok(())

@@ -12,4 +12,3 @@ pub(crate) mod cookie_change_event;
     reason = "the module mirrors the CookieStore interface file"
 )]
 pub(crate) mod cookie_store;
-pub(crate) mod exports;
