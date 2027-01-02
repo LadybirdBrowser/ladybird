@@ -11,7 +11,7 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 
-use super::key_input::{ClipboardAction, EventHandlerRef, KeyScroll};
+use super::key_input::{ClipboardAction, EventHandlerRef, EventResult, KeyScroll, PasteMode};
 use crate::bindings_hooks::bindings_hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
@@ -54,6 +54,12 @@ pub struct ClipboardHooks {
     /// Writes what is selected in the document, which is fully active, to the clipboard, as markup and as text, each
     /// unless it is empty.
     pub write_selected_contents: fn(document: &NodeCell, html: &Utf16String, text: &Utf16String),
+    /// Writes the text to the clipboard for the user of a control of the user agent in the document. It is not the page's
+    /// to read back, so the copy is not attributed to it.
+    pub copy_text: fn(document: &NodeCell, text: String),
+    /// Starts the paste action in the navigable of `document`, which goes on once the system clipboard's contents arrive.
+    /// https://w3c.github.io/clipboard-apis/#paste-action
+    pub request_paste: fn(document: &NodeCell, PasteMode) -> EventResult,
 }
 
 /// Some of the hooks change the state of elements and scroll, so nothing borrowed from the tree may be held across a

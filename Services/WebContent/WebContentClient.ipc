@@ -290,9 +290,9 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_change_theme_color(Web::PageId page_id, Gfx::Color color) =|
     did_change_background_color(Web::PageId page_id, Gfx::Color color) =|
 
-    did_insert_clipboard_item(Web::PageId page_id, Web::Clipboard::SystemClipboardItem item, String presentation_style, Optional<Web::HTML::CrossProcessId> writing_document_id) =|
-    did_request_clipboard_entries_for_paste(Web::PageId page_id) => async (Optional<Vector<Web::Clipboard::SystemClipboardItem>> items)
-    did_request_clipboard_entries(Web::PageId page_id, Web::HTML::CrossProcessId reading_document_id) => async (Optional<Vector<Web::Clipboard::SystemClipboardItem>> items)
+    [RustSender] did_insert_clipboard_item(Web::PageId page_id, Web::Clipboard::SystemClipboardItem item, String presentation_style, Optional<Web::HTML::CrossProcessId> writing_document_id) =|
+    [RustSender] did_request_clipboard_entries_for_paste(Web::PageId page_id) => async (Optional<Vector<Web::Clipboard::SystemClipboardItem>> items)
+    [RustSender] did_request_clipboard_entries(Web::PageId page_id, Web::HTML::CrossProcessId reading_document_id) => async (Optional<Vector<Web::Clipboard::SystemClipboardItem>> items)
     [RustSender] did_run_clipboard_command(Web::PageId page_id) =|
     did_request_copy_selection_for_testing(Web::PageId page_id) =|
     did_request_cut_selection_for_testing(Web::PageId page_id) =|

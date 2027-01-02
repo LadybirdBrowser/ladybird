@@ -74,7 +74,6 @@
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/Bindings/Internals.h>
 #include <LibWebCommon/CSS/PreferredColorScheme.h>
-#include <LibWebCommon/Clipboard/SystemClipboard.h>
 #include <LibWebCommon/Page/DragEvent.h>
 #include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebCommon/StorageAPI/StorageEndpoint.h>
@@ -568,12 +567,6 @@ void web_internals_reset_zoom(HTML::Window& window)
         local_root->reset_zoom();
 }
 
-void web_internals_paste(HTML::Window& window, FlatPtr text)
-{
-    if (auto navigable = window.page().hosted_focused_navigable())
-        navigable->paste(Utf16String::from_raw(text));
-}
-
 FlatPtr web_internals_hovered_link(HTML::Window& window)
 {
     return DOM::RustFFI::rust_page_hover_link_serialized_url(&window.page().hover_link());
@@ -621,23 +614,6 @@ FlatPtr web_internals_selected_text_for_clipboard(HTML::Window& window)
     if (auto navigable = window.page().hosted_focused_navigable())
         return navigable->selected_text().into_raw();
     return Utf16String {}.into_raw();
-}
-
-void web_internals_set_clipboard_file(HTML::Window& window, FlatPtr name, FlatPtr mime_type, FlatPtr data)
-{
-    auto data_utf8 = Utf16String::from_raw(data).to_utf8();
-    HTML::SelectedFile file { Utf16String::from_raw(name), MUST(ByteBuffer::copy(data_utf8.bytes())) };
-    Clipboard::SystemClipboardRepresentation item { Utf16String::from_raw(mime_type).to_utf8(), move(file) };
-
-    // NB: This stands in for another application writing to the clipboard, so no origin wrote it.
-    window.page().client().page_did_insert_clipboard_item({ { move(item) } }, "unspecified"sv, {});
-}
-
-void web_internals_set_clipboard_text(HTML::Window& window, FlatPtr text)
-{
-    auto string = Utf16String::from_raw(text);
-    Clipboard::SystemClipboardRepresentation item { "text/plain"_string, MUST(string.utf16_view().to_byte_string()) };
-    window.page().client().page_did_insert_clipboard_item({ { move(item) } }, "unspecified"sv, {});
 }
 
 void web_internals_simulate_drag_start(HTML::Window& window, double x, double y, FlatPtr name, FlatPtr contents)

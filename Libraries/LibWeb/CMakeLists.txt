@@ -6,7 +6,6 @@ set(SOURCES
     Bindings/RustEventTarget.cpp
     Bindings/Testing.cpp
     Bindings/WrapperWorld.cpp
-    Clipboard/Clipboard.cpp
     Compositor/CompositorConnection.cpp
     Compositor/CompositorHost.cpp
     Compositor/NavigablePresenter.cpp

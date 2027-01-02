@@ -10,7 +10,6 @@
 #include <AK/String.h>
 #include <AK/Variant.h>
 #include <AK/Vector.h>
-#include <LibGC/Forward.h>
 #include <LibWebCommon/Export.h>
 #include <LibWebCommon/HTML/SelectedFile.h>
 
@@ -47,7 +46,5 @@ enum class PasteMode : u8 {
 WEBCOMMON_API void apply_paste_mode(SystemClipboardItem&, PasteMode);
 
 }
-
-GC_UNTRACED_CAPTURE(Web::Clipboard::SystemClipboardItem);
 
 #include <LibWebCommon/Clipboard/SystemClipboardCodecs.h>

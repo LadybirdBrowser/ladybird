@@ -62,7 +62,6 @@
 #include <LibWeb/WebDriver/JSON.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/Bindings/CSS.h>
-#include <LibWebCommon/Clipboard/SystemClipboard.h>
 #include <LibWebCommon/Fetch/Engine/NetworkActivity.h>
 #include <LibWebCommon/HTML/NavigationPopulationRequest.h>
 #include <LibWebCommon/HTML/SelectedFile.h>
@@ -1743,10 +1742,7 @@ void Page::copy_context_menu_image()
     auto encoded = Gfx::PNGWriter::encode(*frame->bitmap_sharing_pixels());
     if (encoded.is_error())
         return;
-    Vector<Clipboard::SystemClipboardRepresentation> representations;
-    representations.empend("image/png"_string, ByteString { encoded.value().bytes() });
-    // NB: The user copies the image, not the page, so the copy is not attributed to it.
-    client().page_did_insert_clipboard_item({ move(representations) }, "unspecified"sv, {});
+    web_page_copy_png_image(m_state, encoded.value().bytes());
 }
 
 void Page::set_autoplay_settings(HTML::AutoplayPolicy policy, OrderedHashMap<String, HTML::AutoplayPolicy> const& site_policies)

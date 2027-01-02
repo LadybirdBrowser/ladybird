@@ -61,6 +61,8 @@ use crate::bindings::world::{
 };
 use crate::bindings::world_realms::{principal_realm_of_window, realm_execution_context_of_world_for_window};
 use crate::bindings::wrapper_world::extension_world;
+use crate::clipboard::clipboard_actions::ContentToPaste;
+use crate::clipboard::system_clipboard::{Data, Representation};
 use crate::compositor_connection::CompositorContext;
 use crate::css::font_computer::FontComputerRef;
 use crate::css::font_face::FontFace;
@@ -85,6 +87,7 @@ use crate::html::favicon::active_favicon;
 use crate::html::message_port::MessagePort;
 use crate::html::navigable::CppBrowsingContext;
 use crate::html::scripts::javascript_state_of;
+use crate::html::selected_file::{FileOrContents, SelectedFile};
 use crate::html::shared_resource_request::for_each_shared_resource_request_of;
 use crate::html::timers::{GlobalTimersRef, timers_of, timers_of_window_if_any, unsafe_shared_current_time};
 use crate::html::window_proxy::{window_in_this_process, window_proxy_core};
@@ -339,9 +342,6 @@ unsafe extern "C" {
         continues_gesture: bool,
     );
     fn web_internals_reset_zoom(window: *mut c_void);
-    fn web_internals_paste(window: *mut c_void, text: usize);
-    /// The labels of the datalist suggestions, an AK::Utf16String that the callee gives up.
-    /// The labels of the items of the open select picker, an AK::Utf16String that the callee gives up.
     /// The hovered link, an AK::Utf16String that the callee gives up, or 0 for none.
     fn web_internals_hovered_link(window: *mut c_void) -> usize;
     /// The name of the current cursor, an AK::Utf16String that the callee gives up.
@@ -354,8 +354,6 @@ unsafe extern "C" {
     fn web_internals_drag_image_pixel(window: *mut c_void, x: i32, y: i32) -> usize;
     /// The text a copy would place on the clipboard, an AK::Utf16String that the callee gives up.
     fn web_internals_selected_text_for_clipboard(window: *mut c_void) -> usize;
-    fn web_internals_set_clipboard_file(window: *mut c_void, name: usize, mime_type: usize, data: usize);
-    fn web_internals_set_clipboard_text(window: *mut c_void, text: usize);
     fn web_internals_simulate_drag_start(window: *mut c_void, x: f64, y: f64, mime_type: usize, contents: usize);
     fn web_internals_simulate_drag_move(window: *mut c_void, x: f64, y: f64);
     fn web_internals_simulate_drop(window: *mut c_void, x: f64, y: f64);
@@ -2728,8 +2726,7 @@ impl Internals {
         text: Utf16String,
     ) -> WebIdlResult<()> {
         dom_bindings::focus(cx, node_of(&target), false, None);
-        // SAFETY: The window is live, and the text is lent for the call.
-        unsafe { web_internals_paste(self.window.as_ptr(), text.raw_identity()) };
+        editing_commands::paste(page(cx), None, ContentToPaste::Text(text));
         Ok(())
     }
 
@@ -2886,26 +2883,30 @@ impl Internals {
 
     pub(crate) fn set_clipboard_file(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         name: Utf16String,
         mime_type: Utf16String,
         data: Utf16String,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window is live, and the strings are lent for the call.
-        unsafe {
-            web_internals_set_clipboard_file(
-                self.window.as_ptr(),
-                name.raw_identity(),
-                mime_type.raw_identity(),
-                data.raw_identity(),
-            );
+        let file = SelectedFile {
+            name: (&name).into(),
+            file_or_contents: FileOrContents::Contents(data.to_utf8().into_bytes()),
+            last_modified: None,
         };
+        let representation = Representation {
+            name: mime_type.to_utf8().into(),
+            data: Data::File(file),
+        };
+        // NB: This stands in for another application writing to the clipboard, so no origin wrote it.
+        let client = &page(cx).client;
+        client.did_insert_clipboard_item(vec![representation], "unspecified", None);
         Ok(())
     }
 
-    pub(crate) fn set_clipboard_text(&self, _: &BrandedCallContext<'_>, text: Utf16String) -> WebIdlResult<()> {
-        // SAFETY: The window is live, and the text is lent for the call.
-        unsafe { web_internals_set_clipboard_text(self.window.as_ptr(), text.raw_identity()) };
+    pub(crate) fn set_clipboard_text(&self, cx: &BrandedCallContext<'_>, text: Utf16String) -> WebIdlResult<()> {
+        let representation = Representation::of_bytes("text/plain", text.to_utf8().into_bytes());
+        let client = &page(cx).client;
+        client.did_insert_clipboard_item(vec![representation], "unspecified", None);
         Ok(())
     }
 

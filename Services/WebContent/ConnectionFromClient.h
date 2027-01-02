@@ -328,9 +328,6 @@ private:
     virtual void generate_text_fragment_url(Web::PageId page_id, u64 generation_id, IPC::Reply<Optional<URL::URL>> reply) override;
     virtual void get_dictionary_lookup(Web::PageId page_id, Optional<Web::DevicePixelPoint> position, IPC::Reply<Optional<WebView::DictionaryLookup>> reply) override;
 
-    virtual void paste(Web::PageId page_id, Utf16String text) override;
-    virtual void paste_from_clipboard(Web::PageId page_id, Vector<Web::Clipboard::SystemClipboardItem> system_clipboard_data, Optional<Web::HTML::CrossProcessId> only_document) override;
-
     virtual void set_system_time_zone(Utf16String) override;
     virtual void set_system_font_family(String family) override;
 

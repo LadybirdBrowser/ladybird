@@ -8,45 +8,36 @@
 //! action from the point where the content to paste is in hand. html/key_input.rs of libweb_rust performs the copy and
 //! cut actions, and calls in here for their events.
 
-use core::ffi::c_void;
 use libweb_rust::dom::bindings::ScriptHook;
 use std::rc::Rc;
 
 use ak::base64;
 use ak::{Utf16FlyString, Utf16String};
-use libjs_rust::api::{Utf16View, Vm};
+use libjs_rust::api::{Root, Utf16View, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
-use libweb_rust::dom::bindings::OnMainThreadByContract;
 use libweb_rust::dom::node::NodeCell;
-use libweb_rust::html::key_input::{self, ClipboardAction, EventHandlerRef, EventResult, UserKeyPressOrPaste};
+use libweb_rust::html::key_input::{self, ClipboardAction, EventResult, PasteMode, UserKeyPressOrPaste};
 use libweb_rust::html::key_input_hooks::ClipboardHooks;
 use libwebcommon_rust::html::serialization_records::{
     DecodeError, DecodedString, RecordDecoder, RecordEncoder, SerializationType,
 };
 use libwebcommon_rust::infra::strings::normalize_newlines;
-use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::global_object::CppWindow;
-use crate::bindings::lent_string::LentUtf16String;
-use crate::clipboard::clipboard::{SystemClipboardRepresentation, insert_system_clipboard_item};
+use crate::bindings::world::on_main_thread;
+use crate::clipboard::clipboard::{
+    SystemClipboardRepresentation, insert_system_clipboard_item, items_readable_by_scripts,
+};
 use crate::clipboard::clipboard_event::ClipboardEvent;
+use crate::clipboard::system_clipboard::{Data, Item, Representation};
 use crate::dom::document::{CppDocument, document_of};
 use crate::dom::event::EventInit;
 use crate::dom::event_target;
 use crate::html::data_transfer::DataTransfer;
-use crate::html::drag_data_store::{DragDataStore, FileBytes, Mode, NativeFileBytes};
-
-unsafe extern "C" {
-    /// Calls back with each representation of the first item of the data, a Vector<SystemClipboardItem>: its name and
-    /// its bytes, or for a file the user copied, whose bytes and name are handed over, its name and the file.
-    fn web_clipboard_for_each_representation_to_paste(
-        system_clipboard_data: *mut c_void,
-        store: *const c_void,
-        on_data: unsafe extern "C" fn(*const c_void, ak::Span<'_, u8>, ak::Span<'_, u8>),
-        on_file: unsafe extern "C" fn(*const c_void, ak::Span<'_, u8>, NativeFileBytes, LentUtf16String<'_>),
-    );
-}
+use crate::html::drag_data_store::{DragDataStore, FileBytes, Mode};
+use crate::html::selected_file::SelectedFile;
+use crate::page::editing_commands::web_page_update_input_method_state;
+use crate::page::state::{PageState, PageStateRef};
 
 /// https://w3c.github.io/clipboard-apis/#fire-a-clipboard-event
 fn fire_a_clipboard_event(target: &NodeCell, event_name: &str, store: &Rc<DragDataStore>) -> bool {
@@ -68,7 +59,24 @@ fn fire_a_clipboard_event(target: &NodeCell, event_name: &str, store: &Rc<DragDa
 pub(crate) const HOOKS: ClipboardHooks = ClipboardHooks {
     fire_copy_or_cut_event: ScriptHook::new(fire_copy_or_cut_event),
     write_selected_contents,
+    copy_text: |document, text| {
+        let document = document_of(Vm::of_this_thread(), document);
+        copy_as_user(PageState::of_document(&document), "text/plain", text.into_bytes());
+    },
+    request_paste,
 };
+
+/// Has the system clipboard hold the data, which the user copies, not the page, so the copy is not attributed to it.
+fn copy_as_user(page: PageStateRef, name: &str, data: Vec<u8>) {
+    let representations = vec![Representation::of_bytes(name, data)];
+    page.client
+        .did_insert_clipboard_item(representations, "unspecified", None);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_page_copy_png_image(page: PageStateRef, png: ak::Span<'_, u8>) {
+    copy_as_user(page, "image/png", png.as_slice().to_vec());
+}
 
 fn representation(name: &str, data: &Utf16String) -> SystemClipboardRepresentation {
     SystemClipboardRepresentation {
@@ -114,7 +122,7 @@ fn write_selected_contents(document: &NodeCell, html: &Utf16String, text: &Utf16
         .filter(|(_, data)| !data.is_empty())
         .map(|(name, data)| representation(name, data))
         .collect();
-    insert_system_clipboard_item(&window, &representations, "unspecified");
+    insert_system_clipboard_item(&window, representations, "unspecified");
 }
 
 /// https://w3c.github.io/clipboard-apis/#write-content-to-the-clipboard
@@ -153,7 +161,7 @@ fn write_content_to_the_clipboard(window: &CppWindow, store: &DragDataStore) {
         });
     }
     if !representations.is_empty() {
-        insert_system_clipboard_item(window, &representations, "unspecified");
+        insert_system_clipboard_item(window, representations, "unspecified");
     }
 }
 
@@ -183,33 +191,21 @@ fn fire_copy_or_cut_event(
     event_was_not_canceled
 }
 
-/// The essence of the MIME type that a representation of the system clipboard is named after, if it is named after one.
-fn essence_of_name(name: ak::Span<'_, u8>) -> Option<String> {
-    let name: Vec<char> = String::from_utf8_lossy(name.as_slice()).chars().collect();
-    let mime_type = MimeType::parse(&name)?;
-    Some(format!("{}/{}", mime_type.type_(), mime_type.subtype()))
-}
-
-unsafe extern "C" fn add_data_to_paste(store: *const c_void, name: ak::Span<'_, u8>, data: ak::Span<'_, u8>) {
-    // SAFETY: LibWeb passes the store of the paste on.
-    let store = unsafe { &*store.cast::<DragDataStore>() };
-    let Some(essence) = essence_of_name(name) else {
-        return;
-    };
-    let type_string = Utf16FlyString::from_utf8(&essence);
-    match essence.as_str() {
+fn add_data_to_paste(store: &DragDataStore, essence: &str, data: &[u8]) {
+    let type_string = Utf16FlyString::from_utf8(essence);
+    match essence {
         "text/plain" | "text/html" => {
-            let text = String::from_utf8_lossy(data.as_slice());
+            let text = String::from_utf8_lossy(data);
             store.add_text(type_string, Utf16String::from_utf8(&text));
         }
         // AD-HOC: The spec doesn't say what to do here, but other engines add a file named image.png for any PNG
         //         inserted via navigator.clipboard. Note that only PNG images are supported via that API.
         "image/png" => {
-            let data = FileBytes::Rust(data.as_slice().to_vec());
+            let data = FileBytes::Rust(data.to_vec());
             store.add_file_data(type_string, data, Utf16String::from_utf8("image.png"), None);
         }
         WEB_CUSTOM_DATA_FORMAT => {
-            for (type_string, data) in decode_web_custom_data(data.as_slice()).unwrap_or_default() {
+            for (type_string, data) in decode_web_custom_data(data).unwrap_or_default() {
                 store.add_text(type_string, data);
             }
         }
@@ -217,21 +213,37 @@ unsafe extern "C" fn add_data_to_paste(store: *const c_void, name: ak::Span<'_, 
     }
 }
 
-unsafe extern "C" fn add_file_to_paste(
-    store: *const c_void,
-    name: ak::Span<'_, u8>,
-    contents: NativeFileBytes,
-    file_name: LentUtf16String<'_>,
-) {
-    // SAFETY: LibWeb passes the store of the paste on.
-    let store = unsafe { &*store.cast::<DragDataStore>() };
-    if let Some(essence) = essence_of_name(name) {
-        store.add_file_data(
-            Utf16FlyString::from_utf8(&essence),
-            FileBytes::Native(contents),
-            file_name.to_utf16_string(),
-            None,
-        );
+fn add_file_to_paste(store: &DragDataStore, essence: &str, file: SelectedFile) {
+    let name = Utf16String::from(file.name);
+    match file.file_or_contents.read() {
+        Ok(contents) => {
+            let type_string = Utf16FlyString::from_utf8(essence);
+            store.add_file_data(type_string, FileBytes::Rust(contents), name, None);
+        }
+        Err(error) => ak::warnln!("Unable to read clipboard file {}: {error}", name.to_utf8()),
+    }
+}
+
+/// Adds the contents of the system clipboard to the store, which are those of its first item.
+fn add_system_clipboard_data_to_paste(store: &DragDataStore, items: &mut [Item]) {
+    let Some(item) = items.first_mut() else {
+        return;
+    };
+    for representation in core::mem::take(&mut item.system_clipboard_representations) {
+        let essence = representation.essence_of_name();
+        match (representation.data, essence) {
+            (Data::File(file), Some(essence)) => add_file_to_paste(store, &essence, file),
+            (Data::File(_), None) => {}
+            (Data::Bytes(data), essence) => {
+                if let Some(essence) = essence {
+                    add_data_to_paste(store, &essence, &data.0);
+                }
+                item.system_clipboard_representations.push(Representation {
+                    name: representation.name,
+                    data: Data::Bytes(data),
+                });
+            }
+        }
     }
 }
 
@@ -256,43 +268,71 @@ fn content_to_insert(store: &DragDataStore) -> (Utf16String, Option<Utf16String>
     (plain_text, html)
 }
 
-/// The paste action of the event handler `handler` in `document`, the fully active document of its navigable, from the
-/// point where the content to paste is in hand: the contents of the system clipboard, a Vector<SystemClipboardItem>, or
-/// where that is null, `text`, which the UI process pastes in their place.
+// https://w3c.github.io/clipboard-apis/#paste-action
+fn request_paste(document: &NodeCell, mode: PasteMode) -> EventResult {
+    let vm = Vm::of_this_thread();
+    let document = document_of(vm, document);
+    if !document.is_fully_active() {
+        return EventResult::Dropped;
+    }
+
+    // NB: The system clipboard lives in the UI process. So, retrieve its contents first — and run the rest of the paste
+    //     action once the contents arrive.
+    let client = PageState::of_document(&document).client.clone();
+    let document = Root::new(vm, document);
+    client.request_clipboard_entries_for_paste(move |items| {
+        let mut items = items.unwrap_or_default();
+        if mode == PasteMode::PlainTextOnly {
+            items.iter_mut().for_each(Item::keep_plain_text_only);
+        }
+        let navigable = document.get().navigable();
+        if let Some(document) = navigable.and_then(|navigable| navigable.active_document()) {
+            paste(&document, ContentToPaste::SystemClipboard(items));
+        }
+    });
+    EventResult::Handled
+}
+
+pub(crate) enum ContentToPaste {
+    SystemClipboard(Vec<Item>),
+    /// What the UI process pastes in place of the system clipboard.
+    Text(Utf16String),
+}
+
+/// The paste action from the point where the content to paste is in hand: the system clipboard's contents, which async
+/// retrieval of them above or the UI process with its own Paste command hands over, or some text. Runs script.
 /// https://w3c.github.io/clipboard-apis/#paste-action
-///
-/// # Safety
-///
-/// The handler and the document must be live, the system clipboard's contents must outlive the call, and the call must
-/// be made on the main thread. Runs script.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_clipboard_perform_paste_action(
-    handler: EventHandlerRef,
-    document: &LentCppCell<cpp_class::Document>,
-    system_clipboard_data: *mut c_void,
-    text: LentUtf16String<'_>,
-) -> EventResult {
-    // SAFETY: Guaranteed by the caller.
-    let on_main_thread = || unsafe { OnMainThreadByContract::new() };
+pub(crate) fn paste(document: &CppDocument, content: ContentToPaste) {
+    if !document.is_fully_active() {
+        return;
+    }
+    perform_paste_action(document, content);
+
+    // The trigger starting a paste can finish before the paste action does — so any input-method state pushed to the UI
+    // when the trigger finishes carries the state from before the paste. Push fresh state here — where every paste
+    // completes. This also covers a canceled paste event — since the page's paste handler may itself have edited the
+    // document.
+    web_page_update_input_method_state(PageState::of_document(document));
+}
+
+fn perform_paste_action(document: &CppDocument, content: ContentToPaste) {
+    let vm = Vm::of_this_thread();
     // NB: Only the user pastes, with a key or the UI's Paste command, so an edit the page makes in response is theirs.
     let _user_paste = UserKeyPressOrPaste::new();
-    let document = CppDocument::from_lent(document);
     let window = document.window().expect("a fully active document has a window");
+    let handler = key_input::event_handler_of_document(on_main_thread(vm), document.cell());
 
     let store = DragDataStore::create();
-    if system_clipboard_data.is_null() {
-        store.add_text(Utf16FlyString::from_utf8("text/plain"), text.to_utf16_string());
-    } else {
-        // SAFETY: Guaranteed by the caller.
-        unsafe {
-            web_clipboard_for_each_representation_to_paste(
-                system_clipboard_data,
-                Rc::as_ptr(&store).cast(),
-                add_data_to_paste,
-                add_file_to_paste,
-            );
+    let system_clipboard_data = match content {
+        ContentToPaste::SystemClipboard(mut items) => {
+            add_system_clipboard_data_to_paste(&store, &mut items);
+            Some(items_readable_by_scripts(items).into())
         }
-    }
+        ContentToPaste::Text(text) => {
+            store.add_text(Utf16FlyString::from_utf8("text/plain"), text);
+            None
+        }
+    };
     store.set_mode(Mode::ReadOnly);
 
     // NB: Pasting the system clipboard is the user's interaction with the user agent's "Paste" control, so script
@@ -302,7 +342,7 @@ pub unsafe extern "C" fn web_clipboard_perform_paste_action(
     let data_being_pasted = window.replace_system_clipboard_data_being_pasted(system_clipboard_data);
 
     // 2. Fire a clipboard event named paste.
-    let event_was_not_canceled = key_input::clipboard_event_target_of_document(on_main_thread(), document.cell())
+    let event_was_not_canceled = key_input::clipboard_event_target_of_document(on_main_thread(vm), document.cell())
         .is_none_or(|target| {
             // SAFETY: The target is live, and the conservative scan finds it on the stack.
             fire_a_clipboard_event(unsafe { target.as_ref() }, "paste", &store)
@@ -313,14 +353,14 @@ pub unsafe extern "C" fn web_clipboard_perform_paste_action(
     // 3. If the event was not canceled, then: if there is a selection or cursor in an editable context where
     //    pasting is enabled, insert the most suitable content found on the clipboard, if any, into the context.
     if !event_was_not_canceled {
-        return EventResult::Handled;
+        return;
     }
     let (plain_text, html) = content_to_insert(&store);
     if html.is_none() && plain_text.is_empty() {
-        return EventResult::Handled;
+        return;
     }
     // Clipboard text can contain CRLF or lone CR line breaks (e.g. from the system clipboard); normalize them to
     // newlines like other browsers, so that no raw carriage returns end up in the document.
     let plain_text = normalize_newlines(&plain_text.to_utf16());
-    key_input::insert_pasted_content(on_main_thread(), handler, &plain_text, html.as_ref())
+    key_input::insert_pasted_content(on_main_thread(vm), handler, &plain_text, html.as_ref());
 }

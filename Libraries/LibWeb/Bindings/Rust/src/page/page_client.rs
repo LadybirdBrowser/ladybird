@@ -32,6 +32,7 @@ use super::text_services::TextReplacement;
 use super::translation::TranslationUnit;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
+use crate::clipboard::system_clipboard::{Item, Representation};
 use crate::dom::document::CppDocument;
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::fetch::infrastructure::http::responses::ImmutableBytes;
@@ -594,6 +595,42 @@ impl CppPageClient {
 
     pub(crate) fn stop_gamepad_effects(&self, handle: u32) {
         self.post_to_browser(GamepadStopEffects { handle });
+    }
+
+    /// Has the system clipboard hold the representations, as its one item. The document that writes them is None if it is
+    /// not a page that does.
+    pub(crate) fn did_insert_clipboard_item(
+        &self,
+        system_clipboard_representations: Vec<Representation>,
+        presentation_style: &str,
+        writing_document_id: Option<CrossProcessId>,
+    ) {
+        self.post_to_browser(DidInsertClipboardItem {
+            page_id: self.id(),
+            item: Item {
+                system_clipboard_representations,
+            },
+            presentation_style: presentation_style.into(),
+            writing_document_id,
+        });
+    }
+
+    /// Asks for what the system clipboard holds, which the callback gets None for if the page may not read it.
+    pub(crate) fn request_clipboard_entries(
+        &self,
+        reading_document_id: CrossProcessId,
+        on_reply: impl FnOnce(Option<Vec<Item>>) + 'static,
+    ) {
+        let request = DidRequestClipboardEntries {
+            page_id: self.id(),
+            reading_document_id,
+        };
+        self.request_from_browser(request, |reply| on_reply(reply.and_then(|reply| reply.items)));
+    }
+
+    pub(crate) fn request_clipboard_entries_for_paste(&self, on_reply: impl FnOnce(Option<Vec<Item>>) + 'static) {
+        let request = DidRequestClipboardEntriesForPaste { page_id: self.id() };
+        self.request_from_browser(request, |reply| on_reply(reply.and_then(|reply| reply.items)));
     }
 
     pub(super) fn did_run_clipboard_command(&self) {

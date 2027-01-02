@@ -548,10 +548,6 @@ pub enum EventHandlerStep {
     IsMiddleButtonScrolling,
     /// Stops the middle button scroll in progress.
     StopMiddleButtonScroll,
-    /// Runs the paste action for all MIME types, as the user does, and answers as it does.
-    Paste,
-    /// Runs the paste action for plain text only, as the user does, and answers as it does.
-    PastePlainText,
     /// Answers whether the document indicates a text fragment, and stops indicating it where it does.
     DismissTextFragmentIndication,
 }
@@ -1366,6 +1362,13 @@ pub enum ClipboardActionTrigger {
     Script,
 }
 
+/// What of the system clipboard a paste takes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PasteMode {
+    AllMimeTypes,
+    PlainTextOnly,
+}
+
 /// A clipboard action, and the name of the clipboard event that it fires.
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2142,6 +2145,10 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         SelectedContentsCopy::Copied
     }
 
+    fn request_paste(&mut self, document: NodeRef, mode: PasteMode) -> EventResult {
+        (clipboard_hooks(self.main_thread).request_paste)(document.cell(), mode)
+    }
+
     // https://w3c.github.io/clipboard-apis/#the-copy-action
     fn perform_copy_action(&mut self, trigger: ClipboardActionTrigger) -> bool {
         let Some(document) = self.state.active_document() else {
@@ -2732,7 +2739,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
                     }
                     return EventResult::Handled;
                 }
-                _ if is_key(key, KeyCode::Key_V) => Some(EventHandlerStep::Paste),
+                _ if is_key(key, KeyCode::Key_V) => return self.request_paste(document, PasteMode::AllMimeTypes),
                 _ => None,
             };
             if let Some(step) = step {
@@ -2752,7 +2759,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         //         keys. Shift+Delete cuts only what is selected, and deletes forward otherwise.
         let held = modifiers & (MOD_ALT | MOD_CTRL | MOD_SHIFT | MOD_SUPER);
         if (is_key(key, KeyCode::Key_Insert) && held == MOD_SHIFT) || (is_key(key, KeyCode::Key_Paste) && held == 0) {
-            return hooks::event_handler_step(self.main_thread, document, EventHandlerStep::Paste, 0);
+            return self.request_paste(document, PasteMode::AllMimeTypes);
         }
         let copies =
             (is_key(key, KeyCode::Key_Insert) && held == MOD_CTRL) || (is_key(key, KeyCode::Key_Copy) && held == 0);
@@ -2773,7 +2780,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
             // INTEROP: On macOS the system-wide Paste and Match Style shortcut also holds Option. Gecko accepts it with and
             //          without Option, and Blink accepts it with Option.
             if cfg!(target_os = "macos") || modifiers & MOD_ALT == 0 {
-                return hooks::event_handler_step(self.main_thread, document, EventHandlerStep::PastePlainText, 0);
+                return self.request_paste(document, PasteMode::PlainTextOnly);
             }
         }
         if modifiers & MOD_PLATFORM_CTRL != 0
@@ -3228,13 +3235,19 @@ pub fn clipboard_event_target_of_document(cx: impl OnMainThread, document: &Node
     clipboard_event_target(&mut main_thread, document, focused_area(document)).map(|node| NonNull::from(node.cell()))
 }
 
+/// What handles the input events of the navigable of `document`, or null if it is not the active document of one.
+pub fn event_handler_of_document(cx: impl OnMainThread, document: &NodeCell) -> EventHandlerRef {
+    let (mut main_thread, document) = bindings::main_thread_and_node(cx, document);
+    hooks::event_handler_of_document(&mut main_thread, document)
+}
+
 /// Inserts the content that the user pastes in the navigable of `handler`. Runs script.
 pub fn insert_pasted_content(
     cx: impl OnMainThread,
     handler: EventHandlerRef,
     text: &ak::Utf16String,
     html: Option<&ak::Utf16String>,
-) -> EventResult {
+) {
     let mut main_thread = MayRunScript::of(cx);
     // NB: The strings outlive the call, which keeps their references.
     let data = InputData {
@@ -3244,7 +3257,7 @@ pub fn insert_pasted_content(
         html: html.map_or(0, ak::Utf16String::raw_identity),
         has_html: html.is_some(),
     };
-    KeyInput::new(&mut main_thread, handler).insert_text(InputType::InsertFromPaste, data)
+    KeyInput::new(&mut main_thread, handler).insert_text(InputType::InsertFromPaste, data);
 }
 
 #[cfg(test)]

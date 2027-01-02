@@ -32,7 +32,7 @@ use crate::dom::fullscreen::{fullscreen_flag, toggle_fullscreen};
 use crate::dom::hooks::{self, MediaStep};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
-use crate::dom::node_ref::{NodeRef, RawNodeRef};
+use crate::dom::node_ref::NodeRef;
 use crate::dom::pre_insert::append;
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
 use crate::dom::remove::{remove, remove_all_children};
@@ -43,6 +43,7 @@ use crate::html::focus::focused_area;
 use crate::html::html_video_element::{self, VideoRepresentation, visual_clones, visual_source};
 use crate::html::input_shadow_tree::replace_all_text;
 use crate::html::key_input::is_key;
+use crate::html::key_input_hooks::clipboard_hooks;
 use crate::html::media::{
     self, MEDIA_ENDED, MEDIA_MUTED, MEDIA_SEEKING, MEDIA_SHOWS_STATISTICS, buffered_ranges, current_time,
     has_content_attribute, media_core, seekable_range, set_muted, set_volume,
@@ -54,13 +55,6 @@ use crate::page;
 use crate::selection::core::get_selection;
 use crate::stage::MainThread;
 use crate::stage::MayRunScript;
-
-unsafe extern "C" {
-    // None of these runs script, or updates style or layout.
-    /// Copies `text`, the statistics of `element`, to the clipboard. They are not the page's to read back, so the copy
-    /// is not attributed to it.
-    fn web_html_media_element_copy_statistics(element: RawNodeRef, text: ak::Span<'_, u8>);
-}
 
 mod tree;
 
@@ -1077,8 +1071,7 @@ fn handle_event(main_thread: &mut MayRunScript<'_>, host: NodeRef, event: EventR
                 }
             } else if Some(target) == parts.statistics_copy_button() {
                 let text = media_statistics::as_text(&controls.state.statistics.borrow());
-                // SAFETY: The host is live, and the text is lent for the call.
-                unsafe { web_html_media_element_copy_statistics(host, ak::Span::new(text.as_bytes())) };
+                (clipboard_hooks(main_thread).copy_text)(host.document().cell(), text);
             } else if Some(target) == parts.statistics_close_button() {
                 set_showing_statistics(main_thread, host, false);
             }

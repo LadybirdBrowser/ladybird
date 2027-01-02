@@ -2281,25 +2281,6 @@ void PageClient::page_did_change_background_color(Gfx::Color color)
     client().async_did_change_background_color(m_id, color);
 }
 
-void PageClient::page_did_insert_clipboard_item(Web::Clipboard::SystemClipboardItem const& item, StringView presentation_style, Optional<Web::HTML::CrossProcessId> writing_document_id)
-{
-    client().async_did_insert_clipboard_item(m_id, item, presentation_style, writing_document_id);
-}
-
-void PageClient::page_did_request_clipboard_entries_for_paste(ClipboardRequest callback)
-{
-    client().async_did_request_clipboard_entries_for_paste(m_id, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Optional<Vector<Web::Clipboard::SystemClipboardItem>>> reply) {
-        callback->function()(reply.is_error() ? Optional<Vector<Web::Clipboard::SystemClipboardItem>> {} : reply.release_value());
-    }));
-}
-
-void PageClient::page_did_request_clipboard_entries(Web::HTML::CrossProcessId reading_document_id, ClipboardRequest callback)
-{
-    client().async_did_request_clipboard_entries(m_id, reading_document_id, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Optional<Vector<Web::Clipboard::SystemClipboardItem>>> reply) {
-        callback->function()(reply.is_error() ? Optional<Vector<Web::Clipboard::SystemClipboardItem>> {} : reply.release_value());
-    }));
-}
-
 void PageClient::page_did_set_site_compatibility_data_for_testing(JsonValue const& data)
 {
     client().async_did_set_site_compatibility_data_for_testing(m_id, data);
@@ -2308,11 +2289,6 @@ void PageClient::page_did_set_site_compatibility_data_for_testing(JsonValue cons
 void PageClient::page_did_request_primary_paste()
 {
     client().async_did_request_primary_paste(m_id);
-}
-
-void PageClient::page_did_complete_paste_action()
-{
-    page().update_input_method_state();
 }
 
 void PageClient::page_did_change_input_method_context()

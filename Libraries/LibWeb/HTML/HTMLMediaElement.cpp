@@ -212,11 +212,4 @@ bool web_html_media_element_obtain_media_provider_object(Node* element, void con
     return true;
 }
 
-void web_html_media_element_copy_statistics(Node* element, ReadonlyBytes text)
-{
-    Vector<Clipboard::SystemClipboardRepresentation> representations;
-    representations.empend("text/plain"_string, ByteString { text });
-    element->document().page().client().page_did_insert_clipboard_item({ move(representations) }, "unspecified"sv, {});
-}
-
 }

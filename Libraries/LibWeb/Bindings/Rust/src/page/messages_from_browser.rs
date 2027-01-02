@@ -23,6 +23,7 @@ use super::pickers::{self, ColorPickerUpdateState};
 use super::state::{PageState, PageStateRef};
 use super::{fullscreen, geolocation, media_context_menu, text_services, translation};
 use crate::bindings::world::on_main_thread;
+use crate::clipboard::clipboard_actions::ContentToPaste;
 use crate::geolocation::geolocation_position_error_code::GeolocationPositionErrorCode;
 use crate::ipc_types::web_content_server;
 use crate::ipc_types::web_content_server::messages::{self, *};
@@ -78,6 +79,19 @@ impl web_content_server::Stub for PageStateRef {
     fn redo(&mut self, message: Redo) -> Handled {
         editing_commands::undo_or_redo(*self, message.only_document, HistoryAction::Redo);
         web_page_update_input_method_state(*self);
+        Ok(())
+    }
+
+    fn paste(&mut self, message: Paste) -> Handled {
+        editing_commands::paste(*self, None, ContentToPaste::Text(message.text.into()));
+        Ok(())
+    }
+
+    fn paste_from_clipboard(&mut self, message: PasteFromClipboard) -> Handled {
+        // The UI process hands over the system clipboard's contents with its Paste command, keeping every supported
+        // clipboard representation — where a bare-text handover would keep only the text.
+        let content = ContentToPaste::SystemClipboard(message.system_clipboard_data);
+        editing_commands::paste(*self, message.only_document, content);
         Ok(())
     }
 
