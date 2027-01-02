@@ -285,10 +285,10 @@ endpoint WebContentServer routed by Web::PageId page_id
     commit_text_from_input_method(Web::PageId page_id, Utf16String text, i32 replacement_start, i32 replacement_length) =|
     unmark_text_from_input_method(Web::PageId page_id) =|
 
-    find_in_page(Web::PageId page_id, Utf16String query, AK::CaseSensitivity case_sensitivity) =|
-    find_in_page_next_match(Web::PageId page_id) =|
-    find_in_page_previous_match(Web::PageId page_id) =|
-    find_in_page_end(Web::PageId page_id) =|
+    [RustReceiver] find_in_page(Web::PageId page_id, Utf16String query, bool is_case_sensitive) =|
+    [RustReceiver] find_in_page_next_match(Web::PageId page_id) =|
+    [RustReceiver] find_in_page_previous_match(Web::PageId page_id) =|
+    [RustReceiver] find_in_page_end(Web::PageId page_id) =|
 
     set_content_blocking_policy(Web::PageId page_id, bool enabled, Vector<String> disabled_sites) =|
     set_content_blockers(Optional<IPC::File> compiled_rules, u64 compiled_rules_size) =|
@@ -391,5 +391,5 @@ endpoint WebContentServer routed by Web::PageId page_id
     [RustReceiver] picture_in_picture_window_did_close(Web::PageId page_id, bool pause_video) =|
     [RustReceiver] set_picture_in_picture_window_controls_in_use(Web::PageId page_id, bool in_use) =|
 
-    media_session_action(Web::PageId page_id, Web::Bindings::MediaSessionAction action, Optional<double> seek_offset, Optional<double> seek_time, Optional<bool> fast_seek) =|
+    [RustReceiver] media_session_action(Web::PageId page_id, Web::Bindings::MediaSessionAction action, Optional<double> seek_offset, Optional<double> seek_time, Optional<bool> fast_seek) =|
 }

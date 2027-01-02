@@ -14,6 +14,7 @@ use libjs_rust::api::Vm;
 use libweb_rust::editing::document_editing::{EDITING_SERVICE_SPELL_CHECKING, EDITING_SERVICE_WRITING_SUGGESTIONS};
 use libweb_rust::html::media_controls;
 
+use super::find_in_page::{self, Query, SearchDirection};
 use super::notifications::{NotificationReport, web_page_receive_notification_report};
 use super::pickers::{self, ColorPickerUpdateState};
 use super::state::{PageState, PageStateRef};
@@ -21,7 +22,9 @@ use super::{fullscreen, geolocation, media_context_menu, text_services, translat
 use crate::bindings::world::on_main_thread;
 use crate::geolocation::geolocation_position_error_code::GeolocationPositionErrorCode;
 use crate::ipc_types::web_content_server;
-use crate::ipc_types::web_content_server::messages::*;
+use crate::ipc_types::web_content_server::messages::{self, *};
+use crate::media_session::active_media_session;
+use crate::media_session::media_session::MediaSessionActionDetails;
 use crate::picture_in_picture::picture_in_picture_controller;
 
 type Handled = Result<(), Misbehavior>;
@@ -45,6 +48,34 @@ impl web_content_server::Stub for PageStateRef {
 
     fn container_unfullscreen_complete(&mut self, message: ContainerUnfullscreenComplete) -> Handled {
         PageState::did_complete_containers(*self, message.navigable_id, false);
+        Ok(())
+    }
+
+    fn find_in_page(&mut self, message: messages::FindInPage) -> Handled {
+        let query = Query {
+            string: message.query.into(),
+            is_case_sensitive: message.is_case_sensitive,
+            highlights_all_matches: false,
+            dims_page: true,
+        };
+        self.client.did_find_in_page(find_in_page::find(*self, query));
+        Ok(())
+    }
+
+    fn find_in_page_next_match(&mut self, _: FindInPageNextMatch) -> Handled {
+        let result = find_in_page::find_again(*self, SearchDirection::Forward);
+        self.client.did_find_in_page(result);
+        Ok(())
+    }
+
+    fn find_in_page_previous_match(&mut self, _: FindInPagePreviousMatch) -> Handled {
+        let result = find_in_page::find_again(*self, SearchDirection::Backward);
+        self.client.did_find_in_page(result);
+        Ok(())
+    }
+
+    fn find_in_page_end(&mut self, _: FindInPageEnd) -> Handled {
+        find_in_page::end(*self);
         Ok(())
     }
 
@@ -146,6 +177,17 @@ impl web_content_server::Stub for PageStateRef {
 
     fn set_media_context_menu_playback_rate(&mut self, message: SetMediaContextMenuPlaybackRate) -> Handled {
         media_context_menu::set_media_context_menu_playback_rate(*self, Vm::of_this_thread(), message.playback_rate);
+        Ok(())
+    }
+
+    fn media_session_action(&mut self, message: messages::MediaSessionAction) -> Handled {
+        let details = MediaSessionActionDetails {
+            action: message.action,
+            seek_offset: message.seek_offset,
+            seek_time: message.seek_time,
+            fast_seek: message.fast_seek,
+        };
+        active_media_session::queue_action(*self, details);
         Ok(())
     }
 

@@ -26,6 +26,7 @@ use libweb_rust::html::session_history_entry::SessionHistoryEntry;
 use libweb_rust::translation::Run;
 use libwebcommon_rust::html::cross_process_id::CrossProcessId;
 
+use super::find_in_page::FindInPageResult;
 use super::text_services::TextReplacement;
 use super::translation::TranslationUnit;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
@@ -592,6 +593,14 @@ impl CppPageClient {
 
     pub(crate) fn stop_gamepad_effects(&self, handle: u32) {
         self.post_to_browser(GamepadStopEffects { handle });
+    }
+
+    pub(super) fn did_find_in_page(&self, result: FindInPageResult) {
+        self.post_to_browser(DidFindInPage {
+            page_id: self.id(),
+            current_match_index: result.current_match_index,
+            total_match_count: result.total_match_count,
+        });
     }
 
     pub(super) fn request_geolocation_position(

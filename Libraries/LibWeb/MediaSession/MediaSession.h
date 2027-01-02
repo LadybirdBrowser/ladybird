@@ -35,19 +35,7 @@ struct StateABI {
 
 Optional<MediaSessionState> state_from_abi(StateABI const*);
 
-// The members of a MediaSessionActionDetails, each with whether it is present.
-struct ActionDetails {
-    Bindings::MediaSessionAction action;
-    bool has_seek_offset;
-    bool has_seek_time;
-    bool has_fast_seek;
-    bool fast_seek;
-    double seek_offset;
-    double seek_time;
-};
-
 extern "C" {
-void web_page_handle_media_session_action(GC::ForeignCell& page, ActionDetails const&);
 size_t web_rust_media_session_action_to_string(Bindings::MediaSessionAction);
 }
 

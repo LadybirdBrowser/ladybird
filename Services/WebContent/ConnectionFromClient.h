@@ -109,7 +109,6 @@ private:
     virtual void create_embedded_page(Web::PageId page_id, Vector<Web::HTML::RemoteNavigableDescriptor> remote_navigables, Web::HTML::CrossProcessId root_navigable_id, Web::HTML::SessionHistoryEntryDescriptor initial_history_entry, Web::HTML::VisibilityState system_visibility_state) override;
     virtual void continue_history_navigation_population(Web::PageId page_id, Web::HTML::CrossProcessId operation_id, Web::HTML::NavigationPopulation, IPC::Reply<Web::HTML::ChangingNavigableHistoryStepJobDisposition, bool> reply) override;
     virtual void populate_history_entry_document(Web::PageId page_id, Web::HTML::CrossProcessId operation_id, Web::HTML::SessionHistoryEntryDescriptor target_entry, Optional<Web::Bindings::NavigationType>, bool ongoing_navigation_is_traversal, Web::HTML::NavigationPopulation, IPC::Reply<Web::HTML::ChangingNavigableHistoryStepJobDisposition, bool> reply) override;
-    virtual void media_session_action(Web::PageId page_id, Web::Bindings::MediaSessionAction action, Optional<double> seek_offset, Optional<double> seek_time, Optional<bool> fast_seek) override;
     virtual void insert_remote_navigable(Web::PageId page_id, Web::HTML::RemoteNavigableDescriptor) override;
     virtual void remove_remote_navigable(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id) override;
     virtual void update_remote_navigable(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::ReplicatedNavigableState) override;
@@ -334,11 +333,6 @@ private:
     virtual void select_all(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> only_document) override;
     virtual void undo(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> only_document) override;
     virtual void redo(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> only_document) override;
-
-    virtual void find_in_page(Web::PageId page_id, Utf16String query, CaseSensitivity) override;
-    virtual void find_in_page_next_match(Web::PageId page_id) override;
-    virtual void find_in_page_previous_match(Web::PageId page_id) override;
-    virtual void find_in_page_end(Web::PageId page_id) override;
 
     virtual void paste(Web::PageId page_id, Utf16String text) override;
     virtual void paste_from_clipboard(Web::PageId page_id, Vector<Web::Clipboard::SystemClipboardItem> system_clipboard_data, Optional<Web::HTML::CrossProcessId> only_document) override;

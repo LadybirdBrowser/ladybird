@@ -224,6 +224,7 @@ mod ipc_types {
     use crate::bindings::interface::NavigatorCompatibilityMode as Web_NavigatorCompatibilityMode;
     use crate::html::window::UserActivationConsumption as Web_HTML_UserActivationConsumption;
     use crate::internals::internals::SpellingMenuItem as Web_SpellingMenuActionForTesting;
+    use crate::media_session::media_session::MediaSessionAction as Web_Bindings_MediaSessionAction;
     use crate::page::media_context_menu::MediaContextMenuAction as Web_MediaContextMenuAction;
     use crate::page::pickers::ColorPickerUpdateState as Web_HTML_ColorPickerUpdateState;
     use crate::page::text_services::TextReplacement as Web_TextReplacement;

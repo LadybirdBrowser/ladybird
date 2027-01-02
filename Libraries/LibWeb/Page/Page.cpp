@@ -1566,21 +1566,6 @@ void Page::cancel_geolocation_position_request()
     web_page_cancel_geolocation_position_request(m_state);
 }
 
-// https://w3c.github.io/mediasession/#handle-media-session-action
-void Page::handle_media_session_action(Bindings::MediaSessionAction action, Optional<double> seek_offset, Optional<double> seek_time, Optional<bool> fast_seek)
-{
-    MediaSession::ActionDetails details {
-        .action = action,
-        .has_seek_offset = seek_offset.has_value(),
-        .has_seek_time = seek_time.has_value(),
-        .has_fast_seek = fast_seek.has_value(),
-        .fast_seek = fast_seek.value_or(false),
-        .seek_offset = seek_offset.value_or(0),
-        .seek_time = seek_time.value_or(0),
-    };
-    MediaSession::web_page_handle_media_session_action(m_state, details);
-}
-
 void Page::begin_screenshot(Compositing::ScreenshotRequestId request_id, Function<void(Compositor::ScreenshotResult)> on_frame)
 {
     m_pending_screenshots.set(request_id, { move(on_frame), {} });
@@ -1837,21 +1822,6 @@ void Page::set_content_blocking_policy(bool enabled, ReadonlySpan<String> disabl
     invalidate_user_style();
 }
 
-// Mirrors LentQuery in Bindings/Rust/src/page/find_in_page.rs.
-struct FindInPageQueryABI {
-    FlatPtr string;
-    bool is_case_sensitive;
-    bool highlights_all_matches;
-    bool dims_page;
-};
-
-// Mirrors FindInPageResult in Bindings/Rust/src/page/find_in_page.rs.
-struct FindInPageResultABI {
-    size_t current_match_index;
-    size_t total_match_count;
-    bool has_total_match_count;
-};
-
 // Mirrors SearchedDocuments in Bindings/Rust/src/page/find_in_page.rs.
 struct SearchedDocuments {
     GC::Ptr<DOM::Document> active_document;
@@ -1861,8 +1831,6 @@ static_assert(sizeof(SearchedDocuments) == 2 * sizeof(void*));
 
 extern "C" {
 // Defined in Bindings/Rust/src/page/find_in_page.rs.
-FindInPageResultABI web_page_find_in_page_find(GC::ForeignCell&, FindInPageQueryABI const*);
-FindInPageResultABI web_page_find_in_page_continue(GC::ForeignCell&, Page::FindInPageStep);
 void web_page_find_in_page_dim(GC::ForeignCell&, DOM::Document const*, Page::FindInPageDim*);
 void web_page_find_in_page_stop_dimming(GC::ForeignCell&);
 
@@ -1886,34 +1854,6 @@ void web_page_documents_to_search(Page& page, SearchedDocuments* documents, void
 bool web_page_animates_find_in_page_dim(Page& page)
 {
     return !HTML::Window::in_test_mode() && page.preferred_motion() != CSS::PreferredMotion::Reduce;
-}
-
-static Page::FindInPageResult from_abi(FindInPageResultABI const& result)
-{
-    return {
-        .current_match_index = result.current_match_index,
-        .total_match_count = result.has_total_match_count ? result.total_match_count : Optional<size_t> {},
-    };
-}
-
-Page::FindInPageResult Page::find_in_page(FindInPageQuery const& query)
-{
-    if (!has_local_traversable())
-        return {};
-    FindInPageQueryABI query_abi {
-        .string = query.string.raw_identity(),
-        .is_case_sensitive = query.case_sensitivity == CaseSensitivity::CaseSensitive,
-        .highlights_all_matches = query.highlight_all_matches,
-        .dims_page = query.dim_page,
-    };
-    return from_abi(web_page_find_in_page_find(m_state, &query_abi));
-}
-
-Page::FindInPageResult Page::continue_find_in_page(FindInPageStep step)
-{
-    if (step != FindInPageStep::End && !has_local_traversable())
-        return {};
-    return from_abi(web_page_find_in_page_continue(m_state, step));
 }
 
 Page::FindInPageDim Page::find_in_page_dim(DOM::Document const& document) const
