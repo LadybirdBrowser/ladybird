@@ -449,9 +449,8 @@ public:
     void enqueue_offscreen_canvas_placeholder_commit(HTML::OffscreenCanvas&);
 
     void prepare_canvas_contexts_for_compositing();
-    void restore_lost_webgl_contexts();
-    void notify_all_canvas_elements_of_lost_backing_storage();
-    void notify_all_webgl_contexts_lost();
+    void lose_canvases();
+    void restore_lost_canvases();
 
     bool is_compositor_lost() const { return m_compositor_lost; }
     void did_lose_compositor();

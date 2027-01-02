@@ -1,0 +1,2 @@
+canvas element: contextlost, contextrestored
+OffscreenCanvas: contextlost, contextrestored

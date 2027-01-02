@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const eventsOfElement = [];
+        const eventsOfOffscreenCanvas = [];
+        const restored = [
+            [document.createElement("canvas"), eventsOfElement],
+            [new OffscreenCanvas(1, 1), eventsOfOffscreenCanvas],
+        ].map(([canvas, events]) => {
+            canvas.getContext("2d").fillRect(0, 0, 1, 1);
+            return new Promise(resolve => {
+                canvas.addEventListener("contextlost", event => {
+                    events.push(event.type);
+                    internals.gcAsync();
+                });
+                canvas.addEventListener("contextrestored", event => {
+                    events.push(event.type);
+                    resolve();
+                });
+            });
+        });
+        // From here on only their own listeners refer to the canvases, and to everything that waits for them.
+        internals.disconnectCompositor(false);
+        internals.gcAsync();
+        await Promise.all(restored);
+        println(`canvas element: ${eventsOfElement.join(", ")}`);
+        println(`OffscreenCanvas: ${eventsOfOffscreenCanvas.join(", ")}`);
+    });
+</script>
