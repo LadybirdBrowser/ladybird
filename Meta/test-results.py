@@ -99,8 +99,6 @@ def show_results(directory, results, name_filter, details, test_root):
             options = ""
             if test_filter.startswith("Text/input/WebExtensions/"):
                 options = "--run-extension-tests "
-            elif test_filter.startswith("Text/input/snapshot/"):
-                options = "--run-page-snapshot-tests "
             print(f"  Rerun from the build directory: ./bin/{program} {options}-f {shlex.quote(test_filter)}")
         else:
             print("  Test source not found; use --test-root to enable a rerun suggestion.")

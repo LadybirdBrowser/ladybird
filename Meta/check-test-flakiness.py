@@ -34,7 +34,6 @@ UNREADABLE_RESULTS = "No results.js that can be read"
 # test-web runs the tests in these directories only with the option.
 WEB_TEST_OPTIONS = {
     "Text/input/WebExtensions/": "--run-extension-tests",
-    "Text/input/snapshot/": "--run-page-snapshot-tests",
 }
 # Programs beside test-web run the tests in these directories.
 WEB_TEST_PROGRAMS = {

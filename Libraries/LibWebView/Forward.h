@@ -128,7 +128,6 @@ struct WebContentOptions;
 class WebContentPage;
 
 enum class AllowPOST : u8;
-enum class GiveWrongKeyForTesting : u8;
 enum class IsPrivate : u8;
 enum class MayReadLocalFile : u8;
 enum class ProfileOwnership : u8;

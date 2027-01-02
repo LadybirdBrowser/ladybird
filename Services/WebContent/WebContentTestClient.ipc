@@ -65,7 +65,6 @@ endpoint WebContentTestClient routed by Web::PageId page_id
     [RustSender] did_request_close_tab_for_testing(Web::PageId page_id, bool prompt_to_unload) =|
     [RustSender] did_request_stop_loading_for_testing(Web::PageId page_id) =|
     [RustSender] did_request_reload_for_testing(Web::PageId page_id, bool bypass_cache) =|
-    [RustSender] did_request_unload_and_load_for_testing(Web::PageId page_id, bool give_wrong_key, bool stop_at_first) =|
     [RustSender] did_request_traverse_history_by_delta_for_testing(Web::PageId page_id, i32 delta) =|
 
     did_reset_state_for_testing(Web::PageId page_id, Web::HTML::SessionHistoryEntryDescriptor active_entry) =|

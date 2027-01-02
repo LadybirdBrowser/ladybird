@@ -193,7 +193,7 @@ private:
 
             m_saving_process_id = page_view().web_content_pid();
             m_step = Step::PageIsSaved;
-            page_view().page_keeper().save(WebView::GiveWrongKeyForTesting::No, [weak_this = make_weak_ptr()](Optional<String> why_not_saved) {
+            page_view().page_keeper().save([weak_this = make_weak_ptr()](Optional<String> why_not_saved) {
                 if (auto self = weak_this.strong_ref())
                     self->did_try_to_save_page(why_not_saved);
             });
