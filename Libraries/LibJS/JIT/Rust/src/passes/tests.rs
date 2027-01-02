@@ -85,6 +85,37 @@ fn dominators_of_a_diamond() {
 }
 
 #[test]
+fn object_checks_reach_single_predecessor_blocks_but_not_joins() {
+    let (mut graph, _) = diamond();
+    let object = graph.add(Op::LoadSlot { slot: 3 }, &[], Some(Repr::Tagged));
+    let other = graph.add(Op::LoadSlot { slot: 4 }, &[], Some(Repr::Tagged));
+    graph.blocks[0].body.extend([object, other]);
+    let mut check = |block: usize, input| {
+        let id = graph.add(Op::CheckObject, &[input], Some(Repr::Tagged));
+        graph.blocks[block].body.push(id);
+        id
+    };
+    let checked = check(0, object);
+    let inherited = check(1, object);
+    check(1, other);
+    let join = check(3, other);
+    let sibling = graph.add(Op::EmptyToUndefined, &[other], Some(Repr::Tagged));
+    graph.blocks[2].body.push(sibling);
+
+    // A direct use of the first check tells us about object again,
+    // even after we have checked another value.
+    let direct = graph.add(Op::EmptyToUndefined, &[checked], Some(Repr::Tagged));
+    let again = graph.add(Op::CheckObject, &[object], Some(Repr::Tagged));
+    graph.blocks[1].body.extend([direct, again]);
+
+    super::edit::remove_refinements(&mut graph, crate::test_zone());
+    assert_eq!(graph.known_input_tag(inherited, 0), Some(crate::ir::value::OBJECT_TAG));
+    assert_eq!(graph.known_input_tag(again, 0), Some(crate::ir::value::OBJECT_TAG));
+    assert_eq!(graph.known_input_tag(sibling, 0), None);
+    assert_eq!(graph.known_input_tag(join, 0), None);
+}
+
+#[test]
 fn verifier_accepts_a_valid_graph() {
     let (graph, _) = diamond();
     verify(&graph).unwrap();

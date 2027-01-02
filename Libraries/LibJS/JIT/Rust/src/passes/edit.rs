@@ -118,17 +118,24 @@ pub fn remove_refinements(graph: &mut Graph, work: &Zone) {
     let mut removed = ZoneBitSet::new_in(graph.nodes.len(), work);
     let mut addresses = ZoneVec::new_in(work);
     let mut object_inputs = ZoneBitSet::new_in(graph.nodes.len(), graph.zone);
-    for block in &graph.blocks {
-        let mut last_object = None;
+    // A single predecessor's last check holds here as well. Start
+    // fresh at entries, joins and predecessors not visited yet.
+    let last_objects = work.alloc_slice_fill(graph.blocks.len(), None);
+    for (index, block) in graph.blocks.iter().enumerate() {
+        let mut last_object = match block.predecessors.as_slice() {
+            [predecessor] => last_objects[predecessor.index()],
+            _ => None,
+        };
         for node in block.body.iter().chain(&block.control) {
             let data = graph.node(*node);
             // Independent checks like a.length and a[i] may both use a itself.
-            // Remember the last object checked here as well as direct refinements.
+            // A direct refinement can also tell us about later uses of the same value.
             if let Some(&first) = data.inputs.first() {
-                if last_object == Some(first) || graph.is_refined_to_object(first) {
+                let refined = graph.is_refined_to_object(first);
+                if refined || last_object == Some(first) {
                     object_inputs.insert(node.index());
                 }
-                if data.op.checks_object() {
+                if refined || data.op.checks_object() {
                     last_object = Some(graph.unrefined(first));
                 }
             }
@@ -152,6 +159,7 @@ pub fn remove_refinements(graph: &mut Graph, work: &Zone) {
                 graph.nodes[node.index()].repr = None;
             }
         }
+        last_objects[index] = last_object;
     }
     for &(node, address) in &addresses {
         replacements.replace(node, graph.typed_constant(address, Repr::Pointer));
