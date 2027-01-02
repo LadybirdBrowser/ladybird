@@ -1,0 +1,4 @@
+From b to i, removing b: anchor div 0, focus i 0, forward
+From b to i, removing i: anchor b 0, focus div 1, forward
+From i to b, removing b: anchor i 0, focus div 0, backward
+From i to b, removing i: anchor div 1, focus b 0, backward
