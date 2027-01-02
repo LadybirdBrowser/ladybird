@@ -34,6 +34,10 @@
 //! of objects that are never allocated cannot be the value of a property
 //! of a virtual object.
 //!
+//! An array literal (an `AllocateArray` with at most `MAX_ARRAY_ELEMENTS`
+//! elements) is replaced like an object, with its elements as its properties,
+//! if code only reads its length and its elements at constant indices.
+//!
 //! A closure escapes when anything but a frame state refers to it: the frame
 //! of an inlined call of it, which has its environments as the inputs of the
 //! `AllocateFunction` (see `GraphBuilder::frame_field()`), needs no more. It
@@ -66,13 +70,18 @@ use ak::ZoneMap;
 use ak::ZoneSet;
 use ak::ZoneVec;
 
+/// The most elements of an array that may be replaced. Every frame state that needs the array lists all of them.
+const MAX_ARRAY_ELEMENTS: u32 = 16;
+
 /// The shape and property count each object has at some point, which
 /// `AddNamed` nodes change.
-/// The shape of a candidate: that of an object, or for a closure, the slot of the sample it is a copy of.
+/// The shape of a candidate: that of an object, or for a closure, the slot of the sample it is a copy of. Arrays have
+/// their elements as properties, and keep their length.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum ObjectShape {
     Object(CellId),
     Closure(SampleSlot),
+    Array,
 }
 
 type Shapes<'w> = ZoneMap<'w, NodeId, (ObjectShape, u32)>;
@@ -98,6 +107,22 @@ impl Analysis<'_> {
     }
 }
 
+/// Whether `op` allocates something this pass may replace.
+fn is_candidate(op: &Op) -> bool {
+    match op {
+        Op::AllocateObject { .. } | Op::AllocateFunction { .. } => true,
+        Op::AllocateArray { count, shared } => shared.is_none() && *count <= MAX_ARRAY_ELEMENTS,
+        _ => false,
+    }
+}
+
+/// The element at the constant index in input 1 of `node`, an access of the elements of an array with `count` elements,
+/// if it has that element.
+fn constant_element(graph: &Graph, node: NodeId, count: u32) -> Option<u32> {
+    let index = u32::try_from(graph.int32_constant(graph.node(node).inputs[1])?).ok()?;
+    (index < count).then_some(index)
+}
+
 fn placed_nodes<'w>(graph: &Graph, work: &'w Zone) -> ZoneVec<'w, NodeId> {
     ZoneVec::from_iter_in(graph.blocks.iter().flat_map(Block::nodes), work)
 }
@@ -107,12 +132,12 @@ fn analyze<'w>(graph: &Graph, work: &'w Zone, placed: &[NodeId], escaping: &[Nod
     let mut closures = ZoneSet::new_in(work);
     let roots = work.alloc_slice_fill(graph.nodes.len(), None);
     for node in placed {
-        match graph.node(*node).op {
-            Op::AllocateObject { .. } => {}
-            Op::AllocateFunction { .. } => {
-                closures.insert(*node);
-            }
-            _ => continue,
+        let op = &graph.node(*node).op;
+        if !is_candidate(op) {
+            continue;
+        }
+        if matches!(op, Op::AllocateFunction { .. }) {
+            closures.insert(*node);
         }
         candidates.insert(*node);
         roots[node.index()] = Some(*node);
@@ -234,6 +259,28 @@ fn analyze<'w>(graph: &Graph, work: &'w Zone, placed: &[NodeId], escaping: &[Nod
                 }
                 continue;
             }
+            if shape == ObjectShape::Array {
+                let accesses_array = match data.op {
+                    Op::EmptyToUndefined
+                    | Op::CellAddress
+                    | Op::CheckObject
+                    | Op::CheckArray
+                    | Op::LoadElementsLength
+                    | Op::LoadElementsCapacity => true,
+                    Op::InitializeElement { index: element } if index == 0 => element < count,
+                    Op::LoadElementAt { .. } => match constant_element(graph, node, count) {
+                        Some(element) => {
+                            loaded.push((root, element));
+                            true
+                        }
+                        None => false,
+                    },
+                    _ => false,
+                };
+                if accesses_array {
+                    continue;
+                }
+            }
             let accesses_object = match &data.op {
                 Op::EmptyToUndefined | Op::CellAddress | Op::CheckObject => true,
                 Op::LoadNamed { offset, .. } => *offset < count,
@@ -244,6 +291,10 @@ fn analyze<'w>(graph: &Graph, work: &'w Zone, placed: &[NodeId], escaping: &[Nod
                 Op::AddNamed { offset, .. } if index != 1 => *offset == count,
                 Op::InitializeNamed { offset } | Op::StoreNamed { offset, .. } | Op::AddNamed { offset, .. } => {
                     stored_into.push((root, roots[data.inputs[0].index()], *offset));
+                    true
+                }
+                Op::InitializeElement { index: element } if index == 1 => {
+                    stored_into.push((root, roots[data.inputs[0].index()], *element));
                     true
                 }
                 _ => false,
@@ -387,6 +438,9 @@ fn visit_with_shapes(
                 Op::AllocateFunction { sample_slot, .. } => {
                     shapes.insert(node, (ObjectShape::Closure(sample_slot), 0));
                 }
+                Op::AllocateArray { count, .. } => {
+                    shapes.insert(node, (ObjectShape::Array, count));
+                }
                 Op::AddNamed {
                     shape, property_count, ..
                 } => {
@@ -428,14 +482,10 @@ type Properties<'w> = ZoneMap<'w, (NodeId, u32), NodeId>;
 /// Whether we replaced any objects or resolved any legacy arguments guards.
 pub fn run(graph: &mut Graph, work: &Zone, steps: &mut [Zone; 2]) -> bool {
     let mut changed = !graph.legacy_arguments_guards.is_empty();
-    let has_allocations = graph.blocks.iter().any(|block| {
-        block.body.iter().any(|node| {
-            matches!(
-                graph.node(*node).op,
-                Op::AllocateObject { .. } | Op::AllocateFunction { .. }
-            )
-        })
-    });
+    let has_allocations = graph
+        .blocks
+        .iter()
+        .any(|block| block.body.iter().any(|node| is_candidate(&graph.node(*node).op)));
     if has_allocations {
         let [step, _] = steps;
         let placed = placed_nodes(graph, work);
@@ -661,6 +711,61 @@ fn replace_objects<'w>(graph: &mut Graph, analysis: &Analysis, work: &'w Zone) -
                     shapes.insert(node, (ObjectShape::Closure(sample_slot), 0));
                     removed.insert(node.index());
                 }
+                Op::AllocateArray { count, .. } if is_replaced(node) => {
+                    for element in 0..count {
+                        properties.insert((node, element), undefined);
+                    }
+                    shapes.insert(node, (ObjectShape::Array, count));
+                    removed.insert(node.index());
+                }
+                Op::InitializeElement { index } if object.is_some() => {
+                    let root = analysis
+                        .root(object.expect("checked"))
+                        .expect("replaced objects have roots");
+                    properties.insert((root, index), replacements.resolve(second_input()));
+                    removed.insert(node.index());
+                }
+                Op::LoadElementAt { .. } if object.is_some() => {
+                    let root = analysis
+                        .root(object.expect("checked"))
+                        .expect("replaced objects have roots");
+                    let (_, count) = *shapes.get(&root).expect("replaced objects have shapes");
+                    let element = constant_element(graph, node, count).expect("replaced arrays have the element");
+                    let value = *properties
+                        .get(&(root, element))
+                        .expect("replaced objects have every property");
+                    replacements.replace(node, value);
+                    removed.insert(node.index());
+                }
+                // NB: The capacity only bounds indices, and indices are below the length too.
+                Op::LoadElementsLength | Op::LoadElementsCapacity if object.is_some() => {
+                    let root = analysis
+                        .root(object.expect("checked"))
+                        .expect("replaced objects have roots");
+                    let (_, count) = *shapes.get(&root).expect("replaced objects have shapes");
+                    let count = graph.typed_constant(u64::from(count), Repr::Int32);
+                    replacements.replace(node, count);
+                    removed.insert(node.index());
+                }
+                // NB: No later pass folds the bounds checks of the replaced arrays.
+                Op::Uint32Min => {
+                    let inputs = [first_input.expect("a minimum has inputs"), second_input()];
+                    let [lhs, rhs] = inputs.map(|input| replacements.resolve(input));
+                    if lhs == rhs {
+                        replacements.replace(node, lhs);
+                        removed.insert(node.index());
+                    }
+                }
+                Op::CheckBounds => {
+                    let index = replacements.resolve(first_input.expect("a check has inputs"));
+                    let bound = graph.int32_constant(replacements.resolve(second_input()));
+                    if let (Some(constant), Some(bound)) = (graph.int32_constant(index), bound)
+                        && (0..bound).contains(&constant)
+                    {
+                        replacements.replace(node, index);
+                        removed.insert(node.index());
+                    }
+                }
                 Op::AddNamed {
                     offset,
                     shape,
@@ -688,7 +793,7 @@ fn replace_objects<'w>(graph: &mut Graph, analysis: &Analysis, work: &'w Zone) -
                     replacements.replace(node, value);
                     removed.insert(node.index());
                 }
-                Op::CheckShape { .. } | Op::CheckObject | Op::EmptyToUndefined | Op::CellAddress
+                Op::CheckShape { .. } | Op::CheckObject | Op::CheckArray | Op::EmptyToUndefined | Op::CellAddress
                     if object.is_some() =>
                 {
                     // NB: What a removed check refined is the object itself.
@@ -780,6 +885,7 @@ fn virtualize_frame_state(
         let kind = match shape {
             ObjectShape::Closure(sample_slot) => VirtualObjectKind::Closure { sample_slot },
             ObjectShape::Object(shape) => VirtualObjectKind::Object { shape },
+            ObjectShape::Array => VirtualObjectKind::Array,
         };
         let object = graph.add(Op::VirtualObject { kind, allocation: root }, &[], Some(Repr::Tagged));
         objects.insert(root, object);

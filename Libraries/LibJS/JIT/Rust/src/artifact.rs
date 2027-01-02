@@ -148,6 +148,7 @@ const OBJECT_PROPERTY_COUNT: usize = 5;
 
 const OBJECT_KIND_OBJECT: u32 = 0;
 const OBJECT_KIND_CLOSURE: u32 = 1;
+const OBJECT_KIND_ARRAY: u32 = 2;
 
 /// A 64-bit value, low half first, or for a cell location, the index of the cell and the high half of its tag bits.
 const WIDE_WORDS: usize = 2;
@@ -490,6 +491,7 @@ impl<'a> ArtifactWriter<'a> {
             let (kind, bits) = match kind {
                 VirtualObjectDescriptorKind::Object { shape } => (OBJECT_KIND_OBJECT, u64::from(shape.0)),
                 VirtualObjectDescriptorKind::Closure { sample_slot } => (OBJECT_KIND_CLOSURE, sample_slot.0),
+                VirtualObjectDescriptorKind::Array => (OBJECT_KIND_ARRAY, 0),
             };
             let mut words = [0; OBJECT_WORDS];
             words[OBJECT_KIND] = kind;
@@ -1196,6 +1198,7 @@ impl<'a, W: Word> ObjectView<'a, W> {
             OBJECT_KIND_CLOSURE => VirtualObjectDescriptorKind::Closure {
                 sample_slot: SampleSlot(bits),
             },
+            OBJECT_KIND_ARRAY => VirtualObjectDescriptorKind::Array,
             kind => unreachable!("{kind} is no kind of object"),
         }
     }

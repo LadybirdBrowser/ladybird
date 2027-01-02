@@ -412,6 +412,8 @@ pub enum VirtualObjectDescriptorKind {
     /// environments at the two locations, which are `Repr::Pointer`, the
     /// latter null for none.
     Closure { sample_slot: SampleSlot },
+    /// An array of the frame's realm, with the values of its packed elements.
+    Array,
 }
 
 /// Where the interpreter resumes a frame after an exit.

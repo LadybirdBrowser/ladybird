@@ -47,6 +47,8 @@ use crate::layout::object::Object;
 use crate::layout::shape::Shape;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{create_mapped_arguments_object, create_unmapped_arguments_object};
+use crate::runtime::array::Array;
+use crate::runtime::completion::Must;
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
 
 /// What an exit stub saves on the stack before calling `libjs_jit_exit()`: every GPR by hardware encoding, then every
@@ -260,6 +262,27 @@ impl<'a> SiteValues<'a> {
                         .remember_materialized_object(self.root.as_ptr(), description.allocation(), closure);
                 }
                 return Value::from_object(closure);
+            }
+            VirtualObjectDescriptorKind::Array => {
+                // SAFETY: The frame outlives its site. NB: Code of another realm may be running by now.
+                let realm = unsafe { self.root.as_ref() }
+                    .realm()
+                    .expect("compiled code runs in a realm");
+                let array = Array::create(self.vm, realm, 0, None).must();
+                let elements = description.properties();
+                array.set_indexed_property_elements_to_undefined(elements.len() as u32);
+                let object = array.upcast::<Object>();
+                // NB: The array exists before its elements, which may refer to it.
+                self.created.insert(index, object);
+                if self.remember {
+                    self.code
+                        .remember_materialized_object(self.root.as_ptr(), description.allocation(), object);
+                }
+                for (index, location) in (0..).zip(elements) {
+                    let value = self.value(location);
+                    object.set_packed_indexed_element(index, value);
+                }
+                return Value::from_object(object);
             }
         };
         let shape = self
