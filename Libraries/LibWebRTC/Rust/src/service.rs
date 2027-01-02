@@ -24,6 +24,7 @@ use webrtc::data_channel::RTCDataChannel;
 use webrtc::data_channel::data_channel_init::RTCDataChannelInit;
 use webrtc::ice::candidate::CandidateType;
 use webrtc::ice::url::{ProtoType, SchemeType, Url};
+use webrtc::ice_transport::ice_connection_state::RTCIceConnectionState;
 use webrtc::ice_transport::ice_server::RTCIceServer;
 use webrtc::peer_connection::RTCPeerConnection;
 use webrtc::peer_connection::configuration::RTCConfiguration;
@@ -102,6 +103,9 @@ struct Registry {
     pcs: HashMap<u64, Arc<RTCPeerConnection>>,
     sender_factories: HashMap<u64, Arc<SenderFactory>>,
     explicit_transceivers: HashMap<u64, u64>,
+    ice_connection_states: HashMap<u64, watch::Receiver<RTCIceConnectionState>>,
+    // The connections whose transports the backend has been told to start.
+    connections_with_started_transports: HashSet<u64>,
     data_channels: HashMap<u64, Arc<RTCDataChannel>>,
     senders: HashMap<u64, Sender>,
     // The track that each video transceiver sends through, whether or not the renderer has given it anything to
@@ -714,7 +718,8 @@ async fn create_peer_connection(state: &Arc<State>, pc_id: u64, configuration: P
         let _ = pc.close().await;
         return Ok(());
     }
-    wire_pc_events(state, pc_id, &pc);
+    let ice_connection_state = wire_pc_events(state, pc_id, &pc);
+    registry.ice_connection_states.insert(pc_id, ice_connection_state);
     registry.sender_factories.insert(pc_id, factory);
     registry.pcs.insert(pc_id, pc);
     Ok(())
@@ -759,6 +764,8 @@ async fn dispatch(state: &Arc<State>, Incoming { message, reply_to }: Incoming) 
                     registry.data_channels.remove(&id);
                 }
                 registry.sender_factories.remove(&req.pc_id);
+                registry.ice_connection_states.remove(&req.pc_id);
+                registry.connections_with_started_transports.remove(&req.pc_id);
                 registry.explicit_transceivers.retain(|_, owner| *owner != req.pc_id);
                 registry.pc_ids.remove(&req.pc_id);
                 registry.pcs.remove(&req.pc_id)
@@ -1680,6 +1687,41 @@ async fn wire_data_channel_events(state: &Arc<State>, channel_id: u64, dc: &Arc<
     .await;
 }
 
+/// The backend starts the transports in the background, and only stores the remote ICE credentials then. It takes an
+/// offer that arrives earlier for an ICE restart, and would overwrite the credentials of an answer that does.
+async fn wait_for_remote_ice_credentials(state: &Arc<State>, pc_id: u64, pc: &RTCPeerConnection) {
+    if pc.current_remote_description().await.is_none() {
+        return;
+    }
+    let ice_connection_state = {
+        let registry = state.registry.lock().await;
+        if !registry.connections_with_started_transports.contains(&pc_id) {
+            return;
+        }
+        registry.ice_connection_states.get(&pc_id).cloned()
+    };
+    if let Some(mut ice_connection_state) = ice_connection_state {
+        let _ = ice_connection_state
+            .wait_for(|state| *state != RTCIceConnectionState::New)
+            .await;
+    }
+}
+
+/// The backend accepts such a description, but then can't start the transports.
+fn has_empty_ice_credentials(description: &RTCSessionDescription) -> bool {
+    description.unmarshal().is_ok_and(|parsed| {
+        parsed
+            .media_descriptions
+            .iter()
+            .flat_map(|media| &media.attributes)
+            .chain(&parsed.attributes)
+            .any(|attribute| {
+                matches!(attribute.key.as_str(), "ice-ufrag" | "ice-pwd")
+                    && attribute.value.as_deref().is_none_or(str::is_empty)
+            })
+    })
+}
+
 async fn apply_description(
     state: &Arc<State>,
     pc_id: u64,
@@ -1710,10 +1752,14 @@ async fn apply_description(
     let Some(desc) = parsed else {
         return Some("could not parse SDP".to_string());
     };
+    if !is_local && has_empty_ice_credentials(&desc) {
+        return Some("the ICE credentials are empty".to_string());
+    }
     let result = if is_local {
         pc.set_local_description(desc).await
     } else {
         use webrtc::rtp_transceiver::rtp_transceiver_direction::RTCRtpTransceiverDirection as Direction;
+        wait_for_remote_ice_credentials(state, pc_id, &pc).await;
         let unassociated: Vec<_> = if sdp_type == "offer" {
             let registry = state.registry.lock().await;
             registry
@@ -1732,7 +1778,12 @@ async fn apply_description(
         for (t, _) in &unassociated {
             t.set_direction(Direction::Inactive).await;
         }
+        let starts_transports = pc.current_remote_description().await.is_none();
         let result = pc.set_remote_description(desc).await;
+        if result.is_ok() && starts_transports {
+            let mut registry = state.registry.lock().await;
+            registry.connections_with_started_transports.insert(pc_id);
+        }
         for (t, direction) in unassociated {
             t.set_direction(direction).await;
         }
@@ -1908,7 +1959,11 @@ fn parse_session_description(sdp_type: &str, sdp: String) -> Option<RTCSessionDe
     }
 }
 
-fn wire_pc_events(state: &Arc<State>, pc_id: u64, pc: &Arc<RTCPeerConnection>) {
+fn wire_pc_events(
+    state: &Arc<State>,
+    pc_id: u64,
+    pc: &Arc<RTCPeerConnection>,
+) -> watch::Receiver<RTCIceConnectionState> {
     let writer = state.writer.clone();
     pc.on_peer_connection_state_change(Box::new(move |s| {
         let writer = writer.clone();
@@ -1936,7 +1991,9 @@ fn wire_pc_events(state: &Arc<State>, pc_id: u64, pc: &Arc<RTCPeerConnection>) {
     }));
 
     let writer = state.writer.clone();
+    let (ice_connection_state_sender, ice_connection_state) = watch::channel(RTCIceConnectionState::New);
     pc.on_ice_connection_state_change(Box::new(move |s| {
+        ice_connection_state_sender.send_replace(s);
         let writer = writer.clone();
         Box::pin(async move {
             let _ = writer.post(Client::OnIceConnectionState {
@@ -2163,6 +2220,7 @@ fn wire_pc_events(state: &Arc<State>, pc_id: u64, pc: &Arc<RTCPeerConnection>) {
             registry.data_channels.insert(channel_id, dc);
         })
     }));
+    ice_connection_state
 }
 
 /// Asks the sender of a received video track for a key frame.
@@ -2742,6 +2800,128 @@ mod tests {
         assert_eq!(extension.as_deref(), Some(mid.unwrap().as_bytes()));
 
         local.close().await.unwrap();
+        remote.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_offer_right_after_the_first_negotiation_does_not_restart_ice() {
+        use webrtc::rtp_transceiver::rtp_codec::RTPCodecType;
+
+        fn ice_ufrag(sdp: &str) -> String {
+            let line = sdp.lines().find(|line| line.starts_with("a=ice-ufrag:"));
+            line.unwrap().to_owned()
+        }
+
+        let (state, _renderer) = new_state(NetworkAccess::Allowed);
+        command(
+            &state,
+            Server::CreatePeerConnection {
+                pc_id: 1,
+                configuration: CONFIG.to_owned().into(),
+            },
+        )
+        .await;
+        let local = find_pc(&state, 1).await.unwrap();
+
+        // The backend runs this handler and the start of the transports one after the other.
+        let (entered_sender, mut entered) = tokio::sync::mpsc::unbounded_channel();
+        let (release, released) = watch::channel(false);
+        local.on_negotiation_needed(Box::new(move || {
+            let _ = entered_sender.send(());
+            let mut released = released.clone();
+            Box::pin(async move {
+                let _ = released.wait_for(|released| *released).await;
+            })
+        }));
+        local
+            .add_transceiver_from_kind(RTPCodecType::Audio, None)
+            .await
+            .unwrap();
+        entered.recv().await.unwrap();
+
+        let remote = crate::peer::build_default_api()
+            .unwrap()
+            .new_peer_connection(RTCConfiguration::default())
+            .await
+            .unwrap();
+        remote
+            .add_transceiver_from_kind(RTPCodecType::Audio, None)
+            .await
+            .unwrap();
+        let offer = remote.create_offer(None).await.unwrap();
+        let mut gathered = remote.gathering_complete_promise().await;
+        remote.set_local_description(offer).await.unwrap();
+        let _ = gathered.recv().await;
+        let offer = remote.local_description().await.unwrap().sdp;
+        assert_eq!(apply_description(&state, 1, "offer", offer, false).await, None);
+        let answer = local.create_answer(None).await.unwrap();
+        let first_ufrag = ice_ufrag(&answer.sdp);
+        let mut gathered = local.gathering_complete_promise().await;
+        local.set_local_description(answer).await.unwrap();
+        let _ = gathered.recv().await;
+        remote
+            .set_remote_description(local.local_description().await.unwrap())
+            .await
+            .unwrap();
+
+        let offer = remote.create_offer(None).await.unwrap();
+        remote.set_local_description(offer).await.unwrap();
+        let offer = remote.local_description().await.unwrap().sdp;
+        let second = apply_description(&state, 1, "offer", offer, false);
+        let release_later = async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            release.send_replace(true);
+        };
+        let (error, ()) = tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(second, release_later) })
+            .await
+            .expect("the second offer was never applied");
+        assert_eq!(error, None);
+        let answer = local.create_answer(None).await.unwrap();
+        assert_eq!(ice_ufrag(&answer.sdp), first_ufrag);
+
+        local.close().await.unwrap();
+        remote.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn empty_ice_credentials_are_rejected() {
+        use webrtc::rtp_transceiver::rtp_codec::RTPCodecType;
+
+        let (state, _renderer) = new_state(NetworkAccess::Allowed);
+        command(
+            &state,
+            Server::CreatePeerConnection {
+                pc_id: 1,
+                configuration: CONFIG.to_owned().into(),
+            },
+        )
+        .await;
+        let remote = crate::peer::build_default_api()
+            .unwrap()
+            .new_peer_connection(RTCConfiguration::default())
+            .await
+            .unwrap();
+        remote
+            .add_transceiver_from_kind(RTPCodecType::Audio, None)
+            .await
+            .unwrap();
+        let offer = remote.create_offer(None).await.unwrap().sdp;
+
+        for (name, replacement) in [
+            ("a=ice-ufrag:", "a=ice-ufrag:"),
+            ("a=ice-pwd:", "a=ice-pwd:"),
+            ("a=ice-ufrag:", "a= ice-ufrag: "),
+        ] {
+            let offer: String = offer
+                .lines()
+                .map(|line| if line.starts_with(name) { replacement } else { line })
+                .flat_map(|line| [line, "\r\n"])
+                .collect();
+            assert!(apply_description(&state, 1, "offer", offer, false).await.is_some());
+        }
+        assert_eq!(apply_description(&state, 1, "offer", offer, false).await, None);
+
+        find_pc(&state, 1).await.unwrap().close().await.unwrap();
         remote.close().await.unwrap();
     }
 
