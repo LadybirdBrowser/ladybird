@@ -1,6 +1,6 @@
 PRESERVED: assigned slottable display none -> contents | fixture ancestor
 PRESERVED: assigned slottable display none -> contents | distant sibling
-RECREATED: assigned slottable display none -> contents | shadow host
+PRESERVED: assigned slottable display none -> contents | shadow host
 RECREATED: assigned slottable display none -> contents | shadow container
 RECREATED: assigned slottable display none -> contents | preceding flat-tree sibling
 RECREATED: assigned slottable display none -> contents | preceding sibling descendant
@@ -8,7 +8,7 @@ ABSENT: assigned slottable display none -> contents | target
 CREATED: assigned slottable display none -> contents | target descendant
 RECREATED: assigned slottable display none -> contents | following flat-tree sibling
 RECREATED: assigned slottable display none -> contents | following sibling descendant
-STATS: assigned slottable display none -> contents | rebuilt [BlockContainer<DIV>#fixture]
+STATS: assigned slottable display none -> contents | rebuilt [BlockContainer<DIV>#shadow-host]
 PASS: assigned slottable display none -> contents | incremental tree matches full rebuild
 PRESERVED: assigned slottable display contents -> flex | fixture ancestor
 PRESERVED: assigned slottable display contents -> flex | distant sibling

@@ -1,0 +1,39 @@
+slotted element
+at first: 20
+emptied: 0
+text appended: 20
+text made white space: 0
+text made visible: 20
+two blocks: 40
+one block: 20
+child of slotted element
+at first: 20
+emptied: 0
+text appended: 20
+text made white space: 0
+text made visible: 20
+two blocks: 40
+one block: 20
+element slotted twice
+at first: 20
+emptied: 0
+text appended: 20
+text made white space: 0
+text made visible: 20
+two blocks: 40
+one block: 20
+pseudo-elements
+at first: 0
+::before added: 20
+::before removed: 0
+moveBefore()
+at first: 20
+moved in: 40
+moved out: 20
+details element
+at first: 60
+one block: 40
+removal before a font arrives
+at first: 20
+emptied: 0
+font arrived: 0
