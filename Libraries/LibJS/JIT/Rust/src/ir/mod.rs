@@ -1516,6 +1516,10 @@ define_ops! {
         /// room for, as a `Repr::Int32`: 0 without storage, and at most
         /// `i32::MAX`.
         LoadElementsCapacity,
+        /// The ordinary element of the object at input 0 at the index in input 1, or the empty value
+        /// for a hole or an index outside the storage capacity. For shared storage the index must already
+        /// be below the length, since a truncation can leave elements in that storage.
+        LoadElementOrEmpty,
         /// Stores the tagged input 2 as the element of the object at the
         /// `Repr::Pointer` input 0 at the `Repr::Int32` index input 1, which is
         /// its number of elements and below their capacity, and counts the

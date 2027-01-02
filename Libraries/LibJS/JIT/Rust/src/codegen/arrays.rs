@@ -229,29 +229,17 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// `LoadElementsCapacity`: the capacity of packed or holey indexed
     /// storage, and 0 without storage.
     pub(in crate::codegen) fn emit_load_elements_capacity(&mut self, node: NodeId) {
-        let (object, output, elements) = (self.input(node, 0), self.output(node), self.temp(node, 0));
+        let (object, output) = (self.input(node, 0), self.output(node));
         let layout = self.runtime.layout;
-        let none = self.masm.new_label();
         let done = self.masm.new_label();
+        // Without storage the pointer is already the zero-extended capacity of zero.
         self.masm
-            .load64(elements, &Address::new(object, layout.object_indexed_elements as i32));
-        self.masm.branch_test64(Condition::Zero, elements, u64::MAX, none);
+            .load64(output, &Address::new(object, layout.object_indexed_elements as i32));
+        self.masm.branch_test64(Condition::Zero, output, u64::MAX, done);
         // NB: The runtime allocates no storage whose capacity is not an int32.
         self.masm
-            .load32(output, &Address::new(elements, layout.indexed_elements_capacity));
+            .load32(output, &Address::new(output, layout.indexed_elements_capacity));
         self.masm.bind(done);
-        self.deferred_missing_elements.push((node, none, done));
-    }
-
-    /// The capacities of objects without storage, which few arrays that code
-    /// reads elements of are.
-    pub(super) fn emit_deferred_missing_elements(&mut self) {
-        for (node, none, done) in self.deferred_missing_elements.take() {
-            self.annotate(super::CodeAnnotation::Deferred(node));
-            self.masm.bind(none);
-            self.masm.move_imm32(self.output(node), 0);
-            self.masm.jump(done);
-        }
     }
 
     /// `AppendElement`: stores the value at the index of the object's
