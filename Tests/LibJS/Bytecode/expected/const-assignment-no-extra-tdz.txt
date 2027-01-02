@@ -1,10 +1,9 @@
-$4521e9ab const-assignment-no-extra-tdz.js:5:1
+$b444ae56 const-assignment-no-extra-tdz.js:5:1
   Registers: 7
   Blocks:    4
   Locals:    e~0
   Constants:
     [0] = Undefined
-    [1] = <Empty>
 
 block0:
   [   0] Enter
@@ -19,11 +18,10 @@ block1:
 block2:
   [  1b] Catch value_feedback:1, dst:reg6
   [  1f] Mov dst:reg5, src:Undefined
-  [  22] Mov dst:e~0, src:<Empty>
-  [  25] Mov dst:e~0, src:reg6
+  [  22] Mov dst:e~0, src:reg6
 
 block3:
-  [  28] End value:reg5
+  [  25] End value:reg5
 
 Exception handlers:
   [   7 ..   1b] => handler block2

@@ -13,14 +13,13 @@ block0:
   [  18] End value:reg5
 
 
-f$0fdb6233 async-await-in-try-catch.js:2:5
+f$1f56a500 async-await-in-try-catch.js:2:5
   Registers: 6
   Blocks:    7
   Locals:    e~0
   Constants:
     [0] = Int32(1)
-    [1] = <Empty>
-    [2] = Undefined
+    [1] = Undefined
 
 block0:
   [   0] Enter
@@ -43,11 +42,10 @@ block4:
 block5:
   [  21] Catch value_feedback:0, dst:reg5
   [  25] SetLexicalEnvironment environment:reg4
-  [  27] Mov dst:e~0, src:<Empty>
-  [  2a] Mov dst:e~0, src:reg5
+  [  27] Mov dst:e~0, src:reg5
 
 block6:
-  [  2d] End value:Undefined
+  [  2a] End value:Undefined
 
 Exception handlers:
   [   3 ..   21] => handler block5
