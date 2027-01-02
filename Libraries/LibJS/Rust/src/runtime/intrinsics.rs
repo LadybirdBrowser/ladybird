@@ -273,6 +273,7 @@ define_intrinsics! {
 
     data_property_descriptor_shape: NullableMember<Shape>,
     accessor_property_descriptor_shape: NullableMember<Shape>,
+    proxy_revocable_shape: NullableMember<Shape>,
     promise_with_resolvers_shape: NullableMember<Shape>,
     promise_fulfilled_result_shape: NullableMember<Shape>,
     promise_rejected_result_shape: NullableMember<Shape>,
@@ -1689,6 +1690,10 @@ impl Intrinsics {
 
     pub(super) fn accessor_property_descriptor_shape_if_made(&self) -> Option<Gc<Shape>> {
         self.accessor_property_descriptor_shape.get()
+    }
+
+    pub(super) fn proxy_revocable_shape(&self, vm: &Vm) -> Gc<Shape> {
+        self.ordinary_object_shape(vm, &self.proxy_revocable_shape, &[&NAMES.proxy, &NAMES.revoke])
     }
 
     pub(super) fn promise_with_resolvers_shape(&self, vm: &Vm) -> Gc<Shape> {

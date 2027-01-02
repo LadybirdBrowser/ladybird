@@ -9,8 +9,7 @@ use crate::layout::cell::Gc;
 use crate::layout::member::NullableMember;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::common_property_names::NAMES;
-use crate::runtime::completion::{Must, ThrowCompletionOr};
+use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
@@ -102,17 +101,11 @@ impl ProxyConstructor {
         );
 
         // 5. Let result be OrdinaryObjectCreate(%Object.prototype%).
-        let result = Object::create(vm, realm, Some(realm.object_prototype()));
+        let result = Object::create_with_premade_shape(vm, realm.intrinsics().proxy_revocable_shape(vm));
 
         // 6. Perform ! CreateDataPropertyOrThrow(result, "proxy", p).
-        result
-            .create_data_property_or_throw(vm, &NAMES.proxy, Value::from_object(proxy))
-            .must();
-
         // 7. Perform ! CreateDataPropertyOrThrow(result, "revoke", revoker).
-        result
-            .create_data_property_or_throw(vm, &NAMES.revoke, Value::from_object(revoker))
-            .must();
+        result.initialize_direct_values(&[Value::from_object(proxy), Value::from_object(revoker)]);
 
         // 8. Return result.
         Ok(Value::from_object(result))
