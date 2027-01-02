@@ -16,8 +16,10 @@ use crate::css::style::document_style::{
     script_has_matched_dark_color_scheme, set_script_has_matched_dark_color_scheme,
 };
 use crate::css::style::scope_sheets::{preferred_css_style_sheet_set_name, set_preferred_css_style_sheet_set_name};
+use crate::css::style::sheet_input::host_of;
 use crate::dom::bindings::{may_run_script_and_node, node};
-use crate::dom::cssom_view::viewport_scroll_offset;
+use crate::dom::cssom_view::{viewport_rect, viewport_scroll_offset};
+use crate::dom::document::{UpdateLayoutReason, update_layout};
 use crate::dom::loaded_page::set_frozen_base_url;
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::*;
@@ -68,6 +70,9 @@ pub struct DocumentHead {
     /// If the window has another size once the page is back, the page hears of it.
     #[snapshot("viewport sizes that the page knows")]
     pub viewport_sizes_that_page_knows: Option<ViewportSizes>,
+    /// The size that the styles are for, as raw CSS pixels. A hidden page may not have been told of it yet.
+    #[snapshot("viewport size")]
+    pub viewport_size: (i32, i32),
     #[snapshot("script has matched a dark color scheme")]
     pub script_has_matched_dark_color_scheme: bool,
     /// https://drafts.csswg.org/cssom/#preferred-css-style-sheet-set-name
@@ -79,6 +84,7 @@ impl DocumentHead {
     pub fn of(cx: impl OnMainThread, document: &NodeCell) -> Self {
         let document = node(cx, document);
         let core = document.document_core();
+        let viewport = viewport_rect(document);
         Self {
             url: core.url.get().as_str().to_owned(),
             content_type: core.content_type().to_fly_string(),
@@ -96,6 +102,7 @@ impl DocumentHead {
             frozen_base_url: core.frozen_base_url.get().map(|url| url.as_str().to_owned()),
             is_hidden: core.is_hidden(),
             viewport_sizes_that_page_knows: DocumentVisualViewport::of(cx, document.cell()).last_sizes(),
+            viewport_size: (viewport.width.raw_value(), viewport.height.raw_value()),
             script_has_matched_dark_color_scheme: script_has_matched_dark_color_scheme(document),
             preferred_css_style_sheet_set_name: preferred_css_style_sheet_set_name(document),
         }
@@ -217,6 +224,15 @@ fn start_time_on_clock(start_time: f64, saved_at: MonotonicClock, now: Monotonic
     let by_the_wall = start_time - saved_at.unix_epoch + now.unix_epoch;
     let as_if_no_time_had_passed = now.now - (saved_at.now - start_time);
     by_the_wall.min(as_if_no_time_had_passed)
+}
+
+/// Gives the elements of a loaded page the styles and the boxes that they had, before anything happens to the page.
+pub fn lay_out_loaded_page(cx: impl OnMainThread, document: &NodeCell) {
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
+    let style_computer = &host_of(document).engine_memo().style_computer;
+    style_computer.while_styles_come_back(|| {
+        update_layout(&mut main_thread, document, UpdateLayoutReason::PageSnapshot);
+    });
 }
 
 /// Whether the page is not where it starts out. No file has how far it is scrolled.

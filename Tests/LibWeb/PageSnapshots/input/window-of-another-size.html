@@ -3,20 +3,33 @@
     <head>
         <meta charset="utf-8" />
         <title>A window of another size</title>
+        <style>
+            p {
+                transition: opacity 50ms;
+            }
+            @media (max-width: 600px) {
+                p {
+                    opacity: 0;
+                }
+            }
+        </style>
     </head>
     <body>
+        <p>Fades out in a small window</p>
         <script>
             // The window gets another size while the page is in its file.
             const heard = [];
             document.addEventListener("freeze", () => internals.resizeWindow(500, 400));
             addEventListener("resize", () => heard.push(`window: ${innerWidth}x${innerHeight}`));
+            addEventListener("transitionend", ({ propertyName }) => heard.push(`transition: ${propertyName}`));
             document.addEventListener("resume", () => {
                 visualViewport.addEventListener("resize", () =>
                     heard.push(`visual viewport: ${visualViewport.width}x${visualViewport.height}`)
                 );
             });
+            // A page that no frame has shown yet takes the new size at once, and would fade out before it is saved.
             function isReadyFor(step) {
-                return step !== "later" || heard.length >= 2;
+                return step === "later" ? heard.length >= 3 : internals.hasCompletedInitialPaint;
             }
             function later() {
                 return heard;

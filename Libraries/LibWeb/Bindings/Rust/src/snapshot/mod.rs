@@ -48,6 +48,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::collections::HashSet;
 
+use libcompositing_rust::css_pixels::FfiCssPixelSize;
 use libgc_api::capi;
 use libjs_rust::api::snapshot::{
     self, Embedder, EmbedderWithPage, HiddenObject, KindsInHostDefined, MayBeMade, RealmLoader, RealmWriter, header,
@@ -107,6 +108,7 @@ struct PageLoader<'a> {
     trees: RefCell<Vec<nodes::TreeToPutTogether>>,
     steps_of_stages: [RefCell<Vec<StepsOfStage>>; Stage::COUNT],
     stage: Cell<Option<Stage>>,
+    viewport_size_of_styles: Cell<FfiCssPixelSize>,
     was_under_way: UnderWay,
 }
 
@@ -170,7 +172,9 @@ impl<'a> PageLoader<'a> {
             self.run_stage(stage)?;
         }
         refuse_what_loading_made_happen(self.vm, &self.was_under_way)?;
-        self.run_stage(Stage::OnceLoaded)
+        self.run_stage(Stage::OnceLoaded)?;
+        document::lay_out(self);
+        Ok(())
     }
 }
 
@@ -469,6 +473,7 @@ fn load_page(vm: &Vm, document: &CppDocument, file: &[u8]) -> Result<(), Refusal
             trees: RefCell::default(),
             steps_of_stages: [const { RefCell::new(Vec::new()) }; Stage::COUNT],
             stage: Cell::new(None),
+            viewport_size_of_styles: Cell::default(),
             was_under_way: UnderWay::now(vm),
         };
         let embedder = EmbedderWithPage {

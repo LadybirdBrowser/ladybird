@@ -1,1 +1,1 @@
-later: ["window: 500x400","visual viewport: 500x400"]
+later: ["window: 500x400","visual viewport: 500x400","transition: opacity"]
