@@ -75,6 +75,46 @@ impl LiteralAlternativeSearch {
             input.find_in_class(start, end, &self.first_code_units, false)
         }
     }
+
+    fn match_at<I: vm::Input>(&self, input: I, pos: usize) -> Option<MatchPair> {
+        let first = input.code_unit(pos);
+        // Alternatives are tried in source order. Many are just one code unit long.
+        for alt in &self.literals {
+            if alt[0] == first && (alt.len() == 1 || input.matches_u16_at(pos, alt)) {
+                return Some(MatchPair {
+                    start: pos,
+                    end: pos + alt.len(),
+                });
+            }
+        }
+        None
+    }
+
+    /// Case-sensitive matches with several possible first code units.
+    fn find_all<I: vm::Input>(&self, input: I, mut start: usize, sink: &mut impl MatchSink) {
+        let Some(last) = input.len().checked_sub(self.shortest) else {
+            return;
+        };
+        while start <= last
+            && let Some((block, mut candidates)) = input.find_block_in_class(start, &self.first_code_units)
+        {
+            // Use all the possible starts that the class lookup found. An earlier match
+            // can cover later starts in this block and even run into the next one.
+            while candidates != 0 {
+                let pos = block + candidates.trailing_zeros() as usize;
+                candidates &= candidates - 1;
+                if pos >= start
+                    && let Some(found) = self.match_at(input, pos)
+                {
+                    if !sink.push(found) {
+                        return;
+                    }
+                    start = found.end;
+                }
+            }
+            start = (block + 16).max(start);
+        }
+    }
 }
 
 impl LiteralFastPath {
@@ -95,6 +135,9 @@ impl LiteralFastPath {
             Self::WordBoundaryLiteral(needle) => vm::find_all_from(start, len, sink, |pos| {
                 Regex::word_boundary_literal_search(input, pos, needle, flags)
             }),
+            Self::Alternatives(alternatives) if !flags.ignore_case && alternatives.first_code_units.len() > 1 => {
+                alternatives.find_all(input, start, sink);
+            }
             Self::Alternatives(alternatives) => vm::find_all_from(start, len, sink, |pos| {
                 Regex::literal_alt_search(input, pos, alternatives, flags)
             }),
@@ -402,15 +445,8 @@ impl Regex {
         let mut pos = start;
         while pos < end {
             pos = alternatives.find_start(input, pos, end)?;
-            let first_ch = input.code_unit(pos);
-            for alt in &alternatives.literals {
-                // NB: Many alternatives are one code unit long, such as those of /\r\n|\r|\n/.
-                if alt[0] == first_ch && (alt.len() == 1 || input.matches_u16_at(pos, alt)) {
-                    return Some(MatchPair {
-                        start: pos,
-                        end: pos + alt.len(),
-                    });
-                }
+            if let Some(found) = alternatives.match_at(input, pos) {
+                return Some(found);
             }
             pos += 1;
         }
@@ -620,6 +656,36 @@ mod tests {
                 Some([offset + 3, offset + 6])
             );
         }
+    }
+
+    #[test]
+    fn literal_alternation_skips_overlapping_starts_across_blocks() {
+        let regex = Regex::compile("abc|ab|bc|b", Flags::default(), |_| ()).unwrap();
+        for padding in 0..40 {
+            let input = format!("b{}abcbab", ".".repeat(padding));
+            let utf16: Vec<_> = input.encode_utf16().collect();
+            let mut matches = Vec::new();
+            regex.find_all_latin1(input.as_bytes(), 1, &mut matches).unwrap();
+            let start = 1 + padding;
+            let offsets: Vec<_> = matches.iter().map(|m| (m.start(), m.end())).collect();
+            assert_eq!(
+                offsets,
+                [(start, start + 3), (start + 3, start + 4), (start + 4, start + 6)]
+            );
+            let mut wide_matches = Vec::new();
+            regex.find_all(&utf16, 1, &mut wide_matches).unwrap();
+            assert_eq!(matches, wide_matches);
+        }
+    }
+
+    #[test]
+    fn literal_alternation_matches_non_ascii_starts_in_the_last_block() {
+        let regex = Regex::compile("日月|☃", Flags::default(), |_| ()).unwrap();
+        let input: Vec<_> = "..................日☃日月☃".encode_utf16().collect();
+        let mut matches = Vec::new();
+        regex.find_all(&input, 0, &mut matches).unwrap();
+        let offsets: Vec<_> = matches.iter().map(|m| (m.start(), m.end())).collect();
+        assert_eq!(offsets, [(19, 20), (20, 22), (22, 23)]);
     }
 
     #[test]

@@ -391,10 +391,21 @@ impl CharRanges {
     /// The first code unit that matches the class.
     #[inline(always)]
     pub(crate) fn find<T: Copy + Into<u16>>(&self, units: &[T], negated: bool) -> Option<usize> {
-        let Some(last) = units.len().checked_sub(16) else {
+        if units.len() < 16 {
             return units
                 .iter()
                 .position(|&unit| self.contains(u32::from(unit.into())) != negated);
+        }
+        self.find_block(units, negated)
+            .map(|(offset, mask)| offset + mask.trailing_zeros() as usize)
+    }
+
+    /// A block with the first match and the mask of all matches in it.
+    #[inline(always)]
+    pub(crate) fn find_block<T: Copy + Into<u16>>(&self, units: &[T], negated: bool) -> Option<(usize, u16)> {
+        let Some(last) = units.len().checked_sub(16) else {
+            let hits = self.matches_at_start(units, negated);
+            return (hits != 0).then_some((0, hits));
         };
         let mut offset = 0;
         loop {
@@ -402,7 +413,7 @@ impl CharRanges {
             let block = units[offset..].first_chunk().expect("the offset is at most len - 16");
             let matches = self.matches_in_block(block, negated);
             if matches != 0 {
-                return Some(offset + matches.trailing_zeros() as usize);
+                return Some((offset, matches));
             }
             if offset == last {
                 return None;
