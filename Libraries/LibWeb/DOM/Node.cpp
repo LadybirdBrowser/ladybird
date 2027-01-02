@@ -609,10 +609,11 @@ void Node::set_needs_layout_tree_update(bool value, SetNeedsLayoutTreeUpdateReas
         if (auto* node = is_svg_element() ? this : parent(); node && node->is_svg_element())
             RustFFI::rust_svg_rebuild_resource_boxes(node);
 
-        // If this is an element with display: contents, we need to propagate the layout tree update to the parent.
+        // If this is an element with display: contents, we need to propagate the layout tree update to its parent in
+        // the flat tree, which is the slot for a slotted element.
         if (auto* element = as_if<Element>(*this)) {
             if (element->has_style() && CSS::display_from_ffi_display(element->style_group<CSS::ComputedValues::BoxValues>()->display).is_contents()) {
-                if (auto parent_element = element->parent_or_shadow_host_element()) {
+                if (auto* parent_element = element->flat_tree_parent_element()) {
                     // NB: The texts of the element render in the parent's box, which is built again for them.
                     parent_element->set_needs_layout_tree_update(true, reason == SetNeedsLayoutTreeUpdateReason::StyleRebuild ? SetNeedsLayoutTreeUpdateReason::StyleChange : reason);
                 }
@@ -1575,6 +1576,12 @@ public:
         case RustFFI::TopLayerStep::RenderedInTopLayerChanged: {
             // NB: libweb_rust has told the style mirror of the move before this, see Rust/src/dom/top_layer.rs.
             auto& element = as<Element>(*node);
+            // The children of a "display: contents" element get boxes inside its own box in the top layer. So they
+            // leave the box of an ancestor, which the layout tree build couldn't find from an element without a box.
+            if (element.rendered_in_top_layer() && element.has_display_contents()) {
+                if (auto* parent_element = element.flat_tree_parent_element())
+                    parent_element->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::TopLayerMembershipChange);
+            }
             // NB: Changing the top layer boundary moves ancestor state even when focus and the pointer stay put.
             CSS::Invalidation::invalidate_style_after_subtree_place_changed(element, element.flat_tree_parent());
             return false;
