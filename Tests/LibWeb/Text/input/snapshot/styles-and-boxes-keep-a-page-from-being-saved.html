@@ -19,6 +19,14 @@
         element.remove();
     };
 
+    const anchorWithBoxAbove = top => {
+        const anchor = elementWithStyle(`position: fixed; top: ${top}; height: 20px; anchor-name: --anchor`);
+        const box = elementWithStyle(
+            "position: fixed; height: 60px; position-anchor: --anchor; position-area: top; position-try-fallbacks: flip-block"
+        );
+        return { anchor, box };
+    };
+
     // Each makes elements that are in the document for a while and returns what happens to them as the page is frozen.
     const pages = {
         "a transition that no frame has shown": () => {
@@ -42,6 +50,17 @@
         },
         "an element with an intrinsic size that it does not remember": () => {
             elementWithStyle("contain-intrinsic-size: 50px; height: 100px");
+        },
+        "a box that stays at its fallback position": () => {
+            const { anchor } = anchorWithBoxAbove("0px");
+            return () => (anchor.style.top = "100px");
+        },
+        "a box that leaves from its fallback position": () => {
+            const { box } = anchorWithBoxAbove("0px");
+            return () => box.remove();
+        },
+        "a box with a fallback position that it does not need": () => {
+            anchorWithBoxAbove("100px");
         },
     };
 

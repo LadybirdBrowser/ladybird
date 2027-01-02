@@ -256,6 +256,15 @@ pub fn has_last_remembered_size(cx: impl OnMainThread, document: &NodeCell) -> b
     })
 }
 
+/// Whether a box is at a fallback position, where it stays even if its base styles would fit again.
+pub fn has_box_at_fallback_position(cx: impl OnMainThread, document: &NodeCell) -> bool {
+    host_if_made(node(cx, document)).is_some_and(|host| {
+        host.ask(forced_read(), |state| {
+            state.arena_mut().has_box_at_fallback_position_option()
+        })
+    })
+}
+
 /// Whether style has values of random(), which it would draw anew.
 pub fn has_random_style(cx: impl OnMainThread, document: &NodeCell) -> bool {
     let document = node(cx, document);
