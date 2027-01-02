@@ -31,6 +31,7 @@ use super::element_core::ELEMENT_EXTRA_CONTAINED_IN_TOP_LAYER;
 use super::element_core::ELEMENT_EXTRA_IN_TOP_LAYER;
 use super::element_core::ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER;
 use super::layout_invalidation::LayoutTreeUpdateReason;
+use super::layout_invalidation::has_display_contents;
 use super::layout_invalidation::set_needs_layout_tree_update;
 use super::node_ref::NodeRef;
 use super::rare_extras::ensure_rare_extras;
@@ -41,6 +42,7 @@ use crate::css::element_states::{is_being_activated, set_node_and_ancestors_bein
 use crate::css::state_invalidation::invalidate_after_subtree_place_changed;
 use crate::css::style::element_facts;
 use crate::dom::queries::flat_tree_parent;
+use crate::html::offset_parent::flat_tree_parent_element;
 use crate::stage::MainThread;
 
 /// The top layer, the pending top layer removals and the pending membership changes of a document.
@@ -187,6 +189,14 @@ pub(crate) fn is_in_top_layer(element: NodeRef) -> bool {
 fn set_rendered_in_top_layer(main_thread: &mut MainThread<'_>, element: NodeRef, rendered_in_top_layer: bool) {
     if has_flag(element, ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER) == rendered_in_top_layer {
         return;
+    }
+    // The children of a "display: contents" element get boxes inside its own box in the top layer. So they leave the
+    // box of an ancestor, which the layout tree build couldn't find from an element without a box.
+    if rendered_in_top_layer
+        && has_display_contents(main_thread, element)
+        && let Some(parent) = flat_tree_parent_element(element)
+    {
+        set_needs_layout_tree_update(main_thread, parent, LayoutTreeUpdateReason::TopLayerMembershipChange);
     }
     set_flag(element, ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER, rendered_in_top_layer);
     // NB: The top layer is one of the few element facts the tree build reads that moves during the element's lifetime,

@@ -1,0 +1,15 @@
+popover, at first: 20 0
+popover, shown: 0 20
+popover, hidden: 20 0
+popover, ::before, at first: 40 0
+popover, ::before, shown: 0 40
+popover, ::before, hidden: 40 0
+modal dialog, at first: 20 0
+modal dialog, shown: 0 20
+modal dialog, hidden: 20 0
+in contents, at first: 40 0
+in contents, shown: 20 20
+in contents, hidden: 40 0
+text, at first: 20 0
+text, shown: 0 20
+text, hidden: 20 0
