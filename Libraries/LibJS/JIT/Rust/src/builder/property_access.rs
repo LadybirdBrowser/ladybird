@@ -573,9 +573,16 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
 
     /// Whether `entries` all call one accessor function, which code may check for.
     fn calls_known_accessor(&self, entries: &[CacheEntry]) -> bool {
-        let function_of = |entry: &CacheEntry| entry.accessor_function.map(|accessor| accessor.function);
-        let function = function_of(&entries[0]);
-        self.may_speculate(ExitKind::UnexpectedValue) && entries.iter().all(|entry| function_of(entry) == function)
+        let Some(first) = entries[0].accessor_function else {
+            return false;
+        };
+        // One shape and offset can hold a different closure on each object.
+        self.may_speculate(ExitKind::UnexpectedValue)
+            && entries.iter().all(|entry| {
+                entry
+                    .accessor_function
+                    .is_some_and(|accessor| !accessor.saw_different_getters && accessor.function == first.function)
+            })
     }
 
     /// The entries of the instruction's property cache if they all call the
@@ -601,17 +608,15 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     /// Whether `entries` all call the `part` of the same accessor property (at one offset of the receiver, or of one
     /// prototype) with the same function, which code may check for.
     fn call_one_checked_accessor(&self, entries: &[CacheEntry], part: AccessorPart) -> bool {
-        let first = entries[0];
-        let (Some(accessor), Some(location)) = (first.accessor_function, first.accessor_location(part)) else {
+        let Some(location) = entries[0].accessor_location(part) else {
             return false;
         };
-        let same_accessor = entries.iter().all(|entry| {
-            entry.holds_accessor
-                && entry.accessor_location(part) == Some(location)
-                && entry.accessor_function.map(|accessor| accessor.function) == Some(accessor.function)
-        });
-        let gates = [ExitKind::NotObject, ExitKind::BadShape, ExitKind::UnexpectedValue];
-        same_accessor && gates.into_iter().all(|kind| self.may_speculate(kind))
+        self.may_speculate(ExitKind::NotObject)
+            && self.may_speculate(ExitKind::BadShape)
+            && self.calls_known_accessor(entries)
+            && entries
+                .iter()
+                .all(|entry| entry.holds_accessor && entry.accessor_location(part) == Some(location))
     }
 
     /// The ECMAScript function `entries` all call as an accessor, if code may check for it and call it directly.

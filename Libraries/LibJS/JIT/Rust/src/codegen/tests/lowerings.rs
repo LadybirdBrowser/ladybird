@@ -3219,6 +3219,7 @@ fn run_direct_getter(
                 entry.holds_accessor = true;
                 entry.accessor_function = Some(AccessorFunctionSnapshot {
                     function,
+                    saw_different_getters: false,
                     intrinsic: None,
                     inline_executable: None,
                     native: Some(NativeCallTarget {
@@ -3805,6 +3806,7 @@ fn put_by_id_calls_native_setters_of_prototypes() {
     entry.holds_accessor = true;
     entry.accessor_function = Some(AccessorFunctionSnapshot {
         function: target.function,
+        saw_different_getters: false,
         intrinsic: None,
         inline_executable: None,
         native: Some(target),

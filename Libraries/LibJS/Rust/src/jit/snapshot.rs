@@ -685,6 +685,7 @@ impl SnapshotBuilder<'_> {
             let direct_call = self.method_direct_call(function.upcast::<Object>());
             AccessorFunctionSnapshot {
                 function: cell,
+                saw_different_getters: entry.saw_different_getters,
                 intrinsic: intrinsic_of(self.vm, Some(Value::from_object(function.upcast::<Object>()).as_cell())),
                 inline_executable: self
                     .inline_executable_index(Some(Value::from_object(function.upcast::<Object>()).as_cell()), caller),
