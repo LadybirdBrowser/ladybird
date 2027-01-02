@@ -471,11 +471,11 @@ const fn rgb(r: u8, g: u8, b: u8) -> Rgba {
 }
 
 pub fn accent_color(_dark: bool) -> Rgba {
-    rgb(61, 174, 233)
+    rgb(0, 117, 255)
 }
 
 fn accent_color_text(_dark: bool) -> Rgba {
-    rgb(0, 0, 0)
+    rgb(255, 255, 255)
 }
 
 fn active_text(dark: bool) -> Rgba {
@@ -2074,6 +2074,16 @@ mod tests {
             Some(rgb(255, 255, 255))
         );
         assert_eq!(system_color_for_keyword(keyword::CANVAS, true), Some(rgb(28, 28, 30)));
+        for dark in [false, true] {
+            assert_eq!(
+                system_color_for_keyword(keyword::ACCENTCOLOR, dark),
+                Some(rgb(0, 117, 255))
+            );
+            assert_eq!(
+                system_color_for_keyword(keyword::ACCENTCOLORTEXT, dark),
+                Some(rgb(255, 255, 255))
+            );
+        }
         assert_eq!(
             system_color_for_keyword(keyword::SCROLLBAR, false),
             Some(rgb(255, 255, 255))

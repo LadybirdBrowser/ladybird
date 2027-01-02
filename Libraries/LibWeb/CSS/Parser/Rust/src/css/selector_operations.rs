@@ -33,17 +33,18 @@ fn pseudo_class(pseudo_class: PseudoClassType, arguments: SelectorList) -> Simpl
     }))
 }
 
-fn scope_selector() -> CompiledSelector {
-    CompiledSelector::new(Box::new([CompoundSelector {
+pub(crate) fn where_pseudo_class(kind: PseudoClassType) -> SimpleSelector {
+    let argument = CompiledSelector::new(Box::new([CompoundSelector {
         combinator: Combinator::None,
         is_implicit_universal_anchor: false,
-        simple_selectors: smallvec::smallvec![pseudo_class(PseudoClassType::Scope, Box::new([]))],
-    }]))
+        simple_selectors: smallvec::smallvec![pseudo_class(kind, Box::new([]))],
+    }]));
+    pseudo_class(PseudoClassType::Where, Box::new([argument]))
 }
 
 /// `:where(:scope)`, which matches the scoping root and adds no specificity.
 pub(crate) fn scope_root_anchor() -> SimpleSelector {
-    pseudo_class(PseudoClassType::Where, Box::new([scope_selector()]))
+    where_pseudo_class(PseudoClassType::Scope)
 }
 
 pub fn scope_root_selector_list() -> SelectorList {
@@ -315,7 +316,7 @@ pub(crate) fn absolutize_selector_list(
     let replacement = if parent == StyleNestingParent::Style {
         pseudo_class(PseudoClassType::Is, parents.clone())
     } else {
-        pseudo_class(PseudoClassType::Where, Box::new([scope_selector()]))
+        where_pseudo_class(PseudoClassType::Scope)
     };
     Some(
         selectors

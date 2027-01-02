@@ -1,0 +1,80 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    input { block-size: 32px; }
+    .reset::-webkit-outer-spin-button, .reset::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+    .hide::-webkit-inner-spin-button { appearance: none; }
+    .prefixed::-webkit-inner-spin-button { -webkit-appearance: none; }
+    .outer::-webkit-outer-spin-button { display: none; }
+    .mixed::placeholder, .mixed::-webkit-search-cancel-button, .mixed::-webkit-inner-spin-button { display: none; }
+    .transparent::-webkit-inner-spin-button { opacity: 0; }
+    .invisible::-webkit-inner-spin-button { visibility: hidden; }
+    .margin::-webkit-inner-spin-button { margin-inline: 10px 20px; }
+    .short::-webkit-inner-spin-button { height: 10px; }
+    .native::-webkit-inner-spin-button { display: block; width: 40px; background: red; }
+    .custom::-webkit-inner-spin-button { appearance: none; width: 40px; background: red; }
+    .textfield { appearance: textfield; }
+</style>
+<input id="field" type="number" min="0" value="5">
+<script>
+    test(() => {
+        println(`inner: ${CSS.supports("selector(::-webkit-inner-spin-button)")}`);
+        println(`outer: ${CSS.supports("selector(::-webkit-outer-spin-button)")}`);
+        const wrapper = internals.getShadowRoot(field).firstElementChild;
+        const editor = wrapper.firstElementChild;
+        const stepper = wrapper.lastElementChild;
+        const button = stepper.querySelector("button");
+        const rect = element => element.getBoundingClientRect();
+        const close = (a, b) => Math.abs(a - b) < 0.05;
+        for (const mode of ["ltr", "rtl", "vertical-rl"]) {
+            const vertical = mode === "vertical-rl";
+            field.dir = mode === "rtl" ? "rtl" : "ltr";
+            field.style.writingMode = vertical ? mode : "horizontal-tb";
+            const size = element => vertical ? rect(element).height : rect(element).width;
+            for (const width of ["range", "auto", "180px"]) {
+                field.max = width === "range" ? "99999999" : "";
+                field.style.inlineSize = width === "range" ? "auto" : width;
+                const initial = size(field);
+                const room = size(editor);
+                const buttons = size(stepper);
+                const check = (name, extra, margin = 0) => {
+                    field.className = name;
+                    const delta = width === "range" ? extra : 0;
+                    const fits = close(size(field), initial + delta) && close(size(editor), room + delta - extra - margin);
+                    if (!fits || buttons <= 0)
+                        println(`wrong size: ${mode} ${width} ${name || "restored"}`);
+                };
+                for (const name of ["reset", "hide", "prefixed", "mixed", "textfield"])
+                    check(name, -buttons);
+                for (const name of ["outer", "transparent", "invisible"])
+                    check(name, 0);
+                check("margin", 0, 30);
+                if (!vertical) {
+                    check("native", 0);
+                    check("custom", 40 - buttons);
+                }
+                check("", 0);
+            }
+        }
+
+        field.style.writingMode = "horizontal-tb";
+        field.className = "short";
+        println(`height: ${rect(stepper).height}, button fits: ${rect(button).height <= 5}`);
+        field.className = "custom";
+        println(`custom: ${getComputedStyle(stepper).backgroundColor}, width: ${rect(stepper).width}`);
+        field.className = "";
+        const { x, y, width, height } = rect(button);
+        for (const name of ["outer", "hide", "mixed", "invisible", "transparent", "textfield", ""]) {
+            field.className = name;
+            field.value = "5";
+            field.getBoundingClientRect();
+            internals.mouseDown(x + width / 2, y + height / 2);
+            internals.mouseUp(x + width / 2, y + height / 2);
+            const click = field.value;
+            field.value = "5";
+            field.focus();
+            internals.sendKey(field, "Up");
+            println(`${name || "restored"}: click ${click}, ArrowUp ${field.value}`);
+        }
+    });
+</script>

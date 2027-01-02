@@ -62,12 +62,22 @@ textarea {
 }
 
 @layer -internal-widget-defaults {
+    input::-webkit-inner-spin-button {
+        content-visibility: hidden;
+    }
+
     input::-webkit-search-cancel-button {
         display: none;
     }
 }
 
 @layer -internal-native-appearance {
+    input::-webkit-inner-spin-button {
+        content-visibility: visible;
+        inline-size: auto !important;
+        background: none !important;
+    }
+
     input::-webkit-search-cancel-button {
         display: block;
     }
@@ -83,6 +93,14 @@ textarea {
     input[type=range]::slider-thumb {
         border-radius: 50%;
     }
+}
+
+input::-webkit-inner-spin-button {
+    appearance: auto;
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-self: stretch;
 }
 
 input::-webkit-search-cancel-button {
@@ -292,6 +310,11 @@ meter {
     inline-size: 5em;
     block-size: 1em;
     vertical-align: -0.2em;
+
+    &::-webkit-meter-inner-element {
+        display: flow-root;
+        block-size: 100%;
+    }
 
     &::slider-track {
         display: block;

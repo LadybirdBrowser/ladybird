@@ -1343,6 +1343,8 @@ impl<'a> SelectorParser<'a> {
             | PseudoElementType::SliderFill
             | PseudoElementType::ColorSwatch
             | PseudoElementType::WebkitColorSwatchWrapper
+            | PseudoElementType::WebkitInnerSpinButton
+            | PseudoElementType::WebkitMeterInnerElement
             | PseudoElementType::WebkitSearchCancelButton => match pseudo_class {
                 Some(PseudoClassType::Hover | PseudoClassType::Active | PseudoClassType::Focus) => true,
                 Some(PseudoClassType::FocusVisible | PseudoClassType::FocusWithin) => {
@@ -1482,6 +1484,18 @@ impl<'a> SelectorParser<'a> {
     }
 }
 
+pub(super) fn meter_value_state(alias: &[u16]) -> Option<PseudoClassType> {
+    if ascii_eq(alias, "-webkit-meter-optimum-value") {
+        Some(PseudoClassType::OptimalValue)
+    } else if ascii_eq(alias, "-webkit-meter-suboptimum-value") {
+        Some(PseudoClassType::SuboptimalValue)
+    } else if ascii_eq(alias, "-webkit-meter-even-less-good-value") {
+        Some(PseudoClassType::EvenLessGoodValue)
+    } else {
+        None
+    }
+}
+
 fn normalize_pseudo_element_transitions<const COMPOUNDS: usize>(
     compounds: SmallVec<[CompoundSelector; COMPOUNDS]>,
 ) -> SmallVec<[CompoundSelector; COMPOUNDS]> {
@@ -1499,7 +1513,12 @@ fn normalize_pseudo_element_transitions<const COMPOUNDS: usize>(
         let mut combinator = compound.combinator;
         let mut current = SimpleSelectorVec::new();
         for simple in compound.simple_selectors {
-            if matches!(simple, SimpleSelector::PseudoElement(_)) {
+            if let SimpleSelector::PseudoElement(element) = &simple {
+                if element.pseudo_element == PseudoElementType::SliderFill
+                    && let Some(state) = element.serialized_name.as_deref().and_then(meter_value_state)
+                {
+                    current.push(super::selector_operations::where_pseudo_class(state));
+                }
                 if current.is_empty() {
                     normalized.push(CompoundSelector {
                         combinator,

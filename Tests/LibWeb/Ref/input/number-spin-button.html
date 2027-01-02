@@ -1,0 +1,16 @@
+<!doctype html>
+<link rel="match" href="../expected/number-spin-button-ref.html">
+<style>
+    input { width: 120px; text-align: right; }
+    .hidden::-webkit-inner-spin-button { appearance: none; }
+    .transparent::-webkit-inner-spin-button { opacity: 0; }
+    .invisible::-webkit-inner-spin-button { visibility: hidden; }
+    .native::-webkit-inner-spin-button { background: red; width: 40px; }
+    .custom { position: absolute; left: 0; top: 60px; margin: 0; height: 24px; padding: 0; border: 0; background: white; }
+    .custom::-webkit-inner-spin-button { appearance: none; width: 40px; background: red; }
+</style>
+<input type="number" value="12345" class="hidden">
+<input type="number" value="12345" class="transparent">
+<input type="number" value="12345" class="invisible">
+<input type="number" value="12345" class="native">
+<input type="number" class="custom">

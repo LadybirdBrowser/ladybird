@@ -1,0 +1,30 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    ::-webkit-meter-optimum-value { background: pink; }
+    meter::-webkit-meter-suboptimum-value { background: blue; }
+    meter::-webkit-meter-even-less-good-value { background: red; }
+    .contents::-webkit-meter-inner-element, .contents::-webkit-meter-bar { display: contents; }
+    progress::slider-fill { background: black; }
+    progress::-webkit-meter-optimum-value { background: pink; }
+</style>
+<meter id="gauge" max="10" low="3" high="7" optimum="1" value="2"></meter>
+<progress id="progress" value="0.5"></progress>
+<script>
+    test(() => {
+        for (const rule of document.querySelector("style").sheet.cssRules)
+            println(rule.selectorText);
+        const color = element => getComputedStyle(element, "::slider-fill").backgroundColor;
+        println(color(gauge));
+        gauge.value = 4;
+        println(color(gauge));
+        gauge.value = 8;
+        println(color(gauge));
+        gauge.optimum = 9;
+        println(color(gauge));
+        gauge.className = "contents";
+        println(getComputedStyle(gauge, "::-webkit-meter-inner-element").display);
+        println(getComputedStyle(gauge, "::-webkit-meter-bar").display);
+        println(color(progress));
+    });
+</script>
