@@ -20,11 +20,13 @@ use super::builtin_changes::BUILTIN;
 use super::builtins::Builtins;
 use super::code::CodeToWrite;
 use super::embedder::EmbedderWithPage;
+use super::frames::empty_registers_that_paused_functions_never_read_again;
 use super::kinds::{header, is_class_of_embedder, kinds_with_heads, place_among_heads, rule_of_cell};
 use super::paused_code::PausePoints;
 use crate::gc::class::class_of;
 use crate::gc::defer_gc::{DeferGc, Deferred};
 use crate::interpreter::vm::Vm;
+use crate::jit::tier_up::wait_for_compile_jobs;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::realm::Realm;
 use crate::utf16::Utf16View;
@@ -126,6 +128,22 @@ unsafe impl Cells for RealmWriter<'_> {
         }
         rule
     }
+}
+
+/// Frees what no script can reach, also if a paused function that never reads it again or the compiler holds it.
+/// `cells` are those of the heap, without the ones that have no class.
+///
+/// # Safety
+///
+/// As for Heap::collect_garbage_without_scanning_the_stack().
+pub unsafe fn collect_garbage_before_writing(vm: &Vm, cells: impl Iterator<Item = Gc<CellHeader>>) {
+    DeferGc::scope(vm, |defer_gc| {
+        empty_registers_that_paused_functions_never_read_again(defer_gc, cells);
+    });
+    // NB: The job of a function that ran often holds all that its code refers to, also once its page is gone.
+    wait_for_compile_jobs(vm);
+    // SAFETY: Guaranteed by the caller.
+    unsafe { vm.heap().collect_garbage_without_scanning_the_stack() };
 }
 
 /// Writes the state of `realm`. `make_realm` makes another one in the same way as the loading process will: what differs

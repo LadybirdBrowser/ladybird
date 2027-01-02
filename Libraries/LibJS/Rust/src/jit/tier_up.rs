@@ -701,7 +701,7 @@ pub(crate) fn wait_for_compile_job(vm: &Vm, executable: &Executable) {
     }
 }
 
-/// Waits for every compile job to finish and installs its code. Only for tests.
+/// Waits for every compile job to finish and installs its code.
 pub fn wait_for_compile_jobs(vm: &Vm) {
     let Some(queue) = vm.jit.started_compile_queue() else {
         return;
