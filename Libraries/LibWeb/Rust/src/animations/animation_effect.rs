@@ -38,6 +38,7 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::fast_hash::FastMap;
+use crate::html::input_shadow_tree;
 use crate::layout::node_style::{
     apply_animated_style_to_box, repaint_box_after_animated_style_change, schedule_accumulated_visual_context_update,
 };
@@ -99,6 +100,16 @@ impl AnimationUpdateContext<'_, '_> {
                 indices: FastMap::default(),
             };
             steps(main_thread, &mut context);
+
+            // NB: Animation-only updates skip the usual computed property change steps. Updating an input's
+            //     shadow tree can flush deferred styles and start another animation, so wait until sampling finishes.
+            for data in &context.elements {
+                let element = data.target.element;
+                if data.target.pseudo_element.is_none() && element.class_id() == NodeClassId::HTMLInputElement {
+                    let old_style = data.style_before_update.computed_values();
+                    input_shadow_tree::animated_style_changed(main_thread, element, old_style);
+                }
+            }
         });
     }
 

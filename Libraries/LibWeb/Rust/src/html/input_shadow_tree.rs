@@ -12,6 +12,7 @@
 //! The element keeps the parts of the tree of a text input in its payload, see html/html_input_element.rs, and the other
 //! parts of these trees in its InputExtras.
 
+use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_enums;
 use crate::css::selector::PseudoElementType;
 use crate::css::state_invalidation::invalidate_after_validity_change;
@@ -1383,4 +1384,20 @@ pub(crate) fn computed_properties_changed(main_thread: &mut MayRunScript<'_>, in
         create_shadow_tree_if_needed(main_thread, input);
     }
     update_shadow_tree(main_thread, input);
+}
+
+pub(crate) fn animated_style_changed(main_thread: &mut MayRunScript<'_>, input: NodeRef, old: ComputedValuesView<'_>) {
+    if type_state(input) != INPUT_TYPE_STATE_RANGE {
+        return;
+    }
+    let Some(style) = as_element(main_thread, input).installed_style() else {
+        return;
+    };
+    let new = style.computed_values();
+    if old.appearance() != new.appearance() {
+        computed_properties_changed(main_thread, input);
+    } else if new.appearance() != css_enums::appearance::NONE && old.used_accent_color() != new.used_accent_color() {
+        // NB: Animating 'color' can also change the used accent color through 'currentColor'.
+        update_slider_colors(main_thread, input);
+    }
 }

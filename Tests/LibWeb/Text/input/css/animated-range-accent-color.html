@@ -1,0 +1,28 @@
+<!doctype html>
+<script src="../include.js"></script>
+<input type="range" style="accent-color: green; color: AccentColor" />
+<script>
+    test(() => {
+        const input = document.querySelector("input");
+        function printColors(label) {
+            const thumb = getComputedStyle(input, "::slider-thumb").backgroundColor;
+            const fill = getComputedStyle(input, "::slider-fill").backgroundColor;
+            const systemAccent = getComputedStyle(input).color;
+            println(`${label}: thumb ${thumb === systemAccent ? "AccentColor" : thumb}, fill ${fill}`);
+        }
+
+        const accent = input.animate({ accentColor: ["red", "blue"] }, 1000);
+        accent.pause();
+        accent.currentTime = 0;
+        printColors("Start");
+        accent.currentTime = 500;
+        printColors("Halfway");
+        accent.cancel();
+        printColors("Canceled");
+
+        const appearance = input.animate({ appearance: ["auto", "none"] }, 1000);
+        appearance.pause();
+        appearance.currentTime = 750;
+        printColors("Without native appearance");
+    });
+</script>

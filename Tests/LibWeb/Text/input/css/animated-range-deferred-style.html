@@ -1,0 +1,39 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    #child:invalid {
+        background-color: red;
+    }
+    #child {
+        animation: var(--name) 1s;
+    }
+    @keyframes pulse {
+    }
+</style>
+<input id="slider" type="range" />
+<div id="box"><input id="child" /></div>
+<script>
+    test(() => {
+        const accent = slider.animate({ accentColor: ["red", "blue"] }, 1000);
+        const name = box.animate({ "--name": ["none", "pulse"] }, 1000);
+        accent.pause();
+        name.pause();
+        getComputedStyle(slider, "::slider-fill").backgroundColor;
+        child.offsetWidth;
+
+        // The width read defers the paint-only :invalid change. Updating the slider can
+        // flush that change and start the child's animation while sampling --name.
+        child.setCustomValidity("invalid");
+        internals.beginRenderingTrace();
+        child.offsetWidth;
+        const deferred = !internals.takeRenderingTrace().includes("style stabilization epoch");
+
+        name.currentTime = 750;
+        accent.currentTime = 750;
+
+        println(`Slider fill: ${getComputedStyle(slider, "::slider-fill").backgroundColor}`);
+        println(`Paint-only style deferred: ${deferred}`);
+        println(`Child animation: ${child.getAnimations()[0].animationName}`);
+        println(`Child background: ${getComputedStyle(child).backgroundColor}`);
+    });
+</script>

@@ -1,0 +1,4 @@
+Slider fill: rgb(64, 0, 191)
+Paint-only style deferred: true
+Child animation: pulse
+Child background: rgb(255, 0, 0)
