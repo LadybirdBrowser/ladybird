@@ -4,37 +4,82 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! A surface that DirectComposition shows as it is, as the content of a visual: a texture of a Direct3D 11 device, which
-//! the composition textures that show parts of it are made of, shared with the Direct3D 12 device that Skia paints with.
+//! A surface that DirectComposition shows as it is, as the content of visuals: a texture of a Direct3D 11 device, which
+//! its composition texture is made of, shared with the Direct3D 12 device that Skia paints with.
 
 use super::device::d3d11_device_holds_released_texture;
 use crate::cpp_object::CppObject;
-use libgfx_rust::IntRect;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::rc::Rc;
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_U;
 use windows::Win32::Graphics::Direct3D11::{ID3D11Fence, ID3D11Texture2D};
 use windows::Win32::Graphics::DirectComposition::{IDCompositionDevice4, IDCompositionTexture};
-use windows::Win32::Graphics::Dxgi::Common::DXGI_ALPHA_MODE;
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_ALPHA_MODE, DXGI_ALPHA_MODE_IGNORE, DXGI_ALPHA_MODE_PREMULTIPLIED};
 use windows::core::Interface;
 
-/// Shows a part of a surface as the content of visuals. The part is one of the texture and not of the visual, so each
-/// part that is shown has a composition texture of its own, which keeps it for good.
-pub(super) struct CompositionTexture {
+/// Shows a whole surface as the content of visuals. A visual that shows only a part of the surface clips the rest.
+///
+/// All visuals that show a surface at the same time have to share one composition texture: With two of them, the window
+/// server allocates the size of the surface each time it changes, and keeps that even once this process has ended.
+struct CompositionTexture {
     window_server_id: u64,
     texture: IDCompositionTexture,
-    alpha_mode: DXGI_ALPHA_MODE,
-    source_rect: IntRect,
+    alpha_mode: Cell<DXGI_ALPHA_MODE>,
+    count_of_visuals_that_need_blending: Cell<usize>,
+}
+
+/// A composition texture as the content of one visual, which holds this for as long as it shows the texture.
+pub(super) struct ShownTexture {
+    composition_texture: Rc<CompositionTexture>,
+    needs_blending: bool,
+}
+
+impl ShownTexture {
+    fn new(composition_texture: Rc<CompositionTexture>, needs_blending: bool) -> windows::core::Result<Self> {
+        if needs_blending {
+            let count = &composition_texture.count_of_visuals_that_need_blending;
+            count.set(count.get() + 1);
+        }
+        let shown = Self {
+            composition_texture,
+            needs_blending,
+        };
+        shown.composition_texture.update_alpha_mode()?;
+        Ok(shown)
+    }
+
+    pub(super) fn texture(&self) -> &IDCompositionTexture {
+        &self.composition_texture.texture
+    }
+}
+
+impl Drop for ShownTexture {
+    fn drop(&mut self) {
+        if self.needs_blending {
+            let count = &self.composition_texture.count_of_visuals_that_need_blending;
+            count.set(count.get() - 1);
+            if let Err(error) = self.composition_texture.update_alpha_mode() {
+                ak::warnln!("Compositor: Unable to stop blending a surface: {error}");
+            }
+        }
+    }
 }
 
 impl CompositionTexture {
-    pub(super) fn texture(&self) -> &IDCompositionTexture {
-        &self.texture
-    }
-
-    pub(super) fn source_rect(&self) -> IntRect {
-        self.source_rect
+    /// The alpha mode is one for all visuals that show the surface, even those of a window that keeps an earlier frame.
+    /// A change takes effect with the next commit.
+    fn update_alpha_mode(&self) -> windows::core::Result<()> {
+        let alpha_mode = if self.count_of_visuals_that_need_blending.get() > 0 {
+            DXGI_ALPHA_MODE_PREMULTIPLIED
+        } else {
+            DXGI_ALPHA_MODE_IGNORE
+        };
+        if self.alpha_mode.get() != alpha_mode {
+            // SAFETY: The texture is live.
+            unsafe { self.texture.SetAlphaMode(alpha_mode) }?;
+            self.alpha_mode.set(alpha_mode);
+        }
+        Ok(())
     }
 
     /// A composition texture has no fence for as long as any visual has it as its content, even a visual that is no
@@ -84,65 +129,50 @@ impl SharedTexture {
         })
     }
 
-    /// The composition texture that the window server shows `source_rect` of the surface by. Whoever makes it the content
-    /// of a visual holds it for as long as it is.
-    pub(super) fn composition_texture_showing(
+    /// Shows the surface in a visual, which needs blending unless every pixel it shows is opaque.
+    pub(super) fn show_in_visual(
         &self,
-        source_rect: IntRect,
-        alpha_mode: DXGI_ALPHA_MODE,
+        needs_blending: bool,
         window_server_id: u64,
         device: &IDCompositionDevice4,
-    ) -> Option<Rc<CompositionTexture>> {
+    ) -> Option<ShownTexture> {
+        self.composition_texture(window_server_id, device)
+            .and_then(|composition_texture| ShownTexture::new(composition_texture, needs_blending))
+            .inspect_err(|error| ak::warnln!("Compositor: Unable to show a surface by a composition texture: {error}"))
+            .ok()
+    }
+
+    fn composition_texture(
+        &self,
+        window_server_id: u64,
+        device: &IDCompositionDevice4,
+    ) -> windows::core::Result<Rc<CompositionTexture>> {
         let mut composition_textures = self.composition_textures.borrow_mut();
-        if let Some(composition_texture) = composition_textures.iter().find(|composition_texture| {
-            composition_texture.window_server_id == window_server_id
-                && composition_texture.alpha_mode == alpha_mode
-                && composition_texture.source_rect == source_rect
-        }) {
-            return Some(composition_texture.clone());
+        if let Some(composition_texture) = composition_textures
+            .iter()
+            .find(|composition_texture| composition_texture.window_server_id == window_server_id)
+        {
+            return Ok(composition_texture.clone());
         }
         composition_textures.retain(|composition_texture| {
             Rc::strong_count(composition_texture) > 1 || composition_texture.may_be_read_by_window_server()
         });
-        let texture = match self.create_composition_texture(source_rect, alpha_mode, device) {
-            Ok(texture) => texture,
-            Err(error) => {
-                ak::warnln!("Compositor: Unable to create a composition texture of a surface: {error}");
-                return None;
-            }
+        // A composition texture made of the Direct3D 12 resource itself shows nothing, so it is made of the texture of
+        // the Direct3D 11 device.
+        // SAFETY: The texture is live, and was made on the device the composition textures are checked for.
+        let texture = unsafe {
+            let texture = device.CreateCompositionTexture(&self.texture)?;
+            texture.SetAlphaMode(DXGI_ALPHA_MODE_PREMULTIPLIED)?;
+            texture
         };
         let composition_texture = Rc::new(CompositionTexture {
             window_server_id,
             texture,
-            alpha_mode,
-            source_rect,
+            alpha_mode: Cell::new(DXGI_ALPHA_MODE_PREMULTIPLIED),
+            count_of_visuals_that_need_blending: Cell::new(0),
         });
         composition_textures.push(composition_texture.clone());
-        Some(composition_texture)
-    }
-
-    fn create_composition_texture(
-        &self,
-        source_rect: IntRect,
-        alpha_mode: DXGI_ALPHA_MODE,
-        device: &IDCompositionDevice4,
-    ) -> windows::core::Result<IDCompositionTexture> {
-        let rect = D2D_RECT_U {
-            left: u32::try_from(source_rect.x).unwrap_or(0),
-            top: u32::try_from(source_rect.y).unwrap_or(0),
-            right: u32::try_from(source_rect.right()).unwrap_or(0),
-            bottom: u32::try_from(source_rect.bottom()).unwrap_or(0),
-        };
-        // A composition texture made of the Direct3D 12 resource itself shows nothing, so it is made of the texture of
-        // the Direct3D 11 device.
-        // SAFETY: The texture is live, and was made on the device the composition textures are checked for. The rect is
-        // read during the call.
-        unsafe {
-            let texture = device.CreateCompositionTexture(&self.texture)?;
-            texture.SetAlphaMode(alpha_mode)?;
-            texture.SetSourceRect(&raw const rect)?;
-            Ok(texture)
-        }
+        Ok(composition_texture)
     }
 
     pub fn may_be_read_by_window_server(&self) -> bool {
