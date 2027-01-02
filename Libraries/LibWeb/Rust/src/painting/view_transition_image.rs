@@ -68,15 +68,20 @@ pub struct ViewTransitionCapture {
     pub(crate) image: Option<ViewTransitionImage>,
     previous_image: Option<ViewTransitionImage>,
     is_of_nested_frame: bool,
+    /// The [`PseudoElementType`](crate::css::selector::PseudoElementType) of the element that the image is of, or
+    /// none for the element itself.
+    pub(crate) pseudo_element: Option<u8>,
     /// The captures of the frames that the element contains, each with the compositor context of the frame.
     frames: Vec<(u64, Box<ViewTransitionCapture>)>,
 }
 
 impl ViewTransitionCapture {
-    /// A capture of the image of an element, whose image was `previous_image`, if it was captured before.
+    /// A capture of the image of an element, or of its `pseudo_element`, whose image was `previous_image`, if it was
+    /// captured before.
     #[must_use]
-    pub fn of_element(previous_image: Option<ViewTransitionImage>) -> Self {
+    pub fn of_element(pseudo_element: Option<u8>, previous_image: Option<ViewTransitionImage>) -> Self {
         Self {
+            pseudo_element,
             previous_image,
             ..Self::default()
         }

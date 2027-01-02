@@ -1048,11 +1048,18 @@ pub unsafe extern "C" fn render_state_capture_view_transition_image(
     };
     let (mut main_thread, host) = host.enter_to_run_script();
     let element = crate::dom::node_ref::NodeRef::from_cell(element, &main_thread);
-    let Some(subtree) = row_of_element(host, read, element) else {
-        return;
-    };
     // SAFETY: Guaranteed by the caller.
     let capture = unsafe { &mut *capture.cast::<ViewTransitionCapture>() };
+    let subtree = match capture.pseudo_element {
+        None => row_of_element(host, read, element),
+        Some(pseudo_element) => element.style_node_id().and_then(|element| {
+            host.row_identities(read)
+                .bound_pseudo_element_row(element, pseudo_element + 1)
+        }),
+    };
+    let Some(subtree) = subtree else {
+        return;
+    };
     let frames_inside = capture.take_frames();
     let shown_frames = frames_inside
         .iter()

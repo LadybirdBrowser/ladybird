@@ -1652,7 +1652,7 @@ Utf16String Document::dump_display_list(Painting::DisplayListDumpOptions const& 
 
 bool Document::prepare_to_record_element(Layout::BegunRead const& read, Element& element)
 {
-    if (!has_committed_viewport_box() || !page().has_compositor_host() || !element.is_rendered())
+    if (!has_committed_viewport_box() || !page().has_compositor_host())
         return false;
 
     update_highlight_states_if_needed(read);
@@ -1674,7 +1674,7 @@ Optional<Painting::ElementSnapshot> Document::snapshot_element(Element& element,
     Layout::ForcedReadScope read { *this };
     update_layout(UpdateLayoutReason::RasterizeElement);
 
-    if (!prepare_to_record_element(read, element))
+    if (!element.is_rendered() || !prepare_to_record_element(read, element))
         return {};
     return Painting::snapshot_element(read, element, maximum_size, point_in_viewport);
 }
@@ -1682,6 +1682,7 @@ Optional<Painting::ElementSnapshot> Document::snapshot_element(Element& element,
 void Document::capture_view_transition_image(Element& element, bool is_document_element, void* image)
 {
     Layout::ForcedReadScope read { *this };
+    // NB: The image may be of a pseudo-element, which can have a box where its element has none.
     if (prepare_to_record_element(read, element))
         Painting::capture_view_transition_image(read, element, is_document_element, image);
 }

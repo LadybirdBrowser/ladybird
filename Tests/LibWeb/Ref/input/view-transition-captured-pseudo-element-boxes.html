@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/view-transition-captured-pseudo-element-boxes-ref.html">
+<style>
+    :root { view-transition-name: none; }
+    body { margin: 0; }
+    div::before, dialog::backdrop {
+        content: "";
+        position: absolute;
+        inset: 0 auto auto 0;
+        width: 50px;
+        height: 50px;
+        background: blue;
+    }
+    #moved::before { view-transition-name: moved; }
+    #boxless { display: contents; }
+    #boxless::before { left: 100px; view-transition-name: boxless; }
+    dialog { content-visibility: hidden; visibility: hidden; }
+    dialog::backdrop { visibility: visible; left: 200px; view-transition-name: backdrop; }
+    ::view-transition-group(*) { animation: none; top: 150px; }
+    ::view-transition-old(*) { display: none; }
+    ::view-transition-new(*) { animation: none; }
+    :root::view-transition { animation: 100s keep; }
+    @keyframes keep { from { visibility: visible; } to { visibility: visible; } }
+</style>
+<div id="moved"></div>
+<div id="boxless"></div>
+<dialog></dialog>
+<script>
+    // The view transition shows the images of pseudo-elements whose element is inserted again, has no box, or skips its
+    // contents beside its ::backdrop, and the page leaves the pseudo-elements out.
+    onload = async () => {
+        const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+        document.querySelector("dialog").showModal();
+        await document.startViewTransition(() => {}).ready;
+        await frame();
+        const moved = document.getElementById("moved");
+        moved.remove();
+        document.body.offsetWidth;
+        document.body.prepend(moved);
+        await frame();
+        await frame();
+        document.documentElement.classList.remove("reftest-wait");
+    };
+</script>
+</html>
