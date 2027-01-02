@@ -3208,16 +3208,14 @@ pub(crate) fn perform_clipboard_action(
 }
 
 /// Copies or cuts what is selected in the navigable of `document`, as the user does. Runs script.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_copy_or_cut_selection(document: EntryNode<'_>, action: ClipboardAction) {
-    let (mut main_thread, document) = document.enter_to_run_script();
+pub fn copy_or_cut_selection(cx: impl OnMainThread, document: &NodeCell, action: ClipboardAction) {
+    let (mut main_thread, document) = bindings::may_run_script_and_node(cx, document);
     perform_clipboard_action(&mut main_thread, document, action, ClipboardActionTrigger::User);
 }
 
 /// Selects everything in the navigable of `document`, as the user does. Runs script.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_select_all(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter_to_run_script();
+pub fn select_all(cx: impl OnMainThread, document: &NodeCell) {
+    let (mut main_thread, document) = bindings::may_run_script_and_node(cx, document);
     if let Some(handler) = hooks::event_handler_of_document(&mut main_thread, document).non_null() {
         KeyInput::new(&mut main_thread, handler).select_all(document);
     }

@@ -6,6 +6,7 @@
 
 //! What a tab does across the documents that one process hosts of it, for Page/Page.cpp.
 
+pub(crate) mod editing_commands;
 pub(crate) mod find_in_page;
 pub(crate) mod fullscreen;
 pub(crate) mod geolocation;

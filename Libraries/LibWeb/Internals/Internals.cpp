@@ -574,24 +574,6 @@ void web_internals_paste(HTML::Window& window, FlatPtr text)
         navigable->paste(Utf16String::from_raw(text));
 }
 
-void web_internals_set_marked_text_from_input_method(HTML::Window& window, FlatPtr text)
-{
-    if (auto navigable = window.page().hosted_focused_navigable())
-        navigable->set_marked_text_from_input_method(Utf16String::from_raw(text));
-}
-
-void web_internals_commit_text_from_input_method(HTML::Window& window, FlatPtr text, WebIDL::Long replacement_start, WebIDL::Long replacement_length)
-{
-    if (auto navigable = window.page().hosted_focused_navigable())
-        navigable->commit_text_from_input_method(Utf16String::from_raw(text), replacement_start, replacement_length);
-}
-
-void web_internals_unmark_text_from_input_method(HTML::Window& window)
-{
-    if (auto navigable = window.page().hosted_focused_navigable())
-        navigable->unmark_text_from_input_method();
-}
-
 FlatPtr web_internals_hovered_link(HTML::Window& window)
 {
     return DOM::RustFFI::rust_page_hover_link_serialized_url(&window.page().hover_link());

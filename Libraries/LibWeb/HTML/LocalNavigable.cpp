@@ -2092,24 +2092,6 @@ Utf16String LocalNavigable::selected_text() const
     return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_selected_text(document.ptr()));
 }
 
-void LocalNavigable::copy_selection()
-{
-    if (auto document = active_document())
-        DOM::RustFFI::rust_html_copy_or_cut_selection(document.ptr(), DOM::RustFFI::ClipboardAction::Copy);
-}
-
-void LocalNavigable::cut_selection()
-{
-    if (auto document = active_document())
-        DOM::RustFFI::rust_html_copy_or_cut_selection(document.ptr(), DOM::RustFFI::ClipboardAction::Cut);
-}
-
-void LocalNavigable::select_all()
-{
-    if (auto document = active_document())
-        DOM::RustFFI::rust_html_select_all(document.ptr());
-}
-
 void LocalNavigable::paste(Utf16View text)
 {
     auto document = active_document();
@@ -2129,42 +2111,6 @@ void LocalNavigable::paste_from_clipboard(Vector<Clipboard::SystemClipboardItem>
     // The UI process hands over the system clipboard's contents with its Paste command, keeping every supported
     // clipboard representation — where a bare-text handover would keep only the text.
     (void)m_event_handler.perform_paste_action(&system_clipboard_data);
-}
-
-void LocalNavigable::undo()
-{
-    auto document = active_document();
-    if (!document)
-        return;
-
-    DOM::RustFFI::rust_editing_perform_history_action(document.ptr(), DOM::RustFFI::HistoryAction::Undo);
-}
-
-void LocalNavigable::redo()
-{
-    auto document = active_document();
-    if (!document)
-        return;
-
-    DOM::RustFFI::rust_editing_perform_history_action(document.ptr(), DOM::RustFFI::HistoryAction::Redo);
-}
-
-void LocalNavigable::set_marked_text_from_input_method(Utf16String const& text)
-{
-    if (auto document = active_document())
-        DOM::RustFFI::rust_editing_set_marked_text(document.ptr(), text.raw_identity());
-}
-
-void LocalNavigable::commit_text_from_input_method(Utf16String const& text, i32 replacement_start, i32 replacement_length)
-{
-    if (auto document = active_document())
-        DOM::RustFFI::rust_editing_commit_composition(document.ptr(), text.raw_identity(), replacement_start, replacement_length);
-}
-
-void LocalNavigable::unmark_text_from_input_method()
-{
-    if (auto document = active_document())
-        DOM::RustFFI::rust_editing_finish_composition(document.ptr());
 }
 
 // https://drafts.csswg.org/css-view-transitions-1/#snapshot-containing-block

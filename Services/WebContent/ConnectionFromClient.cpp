@@ -2603,50 +2603,6 @@ static GC::Ptr<Web::HTML::LocalNavigable> focused_navigable_showing(Web::Page& p
     return document && document->optional_id() == only_document ? navigable : nullptr;
 }
 
-void ConnectionFromClient::copy_selection(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> only_document)
-{
-    if (auto page = this->page(page_id); page.has_value()) {
-        if (auto navigable = focused_navigable_showing(page->page(), only_document))
-            navigable->copy_selection();
-    }
-    async_did_run_clipboard_command(page_id);
-}
-
-void ConnectionFromClient::cut_selection(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> only_document)
-{
-    if (auto page = this->page(page_id); page.has_value()) {
-        if (auto navigable = focused_navigable_showing(page->page(), only_document))
-            navigable->cut_selection();
-    }
-    async_did_run_clipboard_command(page_id);
-}
-
-void ConnectionFromClient::select_all(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> only_document)
-{
-    if (auto page = this->page(page_id); page.has_value()) {
-        if (auto navigable = focused_navigable_showing(page->page(), only_document))
-            navigable->select_all();
-    }
-}
-
-void ConnectionFromClient::undo(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> only_document)
-{
-    if (auto page = this->page(page_id); page.has_value()) {
-        if (auto navigable = focused_navigable_showing(page->page(), only_document))
-            navigable->undo();
-    }
-    update_input_method_state(page_id);
-}
-
-void ConnectionFromClient::redo(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> only_document)
-{
-    if (auto page = this->page(page_id); page.has_value()) {
-        if (auto navigable = focused_navigable_showing(page->page(), only_document))
-            navigable->redo();
-    }
-    update_input_method_state(page_id);
-}
-
 void ConnectionFromClient::paste(Web::PageId page_id, Utf16String text)
 {
     if (auto page = this->page(page_id); page.has_value()) {
@@ -2661,46 +2617,6 @@ void ConnectionFromClient::paste_from_clipboard(Web::PageId page_id, Vector<Web:
         if (auto navigable = focused_navigable_showing(page->page(), only_document))
             navigable->paste_from_clipboard(move(system_clipboard_data));
     }
-}
-
-void ConnectionFromClient::set_marked_text_from_input_method(Web::PageId page_id, Utf16String text)
-{
-    if (auto page = this->page(page_id); page.has_value()) {
-        if (auto navigable = page->page().hosted_focused_navigable())
-            navigable->set_marked_text_from_input_method(text);
-    }
-    update_input_method_state(page_id);
-}
-
-void ConnectionFromClient::commit_text_from_input_method(Web::PageId page_id, Utf16String text, i32 replacement_start, i32 replacement_length)
-{
-    if (auto page = this->page(page_id); page.has_value()) {
-        if (auto navigable = page->page().hosted_focused_navigable())
-            navigable->commit_text_from_input_method(text, replacement_start, replacement_length);
-    }
-    update_input_method_state(page_id);
-}
-
-void ConnectionFromClient::unmark_text_from_input_method(Web::PageId page_id)
-{
-    if (auto page = this->page(page_id); page.has_value()) {
-        if (auto navigable = page->page().hosted_focused_navigable())
-            navigable->unmark_text_from_input_method();
-    }
-    update_input_method_state(page_id);
-}
-
-void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
-{
-    auto page = this->page(page_id);
-    if (!page.has_value())
-        return;
-
-    // Push the updated input state to the UI, so platform input methods can place their overlays. We deliberately
-    // push this asynchronously instead of answering a synchronous request from inside a UI-side text-input callback.
-    // Blocking there re-enters the run loop and can deadlock input-method server <-> UI <-> WebContent message flow.
-    auto state = page->page().input_method_state();
-    async_did_update_input_method_state(page_id, state.caret_rect, state.is_enabled, state.is_sensitive, state.cursor, state.anchor, move(state.text_before_cursor), move(state.text_after_cursor), state.input_mode);
 }
 
 void ConnectionFromClient::set_content_blocking_policy(Web::PageId page_id, bool enabled, Vector<String> disabled_sites)

@@ -90,7 +90,6 @@ public:
 
     Queue<Web::QueuedInputEvent>& input_event_queue() { return m_input_event_queue; }
     void finish_key_events_for_closed_page(Web::PageId);
-    void update_input_method_state(Web::PageId page_id);
 
     void pump_and_dispatch_gamepad_events();
 
@@ -328,17 +327,9 @@ private:
     virtual void get_selected_text(Web::PageId page_id, IPC::Reply<ByteString> reply) override;
     virtual void generate_text_fragment_url(Web::PageId page_id, u64 generation_id, IPC::Reply<Optional<URL::URL>> reply) override;
     virtual void get_dictionary_lookup(Web::PageId page_id, Optional<Web::DevicePixelPoint> position, IPC::Reply<Optional<WebView::DictionaryLookup>> reply) override;
-    virtual void copy_selection(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> only_document) override;
-    virtual void cut_selection(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> only_document) override;
-    virtual void select_all(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> only_document) override;
-    virtual void undo(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> only_document) override;
-    virtual void redo(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> only_document) override;
 
     virtual void paste(Web::PageId page_id, Utf16String text) override;
     virtual void paste_from_clipboard(Web::PageId page_id, Vector<Web::Clipboard::SystemClipboardItem> system_clipboard_data, Optional<Web::HTML::CrossProcessId> only_document) override;
-    virtual void set_marked_text_from_input_method(Web::PageId page_id, Utf16String text) override;
-    virtual void commit_text_from_input_method(Web::PageId page_id, Utf16String text, i32 replacement_start, i32 replacement_length) override;
-    virtual void unmark_text_from_input_method(Web::PageId page_id) override;
 
     virtual void set_system_time_zone(Utf16String) override;
     virtual void set_system_font_family(String family) override;

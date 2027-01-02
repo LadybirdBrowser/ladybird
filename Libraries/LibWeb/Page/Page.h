@@ -80,7 +80,6 @@
 #include <LibWebCommon/HTML/FocusTrigger.h>
 #include <LibWebCommon/HTML/HistoryHandlingBehavior.h>
 #include <LibWebCommon/HTML/HistoryOperation.h>
-#include <LibWebCommon/HTML/InputMode.h>
 #include <LibWebCommon/HTML/POSTResource.h>
 #include <LibWebCommon/HTML/PostedMessageDescriptor.h>
 #include <LibWebCommon/HTML/ReplicatedNavigableState.h>
@@ -150,18 +149,6 @@ enum class ScreenshotOrigin : u8 {
 enum class HubWillReply : u8 {
     No,
     Yes,
-};
-
-// What the input method of the platform needs to know of the page.
-struct InputMethodState {
-    Optional<DevicePixelRect> caret_rect {};
-    bool is_enabled { false };
-    bool is_sensitive { false };
-    HTML::InputMode input_mode { HTML::InputMode::Text };
-    i32 cursor { 0 };
-    i32 anchor { 0 };
-    Utf16String text_before_cursor {};
-    Utf16String text_after_cursor {};
 };
 
 class WEB_API Page final : public GC::Cell {
@@ -253,7 +240,7 @@ public:
     bool perform_accessibility_action(UniqueNodeID, StringView action, WebView::AccessibilityActionValue const&);
 
     // Brings the layout of the document with the focus up to date.
-    InputMethodState input_method_state();
+    void update_input_method_state();
     void update_focused_navigable(GC::Ptr<HTML::Navigable>);
     void focused_navigable_changed_in_another_page(HTML::CrossProcessId);
     void navigable_document_destroyed(Badge<DOM::Document>, HTML::LocalNavigable&);
@@ -734,7 +721,7 @@ public:
     virtual CSS::PreferredMotion preferred_motion() const = 0;
     virtual size_t screen_count() const = 0;
     virtual Queue<QueuedInputEvent>& input_event_queue() = 0;
-    virtual void did_handle_input_event([[maybe_unused]] Web::PageId page_id, [[maybe_unused]] InputEvent const&) { }
+    virtual void did_handle_input_event([[maybe_unused]] InputEvent const&) { }
     virtual void report_finished_handling_input_event(Web::PageId page_id, u64 event_id, EventResult event_was_handled) = 0;
     virtual void forward_hover_to_remote_navigable(HTML::CrossProcessId, Optional<CSSPixelPoint>, CSSPixelPoint, u32, u32) { }
     // The event lands on content another process hosts, which handles it and finishes it.

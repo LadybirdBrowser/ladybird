@@ -88,6 +88,12 @@ void web_webgl_restore_contexts_of_this_thread();
 
 namespace Web {
 
+extern "C" {
+// Called by Bindings/Rust/src/page/editing_commands.rs.
+DOM::Document* web_page_focused_document(Page&, HTML::CrossProcessId const* only_document);
+bool web_page_caret_rect(Page&, DOM::Document&, Gfx::IntRect*);
+}
+
 GC_DEFINE_ALLOCATOR(Page);
 
 GC::Ref<Page> Page::create(GC::Ref<PageClient> page_client)
@@ -266,24 +272,29 @@ bool Page::perform_accessibility_action(UniqueNodeID node_id, StringView action,
     return false;
 }
 
-InputMethodState Page::input_method_state()
+void Page::update_input_method_state()
 {
-    auto navigable = hosted_focused_navigable();
+    web_page_update_input_method_state(m_state);
+}
+
+// The active document of the navigable that keyboard input goes to, or null if this process does not host it, or if an
+// ID is given and it is not that of the document.
+DOM::Document* web_page_focused_document(Page& page, HTML::CrossProcessId const* only_document)
+{
+    auto navigable = page.hosted_focused_navigable();
     auto document = navigable ? navigable->active_document() : nullptr;
-    if (!document)
-        return {};
-    auto caret_rect = document->current_caret_rect();
-    auto state = DOM::RustFFI::rust_editing_input_method_state(document.ptr());
-    return {
-        .caret_rect = caret_rect.map([&](auto const& rect) { return enclosing_device_rect(rect); }),
-        .is_enabled = state.is_enabled,
-        .is_sensitive = state.is_sensitive,
-        .input_mode = static_cast<HTML::InputMode>(state.input_mode),
-        .cursor = state.cursor,
-        .anchor = state.anchor,
-        .text_before_cursor = Utf16String::adopt_raw(state.text_before_cursor),
-        .text_after_cursor = Utf16String::adopt_raw(state.text_after_cursor),
-    };
+    if (document && only_document && document->optional_id() != *only_document)
+        return nullptr;
+    return document.ptr();
+}
+
+bool web_page_caret_rect(Page& page, DOM::Document& document, Gfx::IntRect* rect)
+{
+    auto caret_rect = document.current_caret_rect();
+    if (!caret_rect.has_value())
+        return false;
+    *rect = page.enclosing_device_rect(*caret_rect).to_type<int>();
+    return true;
 }
 
 void Page::update_primary_selection()
@@ -1822,33 +1833,24 @@ void Page::set_content_blocking_policy(bool enabled, ReadonlySpan<String> disabl
     invalidate_user_style();
 }
 
-// Mirrors SearchedDocuments in Bindings/Rust/src/page/find_in_page.rs.
-struct SearchedDocuments {
-    GC::Ptr<DOM::Document> active_document;
-    GC::Ptr<DOM::Document> focused_document;
-};
-static_assert(sizeof(SearchedDocuments) == 2 * sizeof(void*));
-
 extern "C" {
 // Defined in Bindings/Rust/src/page/find_in_page.rs.
 void web_page_find_in_page_dim(GC::ForeignCell&, DOM::Document const*, Page::FindInPageDim*);
 void web_page_find_in_page_stop_dimming(GC::ForeignCell&);
 
 // Called by Bindings/Rust/src/page/find_in_page.rs.
-void web_page_documents_to_search(Page&, SearchedDocuments*, void* context, void (*append)(void*, DOM::Document*));
+DOM::Document* web_page_documents_to_search(Page&, void* context, void (*append)(void*, DOM::Document*));
 bool web_page_animates_find_in_page_dim(Page&);
 }
 
-void web_page_documents_to_search(Page& page, SearchedDocuments* documents, void* context, void (*append)(void*, DOM::Document*))
+DOM::Document* web_page_documents_to_search(Page& page, void* context, void (*append)(void*, DOM::Document*))
 {
     auto traversable = page.local_traversable();
-    documents->active_document = traversable->active_document();
-    if (auto focused_navigable = page.hosted_focused_navigable())
-        documents->focused_document = focused_navigable->active_document();
     for (auto const& navigable : traversable->hosted_inclusive_descendant_navigables()) {
         if (auto document = navigable->active_document(); document && document->window())
             append(context, document.ptr());
     }
+    return traversable->active_document().ptr();
 }
 
 bool web_page_animates_find_in_page_dim(Page& page)

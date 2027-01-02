@@ -98,6 +98,7 @@ use crate::media_capture::media_stream_track::AnyMediaStreamTrack;
 use crate::media_session::active_media_session::{self, FfiMediaSessionState};
 use crate::media_session::media_session::{MediaSessionAction, MediaSessionActionDetails};
 use crate::notifications_api::notification::Notification;
+use crate::page::editing_commands;
 use crate::page::find_in_page::{self, SearchDirection};
 use crate::page::geolocation::EmulatedPositionData;
 use crate::page::media_context_menu::{
@@ -339,14 +340,6 @@ unsafe extern "C" {
     );
     fn web_internals_reset_zoom(window: *mut c_void);
     fn web_internals_paste(window: *mut c_void, text: usize);
-    fn web_internals_set_marked_text_from_input_method(window: *mut c_void, text: usize);
-    fn web_internals_commit_text_from_input_method(
-        window: *mut c_void,
-        text: usize,
-        replacement_start: i32,
-        replacement_length: i32,
-    );
-    fn web_internals_unmark_text_from_input_method(window: *mut c_void);
     /// The labels of the datalist suggestions, an AK::Utf16String that the callee gives up.
     /// The labels of the items of the open select picker, an AK::Utf16String that the callee gives up.
     /// The hovered link, an AK::Utf16String that the callee gives up, or 0 for none.
@@ -2742,36 +2735,26 @@ impl Internals {
 
     pub(crate) fn set_marked_text_from_input_method(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         text: Utf16String,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window is live, and the text is lent for the call.
-        unsafe { web_internals_set_marked_text_from_input_method(self.window.as_ptr(), text.raw_identity()) };
+        editing_commands::set_marked_text(page(cx), &text);
         Ok(())
     }
 
     pub(crate) fn commit_text_from_input_method(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         text: Utf16String,
         replacement_start: i32,
         replacement_length: i32,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window is live, and the text is lent for the call.
-        unsafe {
-            web_internals_commit_text_from_input_method(
-                self.window.as_ptr(),
-                text.raw_identity(),
-                replacement_start,
-                replacement_length,
-            );
-        }
+        editing_commands::commit_text(page(cx), &text, replacement_start, replacement_length);
         Ok(())
     }
 
-    pub(crate) fn unmark_text_from_input_method(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_unmark_text_from_input_method(self.window.as_ptr()) };
+    pub(crate) fn unmark_text_from_input_method(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+        editing_commands::unmark_text(page(cx));
         Ok(())
     }
 

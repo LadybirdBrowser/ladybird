@@ -544,7 +544,7 @@ Queue<Web::QueuedInputEvent>& PageClient::input_event_queue()
     return client().input_event_queue();
 }
 
-void PageClient::did_handle_input_event(Web::PageId page_id, Web::InputEvent const& event)
+void PageClient::did_handle_input_event(Web::InputEvent const& event)
 {
     auto should_update_input_method_state = event.visit(
         [](Web::KeyEvent const&) {
@@ -569,7 +569,7 @@ void PageClient::did_handle_input_event(Web::PageId page_id, Web::InputEvent con
         });
 
     if (should_update_input_method_state)
-        client().update_input_method_state(page_id);
+        page().update_input_method_state();
 }
 
 void PageClient::report_finished_handling_input_event(Web::PageId page_id, u64 event_id, Web::EventResult event_was_handled)
@@ -2312,7 +2312,7 @@ void PageClient::page_did_request_primary_paste()
 
 void PageClient::page_did_complete_paste_action()
 {
-    client().update_input_method_state(m_id);
+    page().update_input_method_state();
 }
 
 void PageClient::page_did_change_input_method_context()
@@ -2324,7 +2324,7 @@ void PageClient::page_did_change_input_method_context()
     m_has_pending_input_method_state_update = true;
     Web::Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *this }), [](auto& page_client) {
         page_client->m_has_pending_input_method_state_update = false;
-        page_client->client().update_input_method_state(page_client->m_id);
+        page_client->page().update_input_method_state();
     }));
 }
 
