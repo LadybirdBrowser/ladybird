@@ -628,8 +628,28 @@ mod macro_assembler {
             "ucomisd xmm0, xmm1; setne al; setp r11b; or eax, r11d; movzx eax, al" => |m| {
                 m.compare_double_set(DoubleCondition::NotEqualOrUnordered, RAX, XMM0, XMM1);
             };
-            "movapd xmm15, xmm1; subsd xmm15, xmm0; movapd xmm0, xmm15" => |m| m.sub_double(XMM0, XMM1, XMM0);
-            "movsd xmm15, qword ptr [0x18]; movapd xmm2, xmm3; xorpd xmm2, xmm15" => |m| m.neg_double(XMM2, XMM3);
+            "movapd xmm2, xmm0; addsd xmm2, xmm1; mulsd xmm1, xmm0; movapd xmm15, xmm1; subsd xmm15, xmm0; movapd xmm0, xmm15; divsd xmm1, xmm2" => |m| {
+                m.assembler.cpu_features = Some(CpuFeatures::X86_64_V2);
+                m.add_double(XMM2, XMM0, XMM1);
+                m.mul_double(XMM1, XMM0, XMM1);
+                m.sub_double(XMM0, XMM1, XMM0);
+                m.div_double(XMM1, XMM1, XMM2);
+            };
+            "vaddsd xmm2, xmm0, xmm1; vmulsd xmm1, xmm1, xmm0; vsubsd xmm0, xmm1, xmm0; vdivsd xmm1, xmm1, xmm2" => |m| {
+                m.assembler.cpu_features = Some(CpuFeatures::X86_64_V3);
+                m.add_double(XMM2, XMM0, XMM1);
+                m.mul_double(XMM1, XMM0, XMM1);
+                m.sub_double(XMM0, XMM1, XMM0);
+                m.div_double(XMM1, XMM1, XMM2);
+            };
+            "movapd xmm2, xmm3; xorps xmm2, xmmword ptr [0x10]" => |m| {
+                m.assembler.cpu_features = Some(CpuFeatures::X86_64_V2);
+                m.neg_double(XMM2, XMM3);
+            };
+            "vandps xmm2, xmm3, xmmword ptr [0x10]" => |m| {
+                m.assembler.cpu_features = Some(CpuFeatures::X86_64_V3);
+                m.abs_double(XMM2, XMM3);
+            };
             "movss xmm9, dword ptr [rdi]; cvtss2sd xmm9, xmm9; xorpd xmm0, xmm0; cvtsi2sd xmm0, ecx; xorpd xmm1, xmm1; cvtsi2sd xmm1, r8" => |m| {
                 m.assembler.cpu_features = Some(CpuFeatures::X86_64_V2);
                 m.load_float_as_double(XMM9, &Address::new(RDI, 0));
