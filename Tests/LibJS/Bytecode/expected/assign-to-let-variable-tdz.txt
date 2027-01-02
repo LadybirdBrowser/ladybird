@@ -15,8 +15,8 @@ block0:
   [  21] End value:reg5
 
 
-f$cee31ecb assign-to-let-variable-tdz.js:7:5
-  Registers: 7
+f$3b41f266 assign-to-let-variable-tdz.js:7:5
+  Registers: 6
   Blocks:    3
   Locals:    a~0
   Constants:
@@ -28,17 +28,16 @@ block0:
   [   0] Enter
   [   1] Mov dst:a~0, src:<Empty>
   [   4] ThrowIfNullish src:arg0
-  [   6] Mov dst:reg5, src:arg0
-  [   9] GetById dst:a~0, base:reg5, `location`
-  [  10] Typeof dst:reg5, src:a~0
-  [  13] JumpLooselyEquals arith_feedback:0, lhs:String("string"), rhs:reg5, true_target:block1, false_target:block2
+  [   6] GetById dst:a~0, base:arg0, `location`
+  [   d] Typeof dst:reg5, src:a~0
+  [  10] JumpLooselyEquals arith_feedback:0, lhs:String("string"), rhs:reg5, true_target:block1, false_target:block2
 
 block1:
-  [  20] GetGlobal value_feedback:0, dst:reg5, `g`
-  [  28] Call call_feedback:0, dst:a~0, callee:reg5, this_value:Undefined, arguments:[a~0]
+  [  1d] GetGlobal value_feedback:0, dst:reg5, `g`
+  [  25] Call call_feedback:0, dst:a~0, callee:reg5, this_value:Undefined, arguments:[a~0]
 
 block2:
-  [  30] Return value:a~0
+  [  2d] Return value:a~0
 
 
 g$826b5174 assign-to-let-variable-tdz.js:4:17

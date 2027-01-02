@@ -17,8 +17,8 @@ block0:
   [  2a] End value:reg5
 
 
-f$5dffa803 destructuring-param-no-param-expressions.js:4:12
-  Registers: 7
+f$d2aa4ece destructuring-param-no-param-expressions.js:4:12
+  Registers: 6
   Blocks:    1
   Locals:    local~0
   Function environment:
@@ -27,9 +27,8 @@ f$5dffa803 destructuring-param-no-param-expressions.js:4:12
 block0:
   [   0] Enter
   [   1] ThrowIfNullish src:arg0
-  [   3] Mov dst:reg5, src:arg0
-  [   6] GetById dst:reg6, base:reg5, `captured`
-  [   d] InitializeLexicalBinding `captured`, src:reg6
-  [  12] GetById dst:local~0, base:reg5, `local`
-  [  19] NewFunction dst:reg5, shared_function_data_index:0
-  [  1e] Return value:reg5
+  [   3] GetById dst:reg5, base:arg0, `captured`
+  [   a] InitializeLexicalBinding `captured`, src:reg5
+  [   f] GetById dst:local~0, base:arg0, `local`
+  [  16] NewFunction dst:reg5, shared_function_data_index:0
+  [  1b] Return value:reg5

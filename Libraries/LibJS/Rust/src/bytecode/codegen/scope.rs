@@ -415,6 +415,22 @@ impl CodeScope {
         self.locals.get(index as usize).is_some_and(|local| local.is_lexical)
     }
 
+    /// Whether a write later in this expression could change the value of an operand we have already read.
+    pub(super) fn may_be_overwritten(&self, operand: Operand) -> bool {
+        if operand.is_local() {
+            return self.locals[operand.index() as usize].is_mutable;
+        }
+        if !operand.is_argument() {
+            return false;
+        }
+        if self.has_simple_parameters() {
+            return self.flags & function_flag::MAY_WRITE_PARAMETERS != 0;
+        }
+        // NB: A pattern binds its names in separate slots, so nothing can assign to the argument itself.
+        let (name, _) = self.parameters[operand.index() as usize];
+        name != Name(N_DOT_UNBOUND)
+    }
+
     fn add_local(&mut self, name: Name, kind: BindingKind) -> Operand {
         let index = self.local_count();
         self.locals.push(LocalSlot {

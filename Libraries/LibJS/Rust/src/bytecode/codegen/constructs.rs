@@ -1699,7 +1699,7 @@ impl Generator<'_> {
         let held = self.hold_registers();
         self.put(op::ThrowIfNullish { src: value });
         // NB: Every property comes from the value that the pattern started with, whatever gets written along the way.
-        let object = if value.is_local() || value.is_argument() {
+        let object = if self.context.scope.may_be_overwritten(value) {
             let copy = self.held_register();
             self.emit_mov(copy, value);
             copy
