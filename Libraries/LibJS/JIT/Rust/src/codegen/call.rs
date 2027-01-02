@@ -30,13 +30,13 @@ use ak::ZoneVec;
 use libjs_abi::INLINED_CALL_SITE_BIT;
 
 use super::Codegen;
-use super::InputValue;
 use super::RegisterList;
 use crate::CompileFailure;
 use crate::asm::Address;
 use crate::asm::Condition;
 use crate::asm::Fpr;
 use crate::asm::Gpr;
+use crate::asm::GprSet;
 use crate::asm::Label;
 use crate::asm::NewCell;
 use crate::asm::PortableMacroAssembler;
@@ -57,6 +57,7 @@ use crate::ir::GenericCall;
 use crate::ir::NodeId;
 use crate::ir::Op;
 use crate::ir::value;
+use crate::regalloc::Location;
 use crate::relocation::CellConstant;
 use crate::relocation::CellEncoding;
 use crate::relocation::CompressedCell;
@@ -86,15 +87,14 @@ pub(super) enum Field {
     CompressedCell(CompressedCell),
 }
 
-/// The most inputs a `CallDirect` or `CallNative` node takes in registers
-/// or as constants: the callee, the `this` value and the arguments. Calls with more operands
-/// take them anywhere and store them to the frame (see `Op::CallDirect`).
+/// The most inputs a direct call can take in registers or as constants.
+/// Larger direct calls go through the caller's frame.
 pub const DIRECT_CALL_MAX_INPUTS: usize = 6;
 
 /// Maximum number of arguments to copy onto the stack for a variable-length call.
 const MAX_ARGUMENTS_ON_STACK: u32 = 16;
 
-/// The temps of a `CallDirect` or `CallNative` node with inputs.
+/// The temps of a direct call with inputs or of a native accessor call.
 pub const DIRECT_CALL_TEMPS: u8 = 3;
 
 /// Where a call finds one of its operands.
@@ -102,6 +102,11 @@ pub const DIRECT_CALL_TEMPS: u8 = 3;
 pub(super) enum CallOperand {
     /// The frame slot of a bytecode operand.
     Slot(crate::bytecode::Operand),
+    /// A spill slot on the native stack.
+    Spill(u32),
+    /// A slot of the compiled function's frame, even after the slow path
+    /// has materialized the frames of the inlined calls.
+    FrameHome(u32),
     /// A register: an input of the call's node, or a value loaded already.
     Register(Gpr),
     /// A tagged value, which may be a cell the code embeds.
@@ -230,13 +235,13 @@ struct FrameHeaderConstants {
 
 /// The registers among `operands`.
 fn registers_of(operands: &[CallOperand]) -> RegisterList<Gpr> {
-    operands
-        .iter()
-        .filter_map(|operand| match operand {
-            CallOperand::Register(register) => Some(*register),
-            _ => None,
-        })
-        .collect()
+    let mut registers = GprSet::EMPTY;
+    for operand in operands {
+        if let CallOperand::Register(register) = operand {
+            registers = registers.with(*register);
+        }
+    }
+    registers.iter().collect()
 }
 
 impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
@@ -420,7 +425,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             next_pc,
             Some(dst),
             None,
-            [registers[1], registers[2], registers[3]],
+            [registers[1], registers[2]],
             Some(dynamic),
             [check, done],
         )?;
@@ -844,7 +849,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         // are inputs, which may be in any register.
         let inputs = target
             .filter(|(_, node)| !self.stores_operands(*node))
-            .map(|(_, node)| self.call_operands_of_inputs(node))
+            .map(|(_, node)| self.call_operands_of_inputs(node).collect::<RegisterList<_>>())
             .filter(|inputs| !inputs.is_empty());
         let input_registers = inputs.as_deref().map(registers_of);
         let site = match target {
@@ -1660,14 +1665,14 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         Ok(())
     }
 
-    /// Where a direct or native call finds each of its inputs.
-    fn call_operands_of_inputs(&self, node: NodeId) -> RegisterList<CallOperand> {
-        (0..self.graph.node(node).inputs.len())
-            .map(|index| match self.input_value(node, index) {
-                InputValue::Register(register) => CallOperand::Register(register),
-                InputValue::Constant(value) => CallOperand::Constant(value),
-            })
-            .collect()
+    /// Where a direct or native call finds each of its tagged inputs.
+    fn call_operands_of_inputs(&self, node: NodeId) -> impl Iterator<Item = CallOperand> {
+        (0..self.graph.node(node).inputs.len()).map(move |index| match self.allocation.inputs(node)[index] {
+            Location::Register(_) => CallOperand::Register(self.input(node, index)),
+            Location::Constant(value, _) => CallOperand::Constant(value),
+            Location::Stack(slot) => CallOperand::Spill(slot),
+            Location::Frame(slot) => CallOperand::FrameHome(slot),
+        })
     }
 
     /// Loads the value of a call operand into `dst`.
@@ -1677,6 +1682,8 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 let address = self.slot_address(operand.raw())?;
                 self.masm.load64(dst, &address);
             }
+            CallOperand::Spill(slot) => self.masm.load64(dst, &self.spill_address(slot)),
+            CallOperand::FrameHome(slot) => self.emit_load_frame_home(dst, slot),
             CallOperand::Register(register) => self.masm.move64(dst, register),
             CallOperand::Constant(value) => self.move_value(dst, value),
             CallOperand::Empty => self.masm.move_imm64(dst, value::EMPTY),
@@ -1831,10 +1838,10 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     /// `CallConstruct` instruction, the frame has no `this` value and the
     /// entry constructs the function (see `NativeCallTarget`).
     ///
-    /// A node with inputs has the callee, the `this` value (for a `Call`)
-    /// and the arguments in them (see `DIRECT_CALL_MAX_INPUTS`) and builds
-    /// the frame in its temps; other nodes read their operands from the
-    /// frame. Its inputs in registers are where `input_registers` says.
+    /// With inputs, build the frame in the node's temps, with the callee,
+    /// receiver and arguments where the allocator left them. Calls that
+    /// published frames read the operands back from them, like nodes without
+    /// inputs.
     pub(super) fn emit_call_native(
         &mut self,
         node: NodeId,
@@ -1883,44 +1890,42 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             self.emit_store_operand_inputs(node, &stored_operands, input_registers)?;
             self.spare_operands = stored_operands;
         }
-        let inputs = if self.stores_operands(node) {
-            RegisterList::new()
+        let operands = core::iter::once(callee)
+            .chain(this_value)
+            .chain(arguments.iter().copied());
+        let mut inputs = self.spare_call_operands.take();
+        inputs.clear();
+        let from_slots = self.stores_operands(node) || self.graph.node(node).inputs.is_empty();
+        let temps = if from_slots {
+            inputs.extend(operands.clone().map(CallOperand::Slot));
+            [registers[1], registers[2]]
         } else {
-            self.call_operands_of_inputs(node)
+            let count = self.graph.node(node).inputs.len();
+            if count != first_argument_input + arguments.len() {
+                return Err(invalid("native call with the wrong number of inputs"));
+            }
+            inputs.extend(self.call_operands_of_inputs(node));
+            [self.temp(node, 0), self.temp(node, 1)]
         };
-        let mut argument_operands = self.spare_call_operands.take();
-        argument_operands.clear();
-        let (callee_operand, this_operand, temps) = if through_call {
-            if inputs.len() != 2 + arguments.len() {
-                return Err(invalid("native call through call with the wrong number of inputs"));
+        let (callee_operand, this_operand, argument_operands) = if through_call {
+            if from_slots || this_value.is_none() {
+                return Err(invalid("native call through call without inputs"));
             }
             // NB: `call` calls its `this` value with its first argument as
             //     the `this` value and the other arguments.
-            argument_operands.extend(inputs.iter().skip(3).copied());
             (
                 inputs[1],
                 inputs
                     .get(2)
                     .copied()
                     .unwrap_or(CallOperand::Constant(value::UNDEFINED)),
-                [self.temp(node, 0), self.temp(node, 1), self.temp(node, 2)],
-            )
-        } else if inputs.is_empty() {
-            argument_operands.extend(arguments.iter().map(|operand| CallOperand::Slot(*operand)));
-            (
-                CallOperand::Slot(callee),
-                this_value.map_or(CallOperand::Empty, CallOperand::Slot),
-                [registers[1], registers[2], registers[3]],
+                inputs.get(3..).unwrap_or_default(),
             )
         } else {
-            if inputs.len() != first_argument_input + arguments.len() {
-                return Err(invalid("native call with the wrong number of inputs"));
-            }
-            argument_operands.extend_from_slice(&inputs[first_argument_input..]);
             (
                 inputs[0],
                 this_value.map_or(CallOperand::Empty, |_| inputs[1]),
-                [self.temp(node, 0), self.temp(node, 1), self.temp(node, 2)],
+                &inputs[first_argument_input..],
             )
         };
 
@@ -1935,11 +1940,9 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         self.masm
             .store_imm32(&program_counter, site.as_ref().map_or(pc, |site| site.outer_pc));
 
-        // The callee must be the target; otherwise this is a generic call.
-        // A call through `Function.prototype.call` needs no check here: the
-        // builder exits unless the callee is that function and its `this`
-        // value is the target.
-        if !through_call && !self.input_is_constant_function(node, 0, target.function) {
+        // A call without inlined frames or through Function.prototype.call
+        // has already checked its target in the graph.
+        if site.is_none() && !through_call && !self.input_is_constant_function(node, 0, target.function) {
             let callee_register = match callee_operand {
                 CallOperand::Register(register) => register,
                 _ => {
@@ -1958,7 +1961,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         self.emit_native_frame_call(
             target,
             this_operand,
-            &argument_operands,
+            argument_operands,
             next_pc,
             Some(dst),
             site.as_ref(),
@@ -1966,20 +1969,19 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             Some(slow),
             [check, done],
         )?;
-        self.spare_call_operands = argument_operands;
 
         // The generic call reads its operands from the frame.
         self.masm.bind(slow);
         if let Some(site) = &site {
             self.emit_push_inlined_call_frames(site, &registers_of(&inputs));
         }
-        let operands = core::iter::once(callee)
-            .chain(this_value)
-            .chain(arguments.iter().copied());
-        for (operand, source) in operands.zip(inputs.iter().copied()) {
-            let address = self.slot_address(operand.raw())?;
-            self.store_call_operand(&address, source)?;
+        if !from_slots {
+            for (operand, source) in operands.zip(inputs.iter().copied()) {
+                let address = self.slot_address(operand.raw())?;
+                self.store_call_operand(&address, source)?;
+            }
         }
+        self.spare_call_operands = inputs;
         self.emit_frame_runtime_call(runtime.jit_call, pc);
         self.masm.bind(check);
         self.emit_continuation_check(next_pc, &[]);
@@ -2052,7 +2054,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             next_pc,
             None,
             site.as_ref(),
-            temps,
+            [temps[0], temps[1]],
             None,
             [check, done],
         )?;
@@ -2093,7 +2095,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         next_pc: u32,
         dst: Option<crate::bytecode::Operand>,
         site: Option<&InlinedCallSite>,
-        [native_frame, temp, other]: [Gpr; 3],
+        [native_frame, temp]: [Gpr; 2],
         slow: Option<Label>,
         [check, done]: [Label; 2],
     ) -> Result<(), CompileFailure> {
@@ -2196,14 +2198,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 native_frame,
                 super::checked_i32(u64::from(offsets.execution_context_slots) + 8 * u64::from(index))?,
             ));
-            let source = match argument {
-                CallOperand::Register(register) => *register,
-                _ => {
-                    self.load_call_operand(other, *argument)?;
-                    other
-                }
-            };
-            self.masm.store64(&destination, source);
+            self.store_call_operand(&destination, *argument)?;
         }
         self.masm
             .store64(&vm_field(offsets.vm_running_execution_context), native_frame);
