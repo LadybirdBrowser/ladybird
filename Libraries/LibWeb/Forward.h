@@ -250,12 +250,6 @@ class FileList;
 
 }
 
-namespace Web::Geolocation {
-
-struct GeolocationPositionResult;
-
-}
-
 namespace Web::Geometry {
 
 class DOMMatrix;

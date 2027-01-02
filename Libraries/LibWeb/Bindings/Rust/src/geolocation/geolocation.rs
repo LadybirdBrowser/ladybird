@@ -22,7 +22,7 @@ use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execut
 use crate::bindings::promise::{TaskSource, WaitingSteps, deferred_invoke, queue_a_task};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::document::{CppDocument, WeakCppDocument};
-use crate::geolocation::geolocation_coordinates::{CoordinatesData, GeolocationCoordinates};
+use crate::geolocation::geolocation_coordinates::GeolocationCoordinates;
 use crate::geolocation::geolocation_position::GeolocationPosition;
 use crate::geolocation::geolocation_position_error::GeolocationPositionError;
 use crate::geolocation::geolocation_position_error_code::GeolocationPositionErrorCode;
@@ -64,20 +64,8 @@ struct WatchPositionData {
     observed_document: Option<WeakCppDocument>,
 }
 
-/// Laid out as Geolocation::GeolocationPositionResult.
-#[repr(C)]
-pub(crate) struct GeolocationPositionResult {
-    is_error: bool,
-    error_code: u16,
-    pub(crate) coordinates: CoordinatesData,
-}
-
-impl GeolocationPositionResult {
-    pub(crate) fn error_code(&self) -> Option<GeolocationPositionErrorCode> {
-        self.is_error
-            .then(|| GeolocationPositionErrorCode::from_u16(self.error_code))
-    }
-}
+/// What the Browser answers a request for the position of the device with.
+pub(crate) type GeolocationPositionResult = Result<GeolocationCoordinates, GeolocationPositionErrorCode>;
 
 // https://w3c.github.io/geolocation/#geolocation_interface
 #[derive(Trace)]
@@ -305,8 +293,7 @@ impl Geolocation {
         let request = self.pending_watch_position_requests.borrow_mut(vm).remove(&watch_id);
         if let Some(request) = request {
             request.stop_timeout_timer(vm);
-            self.page()
-                .cancel_geolocation_position_request(vm, request.request_id.get());
+            PageState::cancel_geolocation_position_request(self.page(), vm, request.request_id.get());
         }
     }
 
@@ -702,9 +689,8 @@ impl Geolocation {
             timeout_timer: Cell::new(None),
         });
 
-        let request_id = this
-            .page()
-            .request_geolocation_position(vm, document, request, watch_id.is_some());
+        let request_id =
+            PageState::request_geolocation_position(this.page(), vm, document, request, watch_id.is_some());
         request.request_id.set(request_id);
         if let Some(watch_id) = watch_id {
             this.pending_watch_position_requests
@@ -815,7 +801,7 @@ impl PositionRequest {
 
         // NB: The page drops a watch's request when the permission is denied.
         // AD-HOC: A watch ends once its permission is denied, as in acquire a position.
-        let is_denial = result.error_code() == Some(GeolocationPositionErrorCode::PermissionDenied);
+        let is_denial = matches!(result, Err(GeolocationPositionErrorCode::PermissionDenied));
         if is_denial && let Some(watch_id) = arguments.watch_id {
             request.completed.set(true);
             this.pending_watch_position_requests.borrow_mut(vm).remove(&watch_id);
@@ -844,16 +830,19 @@ impl PositionRequest {
         }
 
         // 5. If the timeout elapses during acquisition, or acquiring the device's position results in failure:
-        if let Some(error_code) = result.error_code() {
-            // 1. Stop the timeout.
-            request.stop_timeout_timer(vm);
+        let coordinates = match *result {
+            Ok(coordinates) => coordinates,
+            Err(error_code) => {
+                // 1. Stop the timeout.
+                request.stop_timeout_timer(vm);
 
-            // 2. Go to dealing with failures.
-            this.call_back_with_error(vm, arguments.error_callback.clone(), error_code);
+                // 2. Go to dealing with failures.
+                this.call_back_with_error(vm, arguments.error_callback.clone(), error_code);
 
-            // 3. Terminate this algorithm.
-            return;
-        }
+                // 3. Terminate this algorithm.
+                return;
+            }
+        };
 
         // 6. If acquiring the position data from the system succeeds:
         // 6.1. Let positionData be a map with the following name/value pairs based on the acquired position data:
@@ -880,7 +869,7 @@ impl PositionRequest {
         //      * heading:
         //          A double? that represents the heading in degrees, or null if not available or the device is
         //          stationary. Heading measures the direction in which the device is moving relative to true north.
-        let position_data = GeolocationCoordinates::create(vm, &result.coordinates);
+        let position_data = allocate(vm, |_| coordinates);
 
         // 6.2. Set position to a new GeolocationPosition passing positionData, acquisitionTime and
         //      options.enableHighAccuracy.
@@ -917,8 +906,7 @@ impl PositionRequest {
             }
             None => {
                 request.completed.set(true);
-                this.page()
-                    .cancel_geolocation_position_request(vm, request.request_id.get());
+                PageState::cancel_geolocation_position_request(this.page(), vm, request.request_id.get());
             }
         }
         if !request

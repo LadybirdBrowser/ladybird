@@ -17,8 +17,9 @@ use libweb_rust::html::media_controls;
 use super::notifications::{NotificationReport, web_page_receive_notification_report};
 use super::pickers::{self, ColorPickerUpdateState};
 use super::state::{PageState, PageStateRef};
-use super::{fullscreen, media_context_menu, text_services, translation};
+use super::{fullscreen, geolocation, media_context_menu, text_services, translation};
 use crate::bindings::world::on_main_thread;
+use crate::geolocation::geolocation_position_error_code::GeolocationPositionErrorCode;
 use crate::ipc_types::web_content_server;
 use crate::ipc_types::web_content_server::messages::*;
 use crate::picture_in_picture::picture_in_picture_controller;
@@ -54,6 +55,19 @@ impl web_content_server::Stub for PageStateRef {
 
     fn set_writing_suggestions_available(&mut self, message: SetWritingSuggestionsAvailable) -> Handled {
         text_services::set_editing_service_available(*self, EDITING_SERVICE_WRITING_SUGGESTIONS, message.available);
+        Ok(())
+    }
+
+    fn set_geolocation_emulated_position(&mut self, message: SetGeolocationEmulatedPosition) -> Handled {
+        let result = geolocation::position_result(message.position, message.error_code);
+        geolocation::set_emulated_position_data(*self, result);
+        Ok(())
+    }
+
+    fn geolocation_position_response(&mut self, message: GeolocationPositionResponse) -> Handled {
+        let result = geolocation::position_result(message.position, message.error_code)
+            .unwrap_or(Err(GeolocationPositionErrorCode::PositionUnavailable));
+        geolocation::receive_geolocation_position(*self, message.request_id, &result);
         Ok(())
     }
 

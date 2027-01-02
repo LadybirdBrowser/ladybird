@@ -7,30 +7,14 @@
 
 //! GeolocationCoordinates, https://w3c.github.io/geolocation/#coordinates_interface
 
-use libjs_rust::api::{Trace, Vm};
+use libjs_rust::api::Trace;
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::interface::Wrappable;
 use crate::bindings::world::BrandedCallContext;
 
-/// Laid out as Geolocation::CoordinatesData.
-#[repr(C)]
-pub(crate) struct CoordinatesData {
-    accuracy: f64,
-    latitude: f64,
-    longitude: f64,
-    has_altitude: bool,
-    altitude: f64,
-    has_altitude_accuracy: bool,
-    altitude_accuracy: f64,
-    has_heading: bool,
-    heading: f64,
-    has_speed: bool,
-    speed: f64,
-}
-
 // https://w3c.github.io/geolocation/#coordinates_interface
-#[derive(Trace)]
+#[derive(Clone, Copy, Trace)]
 pub(crate) struct GeolocationCoordinates {
     #[gc(untraced)]
     pub(crate) accuracy: f64,
@@ -51,19 +35,6 @@ pub(crate) struct GeolocationCoordinates {
 impl Wrappable for GeolocationCoordinates {}
 
 impl GeolocationCoordinates {
-    pub(crate) fn create(vm: &Vm, data: &CoordinatesData) -> Ref<Self> {
-        let optional = |has_value: bool, value: f64| has_value.then_some(value);
-        allocate(vm, |_| Self {
-            accuracy: data.accuracy,
-            latitude: data.latitude,
-            longitude: data.longitude,
-            altitude: optional(data.has_altitude, data.altitude),
-            altitude_accuracy: optional(data.has_altitude_accuracy, data.altitude_accuracy),
-            heading: optional(data.has_heading, data.heading),
-            speed: optional(data.has_speed, data.speed),
-        })
-    }
-
     pub(crate) fn accuracy(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.accuracy)
     }

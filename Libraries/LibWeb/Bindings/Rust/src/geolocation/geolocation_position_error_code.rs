@@ -17,9 +17,8 @@ impl GeolocationPositionErrorCode {
     pub(crate) fn from_u16(code: u16) -> Self {
         match code {
             1 => Self::PermissionDenied,
-            2 => Self::PositionUnavailable,
             3 => Self::Timeout,
-            _ => unreachable!("LibWeb passes a GeolocationPositionErrorCode"),
+            _ => Self::PositionUnavailable,
         }
     }
 }

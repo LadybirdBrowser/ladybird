@@ -2901,18 +2901,6 @@ void ConnectionFromClient::set_network_prediction_enabled(Web::PageId, bool enab
     Web::update_loader_config([&](auto& config) { config.network_prediction_enabled = enabled; });
 }
 
-void ConnectionFromClient::set_geolocation_emulated_position(Web::PageId page_id, WebView::GeolocationPositionData position, Optional<u16> error_code)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->set_geolocation_emulated_position(position, error_code);
-}
-
-void ConnectionFromClient::geolocation_position_response(Web::PageId page_id, u64 request_id, WebView::GeolocationPositionData position, Optional<u16> error_code)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->geolocation_position_response(request_id, position, error_code);
-}
-
 void ConnectionFromClient::set_has_focus(Web::PageId page_id, bool has_focus)
 {
     if (auto page = this->page(page_id); page.has_value())

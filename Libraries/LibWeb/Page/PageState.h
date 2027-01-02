@@ -41,8 +41,7 @@ bool web_page_fullscreen_container(DOM::Node& container, HTML::CrossProcessId co
 void web_page_set_viewport_is_fullscreen(GC::ForeignCell&, bool is_fullscreen);
 
 // Defined in Bindings/Rust/src/page/geolocation.rs.
-void web_page_receive_geolocation_position(GC::ForeignCell&, u64 id, Geolocation::GeolocationPositionResult const*);
-void web_page_set_emulated_position_data(GC::ForeignCell&, Geolocation::GeolocationPositionResult const*);
+void web_page_cancel_geolocation_position_request(GC::ForeignCell&);
 
 // Defined in Bindings/Rust/src/page/media_context_menu.rs.
 MediaContextMenuABI web_page_open_media_context_menu(DOM::Node&);
