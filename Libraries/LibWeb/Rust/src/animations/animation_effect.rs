@@ -43,6 +43,7 @@ use crate::layout::node_style::{
 };
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use crate::svg::referrers::followed_shape_changed;
 use crate::svg::svg_element;
 use smallvec::SmallVec;
@@ -87,20 +88,22 @@ pub(crate) struct AnimationUpdateContext<'a, 'nodes> {
 }
 
 impl AnimationUpdateContext<'_, '_> {
-    pub(crate) fn update<R>(
-        main_thread: &mut MainThread<'_>,
-        steps: impl FnOnce(&mut MainThread<'_>, &mut AnimationUpdateContext<'_, '_>) -> R,
-    ) -> R {
+    pub(super) fn update(
+        main_thread: &mut MayRunScript<'_>,
+        steps: impl FnOnce(&mut MayRunScript<'_>, &mut AnimationUpdateContext<'_, '_>),
+    ) {
         with_rooted_nodes(main_thread, |main_thread, rooted_elements| {
             let mut context = AnimationUpdateContext {
                 rooted_elements,
                 elements: Vec::new(),
                 indices: FastMap::default(),
             };
-            let result = steps(main_thread, &mut context);
-            publish(main_thread, &mut context.elements);
-            result
-        })
+            steps(main_thread, &mut context);
+        });
+    }
+
+    pub(super) fn publish(&mut self, main_thread: &mut MainThread<'_>) {
+        publish(main_thread, &mut self.elements);
     }
 
     /// Has the update apply `effect` to the style of `target`, answering whether `target` has one.
@@ -393,8 +396,9 @@ pub(crate) fn update_computed_properties(
 }
 
 /// Recomputes the style of the target of `effect`, which no longer applies as it did.
-pub(super) fn recompute_style(main_thread: &mut MainThread<'_>, effect: &EffectHandle) {
+pub(super) fn recompute_style(main_thread: &mut MayRunScript<'_>, effect: &EffectHandle) {
     AnimationUpdateContext::update(main_thread, |main_thread, context| {
         update_computed_properties(main_thread, effect, context);
+        context.publish(main_thread);
     });
 }
