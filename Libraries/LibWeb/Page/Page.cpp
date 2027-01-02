@@ -1899,10 +1899,6 @@ void web_page_client_page_did_update_session_history_entry_scroll_restoration_mo
 void web_page_client_page_did_import_service_worker_script(PageClient&, URL::FFI::RustUrl const&, Fetch::Infrastructure::ResponseView const&, Core::ImmutableBytes const& body);
 void web_page_client_page_did_use_service_worker_script(PageClient&, URL::FFI::RustUrl const&);
 void web_page_client_page_did_fetch_imported_service_worker_script_from_network(PageClient&);
-void web_page_client_set_virtual_gamepad_button(PageClient&, Gamepad::GamepadHandle, i32 button, bool down);
-void web_page_client_set_virtual_gamepad_axis(PageClient&, Gamepad::GamepadHandle, i32 axis, i16 value);
-void web_page_client_disconnect_virtual_gamepad(PageClient&, Gamepad::GamepadHandle);
-void web_page_client_virtual_gamepad_received_rumble_effects(PageClient&, Gamepad::GamepadHandle, void* context, void (*receive)(void* context, ReadonlySpan<Gamepad::ReceivedDualRumbleEffect>, ReadonlySpan<Gamepad::ReceivedTriggerRumbleEffect>));
 void web_page_client_received_message_from_web_ui(PageClient&, FlatPtr name, void* context, WebDriver::JSONCloneSteps);
 void web_page_client_page_did_complete_container_unfullscreen(PageClient&, HTML::CrossProcessId const& requesting_navigable_id);
 void web_page_client_close_select_dropdown(DOM::Node&);
@@ -2114,27 +2110,6 @@ void web_page_client_page_did_use_service_worker_script(PageClient& page_client,
 void web_page_client_page_did_fetch_imported_service_worker_script_from_network(PageClient& page_client)
 {
     page_client.page_did_fetch_imported_service_worker_script_from_network();
-}
-
-void web_page_client_set_virtual_gamepad_button(PageClient& page_client, Gamepad::GamepadHandle handle, i32 button, bool down)
-{
-    page_client.set_virtual_gamepad_button(handle, button, down);
-}
-
-void web_page_client_set_virtual_gamepad_axis(PageClient& page_client, Gamepad::GamepadHandle handle, i32 axis, i16 value)
-{
-    page_client.set_virtual_gamepad_axis(handle, axis, value);
-}
-
-void web_page_client_disconnect_virtual_gamepad(PageClient& page_client, Gamepad::GamepadHandle handle)
-{
-    page_client.disconnect_virtual_gamepad(handle);
-}
-
-void web_page_client_virtual_gamepad_received_rumble_effects(PageClient& page_client, Gamepad::GamepadHandle handle, void* context, void (*receive)(void* context, ReadonlySpan<Gamepad::ReceivedDualRumbleEffect>, ReadonlySpan<Gamepad::ReceivedTriggerRumbleEffect>))
-{
-    auto effects = page_client.virtual_gamepad_received_rumble_effects(handle);
-    receive(context, effects.dual_rumble_effects, effects.trigger_rumble_effects);
 }
 
 void web_page_client_received_message_from_web_ui(PageClient& page_client, FlatPtr name, void* context, WebDriver::JSONCloneSteps steps)

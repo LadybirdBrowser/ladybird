@@ -74,11 +74,11 @@ endpoint WebContentTestClient routed by Web::PageId page_id
     [NotRouted, RustSender] did_request_record_reported_session_history_for_testing(Web::PageId page_id) => (bool registered)
     [NotRouted, RustSender] did_request_reported_session_history_for_testing(Web::PageId page_id) => (String state)
 
-    create_virtual_gamepad() => (Optional<Web::Gamepad::VirtualGamepad> virtual_gamepad)
-    set_virtual_gamepad_button(Web::Gamepad::GamepadHandle handle, i32 button, bool down) =|
-    set_virtual_gamepad_axis(Web::Gamepad::GamepadHandle handle, i32 axis, i16 value) =|
-    disconnect_virtual_gamepad(Web::Gamepad::GamepadHandle handle) =|
+    [RustSender] create_virtual_gamepad() => (Optional<Web::Gamepad::VirtualGamepad> virtual_gamepad)
+    [RustSender] set_virtual_gamepad_button(Web::Gamepad::GamepadHandle handle, i32 button, bool down) =|
+    [RustSender] set_virtual_gamepad_axis(Web::Gamepad::GamepadHandle handle, i32 axis, i16 value) =|
+    [RustSender] disconnect_virtual_gamepad(Web::Gamepad::GamepadHandle handle) =|
     pump_gamepad_events() => (Vector<Web::Gamepad::GamepadChangeEvent> events)
     [RustSender] reset_gamepad_access_for_testing(Web::PageId page_id) =|
-    get_virtual_gamepad_received_rumble_effects(Web::Gamepad::GamepadHandle handle) => (Vector<Web::Gamepad::ReceivedDualRumbleEffect> dual_rumble_effects, Vector<Web::Gamepad::ReceivedTriggerRumbleEffect> trigger_rumble_effects)
+    [RustSender] get_virtual_gamepad_received_rumble_effects(Web::Gamepad::GamepadHandle handle) => (Vector<Web::Gamepad::ReceivedDualRumbleEffect> dual_rumble_effects, Vector<Web::Gamepad::ReceivedTriggerRumbleEffect> trigger_rumble_effects)
 }

@@ -47,7 +47,6 @@ void web_rust_gamepad_handle_gamepad_disconnected(HTML::Window*, GamepadHandle);
 
 // Called by Bindings/Rust/src/gamepad/.
 void web_gamepad_check_for_connected_gamepads(HTML::Window*);
-void web_gamepad_play_effect(HTML::Window*, GamepadHandle, u8 effect_type, u16 first_magnitude, u16 second_magnitude, u32 duration);
 double web_gamepad_normalize_axis_value(i16 logical_value, i16 logical_minimum, i16 logical_maximum);
 double web_gamepad_normalize_button_value(i16 logical_value, i16 logical_minimum, i16 logical_maximum);
 bool web_gamepad_is_button_pressed(i16 logical_value, i16 logical_minimum, i16 logical_maximum);
@@ -108,15 +107,6 @@ void web_gamepad_check_for_connected_gamepads(HTML::Window* window)
     GamepadRegistry::the().for_each_connected_gamepad([window](GamepadDescription const& description) {
         handle_gamepad_connected(*window, description);
     });
-}
-
-void web_gamepad_play_effect(HTML::Window* window, GamepadHandle handle, u8 effect_type, u16 first_magnitude, u16 second_magnitude, u32 duration)
-{
-    // NB: The effect type is the index of the variant of GamepadHapticEffectType.
-    GamepadEffect effect = effect_type == 0
-        ? GamepadEffect { GamepadDualRumbleEffect { first_magnitude, second_magnitude, duration } }
-        : GamepadEffect { GamepadTriggerRumbleEffect { first_magnitude, second_magnitude, duration } };
-    window->page().client().page_did_play_gamepad_effect(handle, effect);
 }
 
 double web_gamepad_normalize_axis_value(i16 logical_value, i16 logical_minimum, i16 logical_maximum)

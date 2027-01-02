@@ -41,6 +41,8 @@ struct Web::Gamepad::GamepadTriggerRumbleEffect {
     u32 duration;
 }
 
+variant Web::Gamepad::GamepadEffect { DualRumble Web::Gamepad::GamepadDualRumbleEffect, TriggerRumble Web::Gamepad::GamepadTriggerRumbleEffect }
+
 [ExistingCpp]
 struct Web::Gamepad::GamepadConnectedEvent {
     Web::Gamepad::GamepadDescription description;
