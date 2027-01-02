@@ -20,6 +20,7 @@ use crate::html::{link, style_element};
 use crate::stage::MainThread;
 use crate::stage::MayRunScript;
 use libgc_api::{Trace, Visitor, WeakImpl};
+use libsnapshot_rust::field::AtRest;
 use std::cell::Cell;
 use std::rc::{Rc, Weak};
 
@@ -61,6 +62,12 @@ impl CssomObject {
             self.0.set(Some(unsafe { WeakImpl::for_cell(object.cell()) }));
             object
         })
+    }
+}
+
+impl AtRest for CssomObject {
+    fn is_at_rest(&self) -> bool {
+        self.get().is_none()
     }
 }
 

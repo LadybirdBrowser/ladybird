@@ -9,6 +9,8 @@
 pub mod saved_document;
 pub mod saved_listeners;
 pub mod saved_node;
+pub mod saved_script_element;
+pub mod saved_style_element;
 
 use core::cell::Cell;
 use core::ffi::c_void;

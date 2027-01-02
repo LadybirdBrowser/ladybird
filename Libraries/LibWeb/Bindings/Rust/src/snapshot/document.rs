@@ -14,14 +14,16 @@ use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node_ref::NodeRef;
 use libweb_rust::dom::page_snapshot::refuse_what_files_lack_of_node;
 use libweb_rust::dom::page_snapshot::saved_document::DocumentHead;
+use libweb_rust::dom::page_snapshot::saved_style_element::refuse_style_sheets_without_their_text;
 
 use super::listeners::SavedListeners;
 use super::nodes::{self, SavedTree};
-use super::style_sheets::SavedStyleSheets;
 use super::{PageLoader, PageWriter, SavedCell, Stage, kind_of};
 use crate::bindings::world::on_main_thread;
 use crate::content_security_policy::policy::document_has_policies;
 use crate::html::custom_element_registry::registry_of;
+use crate::html::preload_entry::refuse_preloaded_resources;
+use crate::html::shared_responses::refuse_responses_that_requests_wait_for;
 
 pub(super) static DOCUMENT: Kind = kind_of::<SavedDocument>();
 
@@ -31,8 +33,6 @@ struct SavedDocument {
     head: DocumentHead,
     #[snapshot("tree")]
     tree: SavedTree,
-    #[snapshot("style sheets")]
-    style_sheets: SavedStyleSheets,
     #[snapshot("listeners")]
     listeners: SavedListeners,
 }
@@ -51,7 +51,10 @@ impl SavedCell for SavedDocument {
         if document_has_policies(&page.document) {
             writer.refuse("a Content Security Policy");
         }
+        refuse_style_sheets_without_their_text(on_main_thread(page.vm), document.cell(), writer);
         page.document.history_if_any().refuse_what_files_lack(writer);
+        refuse_preloaded_resources(&page.document, writer);
+        refuse_responses_that_requests_wait_for(&page.document, writer);
         let registry = dom_bindings::look_up_a_custom_element_registry(on_main_thread(page.vm), document.cell());
         if let Some(registry) = registry {
             registry_of(registry).refuse_what_files_lack(writer);
@@ -62,7 +65,6 @@ impl SavedCell for SavedDocument {
         Self {
             head: DocumentHead::of(on_main_thread(page.vm), document.cell()),
             tree: SavedTree::of(document),
-            style_sheets: SavedStyleSheets::of(page),
             listeners: SavedListeners::of(NonNull::from(document.cell()).cast()),
         }
     }
@@ -75,10 +77,19 @@ impl SavedCell for SavedDocument {
     fn restore(self, document: NodeRef, page: &PageLoader<'_>) -> Result<(), Refusal> {
         let head = self.head;
         page.in_stage(Stage::BeforeInsertion, move |page| {
-            head.restore(on_main_thread(page.vm), page.document.cell())
+            let (cx, document) = (on_main_thread(page.vm), page.document.cell());
+            head.restore(cx, document)?;
+            // NB: The elements give the document its style sheets in the same stage, so this waits until they are done.
+            page.in_stage(Stage::StyleSheets, |page| {
+                page.in_stage(Stage::StyleSheets, |page| {
+                    head.restore_preferred_css_style_sheet_set_name(on_main_thread(page.vm), page.document.cell());
+                    Ok(())
+                });
+                Ok(())
+            });
+            Ok(())
         });
         self.tree.restore(page, document);
-        self.style_sheets.restore(page);
         self.listeners.restore(page, NonNull::from(document.cell()).cast());
         Ok(())
     }

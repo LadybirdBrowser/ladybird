@@ -36,6 +36,7 @@ use libjs_rust::api::{
     ProgramType, Realm, RecordedCell, Script, ScriptOrModule, SourceCode, SourceTextModule, Trace, Utf16View, Value,
     Vm, create_text_module, parse_json_module,
 };
+use libsnapshot_rust::SnapshotInParts;
 use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
 
 use crate::bindings::conversions::ToJs;
@@ -49,6 +50,7 @@ use crate::html::environments::is_scripting_disabled;
 use crate::html::script_compilation::ScriptCompilation;
 use crate::html::script_fetch_options::ScriptFetchOptions;
 use crate::html::script_registry::{ScriptSources, register_javascript_source as register_javascript_source_with};
+use crate::snapshot::scripts::{SavedClassicScript, SavedScriptFetchOptions};
 
 unsafe extern "C" {
     /// A new HTML::ClassicScript with the settings object, the base URL, the filename, which the caller lends, and the
@@ -91,28 +93,34 @@ unsafe extern "C" {
 }
 
 /// What an HTML::Script holds of JavaScript.
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 pub(crate) struct ScriptJavaScriptState {
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-record
+    #[snapshot(in_part = SavedClassicScript::record)]
     record: RecordedCell<ScriptOrModule>,
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-parse-error
+    #[snapshot(in_part = SavedClassicScript::parse_error)]
     parse_error: RecordedCell<Value>,
 
     /// The line and column of the parse error, if it is a syntax error of the script's source.
     /// NB: A parse error is created before the script runs, so it has no source location of its own.
+    #[snapshot(in_part = SavedClassicScript::parse_error_position)]
     parse_error_position: Cell<Option<(u32, u32)>>,
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-error-to-rethrow
+    #[snapshot(in_part = SavedClassicScript::error_to_rethrow)]
     error_to_rethrow: RecordedCell<Value>,
 
     /// The realm of the wrapper world other than the main one that a classic script is of, whose settings object is
     /// that of the script, if any. Its record is in that realm, and it reports its errors to the global object of that
     /// realm.
+    #[snapshot(refused = "a script of an extension")]
     world_realm: RecordedCell<Option<Gc<Realm>>>,
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-script-fetch-options
     #[gc(untraced)]
+    #[snapshot(in_parts)]
     fetch_options: ScriptFetchOptions,
 }
 
@@ -194,14 +202,19 @@ fn create_javascript_state(
     fetch_options: ScriptFetchOptions,
     world_realm: Option<Gc<Realm>>,
 ) {
-    let state = SCRIPT_JAVASCRIPT_STATE_CLASS.allocate(vm, |_| ScriptJavaScriptState {
+    let state = ScriptJavaScriptState {
         record: RecordedCell::new(ScriptOrModule::Empty),
         parse_error: RecordedCell::new(Value::NULL),
         parse_error_position: Cell::new(None),
         error_to_rethrow: RecordedCell::new(Value::NULL),
         world_realm: RecordedCell::new(world_realm),
         fetch_options,
-    });
+    };
+    give_javascript_state(vm, script.non_null(), state);
+}
+
+fn give_javascript_state(vm: &Vm, script: NonNull<c_void>, state: ScriptJavaScriptState) {
+    let state = SCRIPT_JAVASCRIPT_STATE_CLASS.allocate(vm, |_| state);
     // NB: From now on the script keeps the state alive, and its creator keeps the script alive.
     // SAFETY: The script is live, and so is the state.
     unsafe { web_html_script_set_javascript_state(script.as_ptr(), state.as_ptr().cast()) };
@@ -270,6 +283,51 @@ fn register_javascript_source(
     }
 }
 
+/// A new HTML::ClassicScript, which has no JavaScript state yet.
+pub(crate) fn allocate_a_classic_script(
+    settings: &CppEnvironmentSettingsObject,
+    base_url: &Url,
+    filename: &Utf16String,
+    muted_errors: bool,
+) -> CppCell {
+    // SAFETY: The settings object is live, and the other arguments outlive the call, which returns a live script.
+    unsafe {
+        CppCell::from_raw(web_html_allocate_a_classic_script(
+            settings.as_ptr(),
+            &RustUrl::from_url(base_url),
+            filename.raw_identity(),
+            muted_errors,
+        ))
+    }
+}
+
+impl SavedClassicScript {
+    pub(crate) fn of(script: NonNull<c_void>) -> Self {
+        let state = javascript_state_of(script);
+        Self {
+            record: state.record.get(),
+            parse_error: state.parse_error().into(),
+            parse_error_position: state.parse_error_position(),
+            error_to_rethrow: state.error_to_rethrow().into(),
+            fetch_options: SavedScriptFetchOptions::of(&state.fetch_options),
+        }
+    }
+
+    /// Gives the script of a loaded page its JavaScript state. It doesn't go to the developer tools, which have no
+    /// script of the page that it was compiled for.
+    pub(crate) fn restore(self, vm: &Vm, script: NonNull<c_void>) {
+        let state = ScriptJavaScriptState {
+            record: RecordedCell::new(self.record),
+            parse_error: RecordedCell::new(self.parse_error.raw()),
+            parse_error_position: Cell::new(self.parse_error_position),
+            error_to_rethrow: RecordedCell::new(self.error_to_rethrow.raw()),
+            world_realm: RecordedCell::new(None),
+            fetch_options: self.fetch_options.to_options(),
+        };
+        give_javascript_state(vm, script, state);
+    }
+}
+
 /// A script that the steps here create.
 struct NewScript {
     script: CppCell,
@@ -293,15 +351,7 @@ impl NewScript {
         // 4. Set script's settings object to settings.
         // 5. Set script's base URL to baseURL.
         // 7. Set script's muted errors to mutedErrors.
-        // SAFETY: The settings object is live, and the other arguments outlive the call, which returns a live script.
-        let script = unsafe {
-            CppCell::from_raw(web_html_allocate_a_classic_script(
-                settings.as_ptr(),
-                &RustUrl::from_url(base_url),
-                filename.raw_identity(),
-                muted_errors,
-            ))
-        };
+        let script = allocate_a_classic_script(settings, base_url, &filename, muted_errors);
 
         // 6. Set script's fetch options to options.
         // 8. Set script's parse error and error to rethrow to null.

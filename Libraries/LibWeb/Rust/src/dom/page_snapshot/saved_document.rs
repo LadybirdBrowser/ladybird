@@ -10,6 +10,7 @@ use ak::{Utf16FlyString, Utf16String};
 use libsnapshot_rust::{Refusal, Snapshot, SnapshotFlags};
 use libweb_html_tokenizer::parser::QuirksMode;
 
+use crate::css::style::scope_sheets::{preferred_css_style_sheet_set_name, set_preferred_css_style_sheet_set_name};
 use crate::dom::bindings::{main_thread_and_node, node};
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::*;
@@ -40,6 +41,9 @@ pub struct DocumentHead {
     pub http_status: u16,
     #[snapshot("referrer")]
     pub referrer: Utf16String,
+    /// https://drafts.csswg.org/cssom/#preferred-css-style-sheet-set-name
+    #[snapshot("preferred CSS style sheet set name")]
+    pub preferred_css_style_sheet_set_name: Option<Utf16String>,
 }
 
 impl DocumentHead {
@@ -57,6 +61,7 @@ impl DocumentHead {
             },
             http_status: core.http_status.get(),
             referrer: core.referrer().to_utf16_string(),
+            preferred_css_style_sheet_set_name: preferred_css_style_sheet_set_name(document),
         }
     }
 
@@ -82,6 +87,11 @@ impl DocumentHead {
         };
         crate::html::parser::set_document_mode(&mut main_thread, document, mode);
         Ok(())
+    }
+
+    /// For once the document has all of its style sheets, each of which may have set the name.
+    pub fn restore_preferred_css_style_sheet_set_name(self, cx: impl OnMainThread, document: &NodeCell) {
+        set_preferred_css_style_sheet_set_name(node(cx, document), self.preferred_css_style_sheet_set_name);
     }
 }
 

@@ -21,6 +21,7 @@ use std::collections::HashMap;
 use libhttp_rust::cache::{contains_cache_control_directive, vary_field_names};
 use libhttp_rust::header_list::HeaderListView;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Trace, Vm};
+use libsnapshot_rust::Writer;
 use libweb_rust::dom::bindings::{self as dom_bindings, KeptObject, OnMainThreadByContract};
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
@@ -233,6 +234,17 @@ fn shared_responses_if_any(document: &CppDocument) -> Option<Gc<EmbedderCell<Sha
     let responses = dom_bindings::kept_object_if_any(cx, document.cell(), KeptObject::SharedResponses)?;
     // SAFETY: The document keeps a live cell of the class.
     Some(unsafe { Gc::from_non_null(responses.cast()) })
+}
+
+/// Refuses a page with a fetch that requests wait for. The responses of a document whose load has ended are of no use
+/// to a later request.
+pub(crate) fn refuse_responses_that_requests_wait_for(document: &CppDocument, writer: &mut Writer<'_>) {
+    let is_in_use = shared_responses_if_any(document).is_some_and(|responses| {
+        !responses.load_has_ended.get() || responses.entries.borrow().values().any(|entry| entry.is_pending())
+    });
+    if is_in_use {
+        writer.refuse_for_now("a response that requests of the page share");
+    }
 }
 
 fn shared_responses(vm: &Vm, document: &CppDocument) -> Gc<EmbedderCell<SharedResponses>> {

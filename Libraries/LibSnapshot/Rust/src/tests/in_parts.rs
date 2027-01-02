@@ -6,6 +6,7 @@
 
 use core::cell::{Cell, OnceCell, RefCell};
 use core::mem::offset_of;
+use std::collections::HashMap;
 
 use super::derived::kind_of;
 use super::heap::{Header, TestCell, To, load, save, words};
@@ -78,10 +79,15 @@ struct Extras {
     lyrics: OnceCell<String>,
     #[snapshot(in_parts)]
     timer: Timer,
+    #[snapshot(in_parts)]
+    rooms: RefCell<HashMap<u32, Room>>,
 }
 
 #[derive(Default, SnapshotInParts)]
 struct Timer(#[snapshot(waits_for = "a sleep timer")] Cell<Option<u32>>);
+
+#[derive(Default, SnapshotInParts)]
+struct Room(#[snapshot(refused = "a player in several rooms")] Cell<u32>);
 
 #[derive(Snapshot)]
 struct SavedCore {
@@ -179,6 +185,7 @@ fn everything_that_is_set_and_not_in_the_file_refuses_the_page() {
     let extras = player.core.extras.get_or_init(Box::default);
     extras.lyrics.get_or_init(String::new);
     extras.timer.0.set(Some(0));
+    extras.rooms.borrow_mut().insert(3, Room(Cell::new(1)));
 
     let refusals = save(player).err().unwrap();
     assert_eq!(
@@ -190,11 +197,12 @@ fn everything_that_is_set_and_not_in_the_file_refuses_the_page() {
             "a player with an equalizer (at Player → core → equalizer)",
             "lyrics (at Player → core → extras → lyrics)",
             "a sleep timer (at Player → core → extras → timer → 0)",
+            "a player in several rooms (at Player → core → extras → rooms → 0)",
             "a player in kiosk mode (at Player → core → settings)",
         ]
     );
     let is_temporary: Vec<_> = refusals.iter().map(|refusal| refusal.is_temporary).collect();
-    assert_eq!(is_temporary, [true, false, true, false, false, true, false]);
+    assert_eq!(is_temporary, [true, false, true, false, false, true, false, false]);
 }
 
 #[test]

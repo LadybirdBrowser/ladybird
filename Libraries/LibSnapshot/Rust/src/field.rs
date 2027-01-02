@@ -7,7 +7,7 @@
 //! How the types that cells have as their fields are written and read.
 
 use core::cell::{Cell, OnceCell, RefCell};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::rc::Rc;
 
 use ak::{Utf16FlyString, Utf16String};
@@ -149,6 +149,12 @@ impl AtRest for Utf16String {
 }
 
 impl<K, V, S> AtRest for HashMap<K, V, S> {
+    fn is_at_rest(&self) -> bool {
+        self.is_empty()
+    }
+}
+
+impl<K, V> AtRest for BTreeMap<K, V> {
     fn is_at_rest(&self) -> bool {
         self.is_empty()
     }

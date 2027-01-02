@@ -110,8 +110,11 @@ impl SnapshotInParts for ReflectedObjectsField {
     fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
         for object in self.objects().unwrap_or_default() {
             match object.key {
-                // NB: The navigation to the page makes it again, and the bindings know what else it has.
-                ReflectedObjectKey::Kept(KeptObject::History) => {}
+                // NB: The navigation to the page makes the History again, a loaded document has no use for the others,
+                //     and the bindings refuse what is left in them.
+                ReflectedObjectKey::Kept(
+                    KeptObject::History | KeptObject::MapOfPreloadedResources | KeptObject::SharedResponses,
+                ) => {}
                 key if key.is_of_attribute_that_only_shows_node() => {}
                 _ => writer.refuse("an object that a node keeps"),
             }

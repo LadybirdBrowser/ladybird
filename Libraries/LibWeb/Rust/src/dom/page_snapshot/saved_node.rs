@@ -28,9 +28,13 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::*;
 use crate::dom::node_objects;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::page_snapshot::saved_script_element::SavedScriptElement;
+use crate::dom::page_snapshot::saved_style_element::SavedStyleSheet;
 use crate::dom::prefix::*;
 use crate::dom::rare_extras::rare_extras;
 use crate::html::hyperlink::{AnchorCore, AreaCore, rel_list_if_any};
+use crate::html::script::ScriptCore;
+use crate::html::style_element::StyleCore;
 use crate::namespace;
 use crate::stage::{MainThread, OnMainThread};
 
@@ -62,6 +66,10 @@ pub enum NodeToMake {
 pub struct SavedElement {
     #[snapshot("attributes")]
     pub attributes: Vec<SavedAttribute>,
+    #[snapshot("script")]
+    pub script: Option<SavedScriptElement>,
+    #[snapshot("style sheet")]
+    pub style_sheet: Option<SavedStyleSheet>,
 }
 
 /// The classes of elements of which files have everything. Besides what every element has, these have no state, or one
@@ -91,7 +99,9 @@ const CLASSES_OF_SAVED_ELEMENTS: &[NodeClassId] = &[
     NodeClassId::HTMLParagraphElement,
     NodeClassId::HTMLPreElement,
     NodeClassId::HTMLQuoteElement,
+    NodeClassId::HTMLScriptElement,
     NodeClassId::HTMLSpanElement,
+    NodeClassId::HTMLStyleElement,
     NodeClassId::HTMLTableCaptionElement,
     NodeClassId::HTMLTableCellElement,
     NodeClassId::HTMLTableColElement,
@@ -126,6 +136,8 @@ pub(super) unsafe fn refuse_elements_that_files_lack(element: NodeRef, writer: &
         match class {
             NodeClassId::HTMLAnchorElement => element.payload::<AnchorCore>().refuse_what_files_lack(writer),
             NodeClassId::HTMLAreaElement => element.payload::<AreaCore>().refuse_what_files_lack(writer),
+            NodeClassId::HTMLScriptElement => element.payload::<ScriptCore>().refuse_what_files_lack(writer),
+            NodeClassId::HTMLStyleElement => element.payload::<StyleCore>().refuse_what_files_lack(writer),
             _ => {}
         }
     }
@@ -284,6 +296,8 @@ impl SavedElement {
         });
         Some(Self {
             attributes: attributes.collect(),
+            script: SavedScriptElement::of(element),
+            style_sheet: SavedStyleSheet::of(element),
         })
     }
 }

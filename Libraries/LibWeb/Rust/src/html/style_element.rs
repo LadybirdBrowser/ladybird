@@ -15,6 +15,7 @@ use crate::dom::hooks::InlineType;
 use core::cell::Cell;
 
 use libgc_api::Trace;
+use libsnapshot_rust::{SnapshotFlags, SnapshotInParts};
 use std::rc::Rc;
 
 use crate::css::media_list::MediaList;
@@ -47,6 +48,8 @@ use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::page_snapshot::saved_node::SavedElement;
+use crate::dom::page_snapshot::saved_style_element::SavedStyleSheet;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::queries::child_text_content;
 use crate::dom::strings::BorrowedString;
@@ -64,18 +67,23 @@ use crate::svg::use_element::ensure_svg_style_state;
 use crate::svg::use_element::svg_style_state;
 
 /// The state of a style element.
-#[derive(Default)]
+#[derive(Default, SnapshotInParts)]
 pub(crate) struct StyleCore {
     /// The STYLE_* flags of the element.
+    #[snapshot(flags = StyleFlags)]
     flags: Cell<u8>,
     /// AD-HOC: The number of times the element's associated CSS style sheet was replaced or removed, which tells the
     ///         tasks queued for an earlier sheet to do nothing.
+    #[snapshot(made_again = "tells the sheets of one element from each other")]
     style_sheet_update_generation: Cell<u64>,
     /// The document whose parser created the element.
+    #[snapshot(made_again = "only matters until the parser is done")]
     parser_document: Cell<Option<WeakNode>>,
     /// https://www.w3.org/TR/cssom/#associated-css-style-sheet
+    #[snapshot(in_part = SavedElement::style_sheet)]
     associated_css_style_sheet: HeldSheet<ScopeSheet>,
     /// What delays the load event of the element's node document while its style sheet blocks scripts.
+    #[snapshot(made_again = "the document counts what delays its load event, and waits until nothing does")]
     document_load_event_delayer: Cell<Option<DocumentLoadEventDelayer>>,
 }
 
@@ -91,6 +99,23 @@ const STYLE_SHEET_LOAD_IS_PENDING_FOR_SCRIPT_BLOCKING: u8 = 1 << 3;
 const STYLE_SHEET_IS_BLOCKING_SCRIPTS: u8 = 1 << 4;
 /// Whether the element is on the stack of open elements of a parser.
 const STYLE_IS_ON_PARSER_STACK_OF_OPEN_ELEMENTS: u8 = 1 << 5;
+
+#[derive(SnapshotFlags)]
+#[repr(u8)]
+enum StyleFlags {
+    #[snapshot(made_again = "only matters until the sheet has loaded")]
+    WasCreatedByParser = STYLE_SHEET_WAS_CREATED_BY_PARSER,
+    #[snapshot(made_again = "only matters until the sheet has loaded")]
+    WasEnabledWhenCreatedByParser = STYLE_SHEET_WAS_ENABLED_WHEN_CREATED_BY_PARSER,
+    #[snapshot(made_again = "as the element gets its sheet")]
+    MediaMatchesEnvironment = STYLE_SHEET_MEDIA_MATCHES_ENVIRONMENT,
+    #[snapshot(waits_for = "a style sheet that loads")]
+    LoadIsPendingForScriptBlocking = STYLE_SHEET_LOAD_IS_PENDING_FOR_SCRIPT_BLOCKING,
+    #[snapshot(waits_for = "a style sheet that loads")]
+    IsBlockingScripts = STYLE_SHEET_IS_BLOCKING_SCRIPTS,
+    #[snapshot(waits_for = "a style element that is parsed")]
+    IsOnParserStackOfOpenElements = STYLE_IS_ON_PARSER_STACK_OF_OPEN_ELEMENTS,
+}
 
 // SAFETY: Visits the sheet the element holds. The other fields hold no cells, as the parser document is
 //         held weakly, and the delayer holds its document weakly.
@@ -351,19 +376,8 @@ fn create_the_associated_css_style_sheet(
     //        CSS rules
     //          Left uninitialized.
     // AD-HOC: The spec never tells us when to parse this style sheet, but the most logical place is here.
-    let document = Some(element.document());
-    let rules = parse_the_rules_of_a_style_sheet(document, child_text.as_units().into(), false);
-    let sheet = ScopeSheet::create(document, rules, MediaList::default(), StyleSheetSource::default());
-    let sheet_ref = sheet.retained();
-    core.associated_css_style_sheet.set(Some(sheet));
-    scope_sheets::style_element_add_sheet(
-        main_thread,
-        element,
-        &sheet_ref,
-        replaced_sheet_and_scope.map(|(replaced_sheet, _)| replaced_sheet),
-    );
-
-    evaluate_associated_style_sheet_media_queries(main_thread, element, core);
+    let replaced_sheet = replaced_sheet_and_scope.map(|(replaced_sheet, _)| replaced_sheet);
+    let sheet_ref = create_a_css_style_sheet(main_thread, element, core, &child_text, replaced_sheet);
     if update_source == UpdateSource::ParserPop {
         let enabled = !sheet_ref.flag(NativeStyleSheetFlag::Disabled);
         core.set(STYLE_SHEET_WAS_CREATED_BY_PARSER, true);
@@ -404,6 +418,38 @@ fn create_the_associated_css_style_sheet(
         );
     }
     keep_render_blocking
+}
+
+/// Gives `element` a CSS style sheet with the rules of `text`, in place of `replaced_sheet`.
+fn create_a_css_style_sheet(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    core: &StyleCore,
+    text: &ak::Utf16String,
+    replaced_sheet: Option<&NativeStyleSheet>,
+) -> Rc<NativeStyleSheet> {
+    let document = Some(element.document());
+    let rules = parse_the_rules_of_a_style_sheet(document, text.as_units().into(), false);
+    let sheet = ScopeSheet::create(document, rules, MediaList::default(), StyleSheetSource::default());
+    let sheet_ref = sheet.retained();
+    core.associated_css_style_sheet.set(Some(sheet));
+    scope_sheets::style_element_add_sheet(main_thread, element, &sheet_ref, replaced_sheet);
+    evaluate_associated_style_sheet_media_queries(main_thread, element, core);
+    sheet_ref
+}
+
+/// Gives `element`, which is in the document of a loaded page, the style sheet that it had, whose critical subresources
+/// have been waited for.
+pub(crate) fn restore_associated_css_style_sheet(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    saved: &SavedStyleSheet,
+) {
+    let core = style_core(main_thread, element);
+    let text = child_text_content(main_thread, element);
+    let sheet = create_a_css_style_sheet(main_thread, element, core, &text, None);
+    sheet.set_title(saved.title.clone());
+    sheet_input::change_disabled_flag(main_thread, &sheet, saved.is_disabled);
 }
 
 // https://html.spec.whatwg.org/multipage/semantics.html#the-style-element:critical-subresources

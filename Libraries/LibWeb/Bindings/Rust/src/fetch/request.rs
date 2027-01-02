@@ -20,6 +20,7 @@ use libhttp_rust::cache::CacheMode;
 use libhttp_rust::header_list::HeaderListView;
 use libhttp_rust::http::{is_cors_safelisted_method, is_forbidden_method, is_method, normalize_method};
 use libjs_rust::api::{Gc, Realm, Trace, Visitor, Vm};
+use libsnapshot_rust::Snapshot;
 use liburl_rust::url::ExcludeFragment;
 use libwebcommon_rust::referrer_policy::ReferrerPolicy as RequestReferrerPolicy;
 
@@ -97,6 +98,7 @@ request_enumeration!(
 
 request_enumeration!(
     /// https://fetch.spec.whatwg.org/#requestcredentials
+    #[derive(Snapshot)]
     RequestCredentials { Omit, SameOrigin, Include }
 );
 
@@ -117,11 +119,13 @@ request_enumeration!(
 
 request_enumeration!(
     /// https://fetch.spec.whatwg.org/#requestpriority
+    #[derive(Snapshot)]
     RequestPriority { High, Low, Auto }
 );
 
 request_enumeration!(
     /// https://w3c.github.io/webappsec-referrer-policy/#enumdef-referrerpolicy
+    #[derive(Snapshot)]
     ReferrerPolicy {
         Empty,
         NoReferrer,
