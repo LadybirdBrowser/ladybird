@@ -15,7 +15,7 @@ endpoint WebContentTestClient routed by Web::PageId page_id
     [RustSender] did_set_test_timeout(Web::PageId page_id, double milliseconds) =|
     did_receive_reference_test_metadata(Web::PageId page_id, JsonValue result) =|
 
-    [RustSender] did_expire_cookies_with_time_offset(AK::Duration offset) => ()
+    [RustSender] did_expire_cookies_with_time_offset(String host, AK::Duration offset) => ()
     [RustSender] did_store_hsts_policy_for_testing(String domain, AK::Duration max_age, bool include_sub_domains) => ()
     [NotRouted, RustSender] did_request_clear_storage_for_testing(Web::PageId page_id, Web::StorageAPI::StorageEndpointType storage_endpoint, Web::HTML::EnvironmentId environment_id) => ()
     [RustSender] did_simulate_worker_request_server_connection_loss(Web::PageId page_id) => ()

@@ -45,9 +45,9 @@ WebContentTestClientPageStub* WebContentTestClient::page_stub(Web::PageId const&
     return m_client.page(page_id);
 }
 
-void WebContentTestClient::did_expire_cookies_with_time_offset(AK::Duration offset)
+void WebContentTestClient::did_expire_cookies_with_time_offset(String host, AK::Duration offset)
 {
-    m_client.session().cookie_jar->expire_cookies_with_time_offset(offset);
+    m_client.session().cookie_jar->expire_cookies_with_time_offset(host, offset);
 }
 
 Messages::WebContentTestClient::SetPermissionForTestingResponse WebContentTestClient::set_permission_for_testing(Web::PageId page_id, Web::HTML::CrossProcessId document_id, String name, String state)

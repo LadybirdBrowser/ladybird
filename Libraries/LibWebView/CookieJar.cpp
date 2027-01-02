@@ -648,9 +648,9 @@ Optional<HTTP::Cookie::Cookie> CookieJar::get_named_cookie(URL::URL const& url, 
     return {};
 }
 
-void CookieJar::expire_cookies_with_time_offset(AK::Duration offset)
+void CookieJar::expire_cookies_with_time_offset(StringView host, AK::Duration offset)
 {
-    m_transient_storage.purge_expired_cookies(offset);
+    m_transient_storage.purge_expired_cookies(TimeOffsetForHost { host, offset });
 }
 
 void CookieJar::delete_all_cookies(URL::URL const& url)
@@ -805,17 +805,24 @@ Optional<HTTP::Cookie::Cookie const&> CookieJar::TransientStorage::get_cookie(Co
     return m_cookies.get(key);
 }
 
-UnixDateTime CookieJar::TransientStorage::purge_expired_cookies(Optional<AK::Duration> offset)
+UnixDateTime CookieJar::TransientStorage::purge_expired_cookies(Optional<TimeOffsetForHost> time_offset)
 {
     auto now = UnixDateTime::now();
-    if (offset.has_value()) {
-        now += *offset;
+    auto is_affected = [&](auto const& cookie) {
+        if (!time_offset.has_value() || time_offset->host == cookie.domain)
+            return true;
+        return !cookie.host_only && HTTP::Cookie::domain_matches(time_offset->host, cookie.domain);
+    };
+    if (time_offset.has_value()) {
+        now += time_offset->offset;
 
-        for (auto& cookie : m_dirty_cookies)
-            cookie.value.expiry_time -= *offset;
+        for (auto& cookie : m_dirty_cookies) {
+            if (is_affected(cookie.value))
+                cookie.value.expiry_time -= time_offset->offset;
+        }
     }
 
-    auto is_expired = [&](auto const&, auto const& cookie) { return cookie.expiry_time < now; };
+    auto is_expired = [&](auto const&, auto const& cookie) { return cookie.expiry_time < now && is_affected(cookie); };
 
     if (auto removed_entries = m_cookies.take_all_matching(is_expired); !removed_entries.is_empty()) {
         // NB: A cookie that expires at the earliest time was removed on purpose, which was told then.

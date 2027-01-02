@@ -97,7 +97,6 @@
             println(`set for another domain: ${await call(ownPage, "set", { url, name: name("x"), domain: "example.com" })}`);
             println(`set an invalid name: ${await call(ownPage, "set", { url, name: `${name("x")}=y` })}`);
 
-            // NB: Another test expires the cookies of the next two days, so this one lives longer.
             await call(ownPage, "set", { url, name: name("api"), value: "5", expirationDate: Date.now() / 1000 + 30 * 24 * 3600 });
             const removed = await call(ownPage, "remove", { url, name: name("api") });
             println(
