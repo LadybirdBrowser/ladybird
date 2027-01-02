@@ -22,7 +22,6 @@
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Page/Pointers.h>
 #include <LibWeb/Painting/Forward.h>
-#include <LibWebCommon/Gamepad/GamepadSnapshot.h>
 #include <LibWebCommon/Page/EventResult.h>
 #include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebCommon/Page/InputTrace.h>
@@ -115,10 +114,6 @@ public:
 
     EventResult handle_drag_and_drop_event(DragEvent::Type, CSSPixelPoint, CSSPixelPoint screen_position, unsigned button, unsigned buttons, unsigned modifiers, Vector<HTML::SelectedFile> files);
     EventResult handle_pinch_event(CSSPixelPoint, PinchEvent const&, Optional<RemoteInputEventTarget>* remote_target);
-
-    void handle_gamepad_connected(Gamepad::GamepadDescription const&);
-    void handle_gamepad_updated(Gamepad::GamepadState const&);
-    void handle_gamepad_disconnected(Gamepad::GamepadHandle);
 
     void process_auto_scroll(double frame_timestamp);
 

@@ -6,137 +6,53 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibIPC/Encoder.h>
+#include <LibIPC/Message.h>
 #include <LibWeb/Gamepad/GamepadRegistry.h>
 #include <LibWeb/Gamepad/NavigatorGamepad.h>
-#include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Window.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/WebIDL/DOMException.h>
-#include <LibWebCommon/Gamepad/GamepadInput.h>
 
 namespace Web::Gamepad {
 
-struct GamepadInputDescriptorABI {
-    bool has_canonical_index;
-    u32 canonical_index;
-    i16 logical_minimum;
-    i16 logical_maximum;
-};
-
-struct GamepadDescriptionABI {
-    GamepadHandle handle;
-    ReadonlyBytes id;
-    bool has_standard_mapping;
-    bool supports_dual_rumble;
-    bool supports_trigger_rumble;
-    ReadonlySpan<GamepadInputDescriptorABI> axes;
-    ReadonlySpan<GamepadInputDescriptorABI> buttons;
-};
-
-struct GamepadStateABI {
-    GamepadHandle handle;
-    ReadonlySpan<i16> axis_values;
-    ReadonlySpan<i16> button_values;
-};
-
 extern "C" {
 // Defined in Bindings/Rust/src/gamepad/exports.rs.
-void web_rust_gamepad_handle_gamepad_connected(HTML::Window*, GamepadDescriptionABI const*);
-void web_rust_gamepad_handle_gamepad_updated(HTML::Window*, GamepadStateABI const*);
-void web_rust_gamepad_handle_gamepad_disconnected(HTML::Window*, GamepadHandle);
+void web_page_gamepad_connected(GC::ForeignCell& page_state, ReadonlyBytes description);
+void web_page_gamepad_updated(GC::ForeignCell& page_state, ReadonlyBytes state);
+void web_page_gamepad_disconnected(GC::ForeignCell& page_state, GamepadHandle);
 
-// Called by Bindings/Rust/src/gamepad/.
-void web_gamepad_check_for_connected_gamepads(HTML::Window*);
-double web_gamepad_normalize_axis_value(i16 logical_value, i16 logical_minimum, i16 logical_maximum);
-double web_gamepad_normalize_button_value(i16 logical_value, i16 logical_minimum, i16 logical_maximum);
-bool web_gamepad_is_button_pressed(i16 logical_value, i16 logical_minimum, i16 logical_maximum);
-bool web_gamepad_contains_gamepad_user_gesture(GamepadDescriptionABI const*, GamepadStateABI const*);
+// Called by Bindings/Rust/src/gamepad/navigator_gamepad.rs.
+void web_gamepad_for_each_connected_gamepad(void* context, void (*callback)(void* context, ReadonlyBytes description));
 }
 
-static Vector<GamepadInputDescriptorABI> input_descriptors_to_abi(Vector<GamepadInputDescriptor> const& inputs)
+template<typename T>
+static IPC::MessageBuffer encoded(T const& value)
 {
-    Vector<GamepadInputDescriptorABI> descriptors;
-    descriptors.ensure_capacity(inputs.size());
-    for (auto const& input : inputs)
-        descriptors.unchecked_append({ input.canonical_index.has_value(), input.canonical_index.value_or(0), input.logical_minimum, input.logical_maximum });
-    return descriptors;
+    IPC::MessageBuffer buffer;
+    IPC::Encoder encoder { buffer };
+    MUST(encoder.encode(value));
+    return buffer;
 }
 
-static Vector<GamepadInputDescriptor> input_descriptors_from_abi(ReadonlySpan<GamepadInputDescriptorABI> inputs)
+void handle_gamepad_connected(Page& page, GamepadDescription const& description)
 {
-    Vector<GamepadInputDescriptor> descriptors;
-    descriptors.ensure_capacity(inputs.size());
-    for (auto const& input : inputs) {
-        Optional<u32> canonical_index;
-        if (input.has_canonical_index)
-            canonical_index = input.canonical_index;
-        descriptors.unchecked_append({ canonical_index, input.logical_minimum, input.logical_maximum });
-    }
-    return descriptors;
+    web_page_gamepad_connected(page.state(), encoded(description).data());
 }
 
-void handle_gamepad_connected(HTML::Window& window, GamepadDescription const& description)
+void handle_gamepad_updated(Page& page, GamepadState const& state)
 {
-    auto axes = input_descriptors_to_abi(description.axes);
-    auto buttons = input_descriptors_to_abi(description.buttons);
-    GamepadDescriptionABI description_abi {
-        description.handle,
-        description.id.bytes(),
-        description.has_standard_mapping,
-        description.supports_dual_rumble,
-        description.supports_trigger_rumble,
-        axes,
-        buttons,
-    };
-    web_rust_gamepad_handle_gamepad_connected(&window, &description_abi);
+    web_page_gamepad_updated(page.state(), encoded(state).data());
 }
 
-void handle_gamepad_updated(HTML::Window& window, GamepadState const& state)
+void handle_gamepad_disconnected(Page& page, GamepadHandle handle)
 {
-    GamepadStateABI state_abi { state.handle, state.axis_values, state.button_values };
-    web_rust_gamepad_handle_gamepad_updated(&window, &state_abi);
+    web_page_gamepad_disconnected(page.state(), handle);
 }
 
-void handle_gamepad_disconnected(HTML::Window& window, GamepadHandle handle)
+void web_gamepad_for_each_connected_gamepad(void* context, void (*callback)(void* context, ReadonlyBytes description))
 {
-    web_rust_gamepad_handle_gamepad_disconnected(&window, handle);
-}
-
-void web_gamepad_check_for_connected_gamepads(HTML::Window* window)
-{
-    GamepadRegistry::the().for_each_connected_gamepad([window](GamepadDescription const& description) {
-        handle_gamepad_connected(*window, description);
+    GamepadRegistry::the().for_each_connected_gamepad([&](GamepadDescription const& description) {
+        callback(context, encoded(description).data());
     });
-}
-
-double web_gamepad_normalize_axis_value(i16 logical_value, i16 logical_minimum, i16 logical_maximum)
-{
-    return normalize_axis_value(logical_value, logical_minimum, logical_maximum);
-}
-
-double web_gamepad_normalize_button_value(i16 logical_value, i16 logical_minimum, i16 logical_maximum)
-{
-    return normalize_button_value(logical_value, logical_minimum, logical_maximum);
-}
-
-bool web_gamepad_is_button_pressed(i16 logical_value, i16 logical_minimum, i16 logical_maximum)
-{
-    return is_button_pressed(logical_value, logical_minimum, logical_maximum);
-}
-
-bool web_gamepad_contains_gamepad_user_gesture(GamepadDescriptionABI const* description_abi, GamepadStateABI const* state_abi)
-{
-    GamepadDescription description;
-    description.handle = description_abi->handle;
-    description.axes = input_descriptors_from_abi(description_abi->axes);
-    description.buttons = input_descriptors_from_abi(description_abi->buttons);
-
-    GamepadState state;
-    state.handle = state_abi->handle;
-    state.axis_values = Vector<i16> { state_abi->axis_values };
-    state.button_values = Vector<i16> { state_abi->button_values };
-
-    return contains_gamepad_user_gesture(description, state);
 }
 
 }

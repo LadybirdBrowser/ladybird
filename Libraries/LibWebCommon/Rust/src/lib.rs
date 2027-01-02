@@ -20,6 +20,7 @@ mod ffi_test_stubs;
 mod strings_without_ak;
 
 pub mod fetch;
+pub mod gamepad;
 pub mod high_resolution_time;
 pub mod html;
 pub mod indexed_db;

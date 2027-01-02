@@ -51,6 +51,7 @@
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/FileAPI/BlobURLStore.h>
 #include <LibWeb/Gamepad/GamepadRegistry.h>
+#include <LibWeb/Gamepad/NavigatorGamepad.h>
 #include <LibWeb/HTML/BroadcastChannel.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
@@ -2913,13 +2914,13 @@ void ConnectionFromClient::dispatch_gamepad_change_event(Web::Gamepad::GamepadCh
         [&](Web::Gamepad::GamepadConnectedEvent const& connected_event) {
             registry.gamepad_connected(connected_event.description);
             m_page_host->for_each_page([&](PageClient& page) {
-                page.page().handle_gamepad_connected(connected_event.description);
+                Web::Gamepad::handle_gamepad_connected(page.page(), connected_event.description);
             });
         },
         [&](Web::Gamepad::GamepadDisconnectedEvent const& disconnected_event) {
             registry.gamepad_disconnected(disconnected_event.handle);
             m_page_host->for_each_page([&](PageClient& page) {
-                page.page().handle_gamepad_disconnected(disconnected_event.handle);
+                Web::Gamepad::handle_gamepad_disconnected(page.page(), disconnected_event.handle);
             });
         });
 }
@@ -2928,7 +2929,7 @@ void ConnectionFromClient::dispatch_changed_gamepad_states()
 {
     for (auto const& state : Web::Gamepad::GamepadRegistry::the().take_changed_shared_states()) {
         m_page_host->for_each_page([&](PageClient& page) {
-            page.page().handle_gamepad_updated(state);
+            Web::Gamepad::handle_gamepad_updated(page.page(), state);
         });
     }
 }
