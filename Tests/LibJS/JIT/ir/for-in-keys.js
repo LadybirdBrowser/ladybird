@@ -66,3 +66,33 @@ jit.compile(countKeysOfBoth);
 // CHECK-COUNT-2: LoadPropertyIteratorKeyCount
 
 console.log(countKeysOfBoth({ x: 1 }, { y: 2, z: 3 }));
+
+// The outer loop and the last one can split together. The inner
+// loop uses the outer key in its body and in its frame states, so
+// its split has to see the outer loop's edits.
+function nestedKeys(lhs, rhs) {
+    let n = 0;
+    for (const outer in lhs) {
+        for (const inner in rhs) n += lhs[outer] - rhs[inner];
+    }
+    for (const key in rhs) n += rhs[key];
+    return n;
+}
+jit.prepare(nestedKeys);
+const lhs = { a: 10, b: 3, c: 2 };
+const rhs = { x: 2, y: 1 };
+for (let i = 0; i < 16; ++i) nestedKeys(lhs, rhs);
+jit.compile(nestedKeys);
+
+// CHECK-FUNCTION: nestedKeys
+// CHECK-PASS: branch splitting
+// CHECK: [[OUTER:v[0-9]+]] = LoadPropertyIteratorKey (
+// CHECK: [[INNER:v[0-9]+]] = LoadPropertyIteratorKey (
+// CHECK: CallSlowPath GetByValue {{@[0-9]+}} ({{v[0-9]+}}, [[OUTER]])
+// CHECK: CallSlowPath GetByValue {{@[0-9]+}} ({{v[0-9]+}}, [[INNER]])
+// CHECK: [[LAST:v[0-9]+]] = LoadPropertyIteratorKey (
+// CHECK: CallSlowPath GetByValue {{@[0-9]+}} ({{v[0-9]+}}, [[LAST]])
+
+if (nestedKeys(lhs, rhs) !== 24) throw new Error("Wrong keys after splitting");
+lhs.a = "4";
+if (nestedKeys(lhs, rhs) !== 12) throw new Error("Wrong keys after exit");
