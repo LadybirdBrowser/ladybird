@@ -12,6 +12,7 @@
 use ak::time::UnixDateTime;
 use libhttp_rust::cache::CacheMode;
 pub use libhttp_rust::ipc_types::*;
+pub use libipc_rust::url::Url as URL_URL;
 use libipc_rust::wire::{
     ByteString, Decode, DecodeError, Decoder, Encode, EncodeError, Encoder, File, Utf8String, Utf16String,
 };
@@ -37,115 +38,6 @@ pub fn file_to_send(file: std::fs::File) -> File {
     return File(file.into());
     #[cfg(windows)]
     File(std::os::windows::io::OwnedHandle::from(file).into())
-}
-
-/// `URL::Host`, encoded as the `AK::Variant` it holds.
-#[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
-pub enum URL_Host {
-    IPv4Address(u32),
-    IPv6Address(Vec<u8>),
-    Domain(Utf8String),
-    Opaque(Utf8String),
-}
-
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
-pub enum URL_OpaqueOriginType {
-    Standard,
-    File,
-    SandboxedFile,
-}
-
-/// `URL::Origin::Tuple`.
-#[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
-pub struct URL_OriginTuple {
-    pub scheme: Option<Utf8String>,
-    pub host: URL_Host,
-    pub port: Option<u16>,
-    pub domain: Option<URL_Host>,
-}
-
-/// `URL::Origin`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum URL_Origin {
-    Opaque {
-        nonce: [u8; 16],
-        kind: URL_OpaqueOriginType,
-        precursor: Option<URL_OriginTuple>,
-    },
-    Tuple(URL_OriginTuple),
-}
-
-impl Encode for URL_Origin {
-    fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
-        match self {
-            Self::Opaque { nonce, kind, precursor } => {
-                encoder.encode(&true)?;
-                encoder.encode(nonce)?;
-                encoder.encode(kind)?;
-                encoder.encode(precursor)
-            }
-            Self::Tuple(tuple) => {
-                encoder.encode(&false)?;
-                encoder.encode(tuple)
-            }
-        }
-    }
-}
-
-impl Decode for URL_Origin {
-    const MIN_ENCODED_SIZE: usize = size_of::<bool>();
-
-    fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        if decoder.decode::<bool>()? {
-            return Ok(Self::Opaque {
-                nonce: decoder.decode()?,
-                kind: decoder.decode()?,
-                precursor: decoder.decode()?,
-            });
-        }
-        Ok(Self::Tuple(decoder.decode()?))
-    }
-}
-
-/// `URL::BlobURLEntry`, of which only the token of a blob and the origin of the environment are sent.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct URL_BlobURLEntry {
-    pub blob_token: Option<u64>,
-    pub origin: URL_Origin,
-}
-
-impl Encode for URL_BlobURLEntry {
-    fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
-        encoder.encode(&self.blob_token.is_some())?;
-        if let Some(token) = &self.blob_token {
-            encoder.encode(token)?;
-        }
-        encoder.encode(&self.origin)
-    }
-}
-
-impl Decode for URL_BlobURLEntry {
-    const MIN_ENCODED_SIZE: usize = size_of::<bool>();
-
-    fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        let blob_token = if decoder.decode::<bool>()? {
-            Some(decoder.decode()?)
-        } else {
-            None
-        };
-        Ok(Self {
-            blob_token,
-            origin: decoder.decode()?,
-        })
-    }
-}
-
-/// `URL::URL`, encoded as its serialization and its blob URL entry, if any.
-#[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
-pub struct URL_URL {
-    pub serialized: ByteString,
-    pub blob_url_entry: Option<URL_BlobURLEntry>,
 }
 
 /// `HTTP::CacheMode`.
