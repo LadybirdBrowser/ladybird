@@ -1,0 +1,3120 @@
+Backports of these upstream fixes, in this order. Skia milestone 160 and later have them all:
+
+6e12daa9ab106dadad7cde8033f64c44917e19d3 [Project-Fortify] Increase SkEdgeClipper buffer sizes and add safety checks
+5269247b7a9a0dd2e085e9f43e52402b47f34f6a skhdr::AdaptiveGlobalToneMap: Fix OOB write
+fa3d352e688f1edc9b8fd4fc4e7b099c35214225 added bounds check for glyph access on typeface
+583215982a8a89f42caeba7591c004fa28fd8289 [m148] Identify overflow in SkGlyph allocation earlier
+d4e23f36a05f770612d6f4baca9efe403d5f6508 Fix overflow in FT bounding boxes
+8317649d9c07cbdbd2cff440404aa7fe7ddd089d Validate glyph size before insetting for atlases
+1d533738ea9d1ae853e30e33cef024358535afea Fix potential integer underflow in GrStagingBufferManager
+eb79f275731cae55a4eb999d47610f54e957e441 Fix AAHairlineOp to fill in default degenerate quad information.
+70f79346a275f9f310ce7daab54f64ac571a4b36 Prevent potential overflow in SkTDArray
+82e20c2da974f5eeceb06ef92b2a404b7a74ce47 Fix potential integer overflows in SurfaceContext using SkSafeMath
+eb4f33fe2bf0f4582924ae1766735e6981d03c86 [ganesh] Avoid overflow when combining AtlasTextOps
+3553940a699c99fd304653a20b5566719e3d4a2a Null out VkShaderModule handles when destroying them.
+6f61e0ef926812bd0cc231400317aae68b56235a [ganesh] Require glyph padding to use linear sampling
+f4a0181ce9ef6e20e86e0a4b7d1b21c54c14b785 [M148] Report and handle failure for inlineUpload(...) calls
+bd3d88bbbcfef52f755833215bcc1d1ce695bc26 Clamp displacement values before offsetting sampling coordinates
+e202cf3ef8e18c0f47f1d7098fb96efbdc1953c1 Address potential MSAN issue in SkScalerContext
+1021f2559ab5115c2c0b63b54c759817994d6eb2 Fix perspective handling in SmallPathRenderer
+dcf3ebf072019fae9f7683e4fdd68b564cc1d579 [ganesh] Prevent overflow in StrokeTessellateOp
+5d19002eb73e4510fdf19b6ce7c3e49e271e6b0e Add error handling and initialization to the DWFM
+b6c7a5bc832b785a445ab89b3365ed80ab2e9d47 Reland "[Ganesh] TextureOp quad illegal memory access"
+3ed97c97e828a8804b70e48f2a9a7923720eda55 Address speculative bug in AA edge detection
+013ad6e7097238654847bfa5a5fb2c6c3823ee41 [Security] Add a SmallPathIDChangeListener to SmallPathAtlasMgr
+fee7272f5bc258d2b4199c7ed133a72d996c0fb0 Check fTop and fBottom for null in GrTriangulator::Edge::dist
+c12ebabc1cc0ed38f5d6d5d4aa39dad003afbc60 [ganesh] More triangulator guards
+d7c15613590bfe9f9a40e82542c2873766a2e558 Fix UAF in SkCachedData::internalUnref
+8547e9caea2ee92e591b1dd624f4d7ae7ecbcecc Fixed OOB read and underflow loop wraparound.
+f9247c57c7d1eb1fcf40a4c846e6a2065c249189 [ganesh] Prevent SmallPathAtlas SDF and Bitmap collision
+039111f1628723eb9171f4ff27e9d8386d3e3a86 [Ganesh] Ref resource in GrResourceCache when switching UniqueKey
+50a301ac1cb67f2870c39b7b45f3f0af586f25d7 Fix potential heap OOB write in SkRgnBuilder for conic paths
+3d70807b9548ec53b4d201afc3094fdfc73af572 Fix integer overflow and oversized glyph rasterization in SDF generation
+97dd598ce25f8f5334ccad8ffd26f4e3008becb4 [SkScalerContext] Harden mask-filtered getImage
+6dd86b9df83c98e2cd45f1257b4364fed02e7ab8 Fix potential i16 overflow in SkRgnClipBlitter::blitAntiH
+8c460dc362b90ff1ea56f3b876ec65ee5c2faab5 [SkScalerContext] Harden LCD16 and getImage bounds
+3a33df646709eea34f703a46fb16d38d0e7fed0a [freetype] Guard outline bounds and precision
+
+diff --git a/include/private/SkHdrMetadata.h b/include/private/SkHdrMetadata.h
+index 3e8561abe0..aae345df94 100644
+--- a/include/private/SkHdrMetadata.h
++++ b/include/private/SkHdrMetadata.h
+@@ -258,6 +258,11 @@ struct SK_API AdaptiveGlobalToneMap {
+      */
+     SkString toString() const;
+ 
++    /**
++     * Return true if this metadata satisfies all normative constraints.
++     */
++    bool isValid() const;
++
+     bool operator==(const AdaptiveGlobalToneMap& other) const {
+         return fHdrReferenceWhite == other.fHdrReferenceWhite &&
+                fHeadroomAdaptiveToneMap == other.fHeadroomAdaptiveToneMap;
+diff --git a/include/private/base/SkTDArray.h b/include/private/base/SkTDArray.h
+index d3d972d0d8..c752f44324 100644
+--- a/include/private/base/SkTDArray.h
++++ b/include/private/base/SkTDArray.h
+@@ -76,7 +76,17 @@ public:
+     }
+ 
+ private:
+-    size_t bytes(int n) const { return SkToSizeT(n * fSizeOfT); }
++    // Fast path for pointer arithmetic. Assumes 'n' has already been bounds-checked.
++    size_t bytes(int n) const { return SkToSizeT(n) * SkToSizeT(fSizeOfT); }
++
++    // Safe path for memory allocations; protects against 32-bit overflow.
++    size_t safe_bytes(int n) const {
++        size_t size = SkToSizeT(n);
++        size_t sizeOfT = SkToSizeT(fSizeOfT);
++        SkASSERT_RELEASE(size <= SIZE_MAX / sizeOfT);
++        return size * sizeOfT;
++    }
++
+     void* address(int n) { return fStorage + this->bytes(n); }
+ 
+     // Adds delta to fSize. Crash if outside [0, INT_MAX]
+diff --git a/src/base/SkTDArray.cpp b/src/base/SkTDArray.cpp
+index c422cac05e..c58f12c888 100644
+--- a/src/base/SkTDArray.cpp
++++ b/src/base/SkTDArray.cpp
+@@ -17,15 +17,18 @@
+ #include <cstring>
+ #include <new>
+ 
+-SkTDStorage::SkTDStorage(int sizeOfT) : fSizeOfT{sizeOfT} {}
++SkTDStorage::SkTDStorage(int sizeOfT) : fSizeOfT{sizeOfT} {
++    SkASSERT(sizeOfT > 0);
++}
+ 
+ SkTDStorage::SkTDStorage(const void* src, int size, int sizeOfT)
+         : fSizeOfT{sizeOfT}
+         , fCapacity{size}
+         , fSize{size} {
+     if (size > 0) {
++        SkASSERT(sizeOfT > 0);
+         SkASSERT(src != nullptr);
+-        size_t storageSize = this->bytes(size);
++        size_t storageSize = this->safe_bytes(size);
+         fStorage = static_cast<std::byte*>(sk_malloc_throw(storageSize));
+         memcpy(fStorage, src, storageSize);
+     }
+@@ -118,7 +121,7 @@ void SkTDStorage::reserve(int newCapacity) {
+         }
+ 
+         fCapacity = expandedReserve;
+-        size_t newStorageSize = this->bytes(fCapacity);
++        size_t newStorageSize = this->safe_bytes(fCapacity);
+         fStorage = static_cast<std::byte*>(sk_realloc_throw(fStorage, newStorageSize));
+     }
+ }
+@@ -129,7 +132,8 @@ void SkTDStorage::shrink_to_fit() {
+         // Because calling realloc with size of 0 is implementation defined, force to a good state
+         // by freeing fStorage.
+         if (fCapacity > 0) {
+-            fStorage = static_cast<std::byte*>(sk_realloc_throw(fStorage, this->bytes(fCapacity)));
++            fStorage =
++                static_cast<std::byte*>(sk_realloc_throw(fStorage, this->safe_bytes(fCapacity)));
+         } else {
+             sk_free(fStorage);
+             fStorage = nullptr;
+diff --git a/src/codec/SkHdrAgtm.cpp b/src/codec/SkHdrAgtm.cpp
+index decf347a00..d6d938d893 100644
+--- a/src/codec/SkHdrAgtm.cpp
++++ b/src/codec/SkHdrAgtm.cpp
+@@ -314,7 +314,7 @@ MakeGainCurveXYMImage(const AdaptiveGlobalToneMap::HeadroomAdaptiveToneMap& hatm
+     // Write the X, Y, and M values of the control points into the colors of the rows.
+     SkBitmap bm32;
+     bm32.allocPixels(SkImageInfo::Make(
+-            AdaptiveGlobalToneMap::GainCurve::kMaxNumControlPoints, hatm.fAlternateImages.size(),
++            maxNumControlPoints, hatm.fAlternateImages.size(),
+             kRGBA_F32_SkColorType, kPremul_SkAlphaType));
+     for (size_t a = 0; a < hatm.fAlternateImages.size(); ++a) {
+         const auto& alt = hatm.fAlternateImages[a];
+@@ -825,5 +825,9 @@ SkString AdaptiveGlobalToneMap::toString() const {
+     return result;
+ }
+ 
++bool AdaptiveGlobalToneMap::isValid() const {
++    return AgtmHelpers::Validate(*this);
++}
++
+ }  // namespace skhdr
+ 
+diff --git a/src/core/SkAnalyticEdge.cpp b/src/core/SkAnalyticEdge.cpp
+index 33f531418e..8596fd92b4 100644
+--- a/src/core/SkAnalyticEdge.cpp
++++ b/src/core/SkAnalyticEdge.cpp
+@@ -638,8 +638,9 @@ bool SkAnalyticCubicEdge::setCubicWithoutUpdate(const SkPoint pts[4], int shift)
+ 
+     fCx     = SkFDot6ToFixed(x0);
+     fCDx    = B + (C >> shift) + (D >> 2*shift);    // biased by shift
+-    fCDDx   = 2*C + (3*D >> (shift - 1));           // biased by 2*shift
+-    fCDDDx  = 3*D >> (shift - 1);                   // biased by 2*shift
++    // Use 64bit math for multiplying by D to avoid overflow
++    fCDDx   = static_cast<int32_t>(2LL * C + ((3LL * D) >> (shift - 1))); // biased by 2*shift
++    fCDDDx  = static_cast<int32_t>((3LL * D) >> (shift - 1));             // biased by 2*shift
+ 
+     B = SkFDot6UpShift(3 * (y1 - y0), upShift);
+     C = SkFDot6UpShift(3 * (y0 - y1 - y1 + y2), upShift);
+@@ -647,8 +648,8 @@ bool SkAnalyticCubicEdge::setCubicWithoutUpdate(const SkPoint pts[4], int shift)
+ 
+     fCy     = SkFDot6ToFixed(y0);
+     fCDy    = B + (C >> shift) + (D >> 2*shift);    // biased by shift
+-    fCDDy   = 2*C + (3*D >> (shift - 1));           // biased by 2*shift
+-    fCDDDy  = 3*D >> (shift - 1);                   // biased by 2*shift
++    fCDDy   = static_cast<int32_t>(2LL * C + ((3LL * D) >> (shift - 1))); // biased by 2*shift
++    fCDDDy  = static_cast<int32_t>((3LL * D) >> (shift - 1));             // biased by 2*shift
+ 
+     fCLastX = SkFDot6ToFixed(x3);
+     fCLastY = SkFDot6ToFixed(y3);
+diff --git a/src/core/SkBlitter.cpp b/src/core/SkBlitter.cpp
+index 85cd2b9fe1..1aee09f3f4 100644
+--- a/src/core/SkBlitter.cpp
++++ b/src/core/SkBlitter.cpp
+@@ -36,6 +36,7 @@
+ #include "src/shaders/SkShaderBase.h"
+ 
+ #include <cstddef>
++#include <cstdint>
+ #include <functional>
+ #include <optional>
+ 
+@@ -345,42 +346,63 @@ void SkRectClipBlitter::blitH(int left, int y, int width) {
+     }
+ }
+ 
+-void SkRectClipBlitter::blitAntiH(int left, int y, const SkAlpha const_aa[],
+-                                  const int16_t const_runs[]) {
+-    SkAlpha* aa = const_cast<SkAlpha*>(const_aa);
+-    int16_t* runs = const_cast<int16_t*>(const_runs);
+-
+-    if (!y_in_rect(y, fClipRect) || left >= fClipRect.fRight) {
+-        return;
++// Clips an anti-aliased scanline span to `clip`, advancing `*x`, `*aa`, and `*runs`
++// past any left overhang. If `trimRight` is true, also splits and 0-terminates
++// `*runs` at `clip.fRight`. Returns the clipped width, or 0 if completely clipped out.
++static int clip_anti_span(
++        int* x, int y, SkAlpha** aa, int16_t** runs, const SkIRect& clip, bool trimRight) {
++    if (y < clip.fTop || y >= clip.fBottom || *x >= clip.fRight) {
++        return 0;
+     }
+ 
+-    int x0 = left;
+-    int x1 = left + compute_anti_width(runs);
+-
+-    if (x1 <= fClipRect.fLeft) {
+-        return;
++    int width = compute_anti_width(*runs);
++    if (width <= 0) {
++        return 0;
+     }
+ 
+-    SkASSERT(x0 < x1);
+-    if (x0 < fClipRect.fLeft) {
+-        int dx = fClipRect.fLeft - x0;
+-        SkAlphaRuns::BreakAt((int16_t*)runs, (uint8_t*)aa, dx);
+-        runs += dx;
+-        aa += dx;
+-        x0 = fClipRect.fLeft;
+-    }
+-
+-    SkASSERT(x0 < x1 && runs[x1 - x0] == 0);
+-    if (x1 > fClipRect.fRight) {
+-        x1 = fClipRect.fRight;
+-        SkAlphaRuns::BreakAt((int16_t*)runs, (uint8_t*)aa, x1 - x0);
+-        ((int16_t*)runs)[x1 - x0] = 0;
++    if (*x < clip.fLeft) {
++        // Incoming `*x` is not bounded by device tiling (e.g. float geometry saturating to
++        // SK_MinS32FitsInFloat via roundOut(), tile CTM shifts, or direct int32_t callers),
++        // and non-bitmap clips (e.g. SkAAClip::setPath or translated SkRegions) can also have
++        // extreme `clip.fLeft` values, so `clip.fLeft - *x` can overflow int32_t.
++        // TODO: Audit upstream scan converters/callers to bound incoming span coordinates so
++        // 64-bit promotion isn't needed here.
++        int64_t dx64 = static_cast<int64_t>(clip.fLeft) - *x;
++        if (dx64 >= width) {
++            return 0;
++        }
++        int dx = SkToInt(dx64);
++        SkAlphaRuns::BreakAt(*runs, *aa, dx);
++        *runs += dx;
++        *aa += dx;
++        *x = clip.fLeft;
++        width -= dx;
++    }
++
++    // clip.fLeft <= *x < clip.fRight and !clip.isEmpty(), so this fits in int32_t.
++    int maxWidth = clip.fRight - *x;
++    if (width > maxWidth) {
++        width = maxWidth;
++        if (trimRight) {
++            SkAlphaRuns::BreakAt(*runs, *aa, width);
++            (*runs)[width] = 0;
++        }
+     }
++    return width;
++}
+ 
+-    SkASSERT(x0 < x1 && runs[x1 - x0] == 0);
+-    SkASSERT(compute_anti_width(runs) == x1 - x0);
++void SkRectClipBlitter::blitAntiH(int left,
++                                  int y,
++                                  const SkAlpha const_aa[],
++                                  const int16_t const_runs[]) {
++    SkAlpha* aa = const_cast<SkAlpha*>(const_aa);
++    int16_t* runs = const_cast<int16_t*>(const_runs);
+ 
+-    fBlitter->blitAntiH(x0, y, aa, runs);
++    int width = clip_anti_span(&left, y, &aa, &runs, fClipRect, /*trimRight=*/true);
++    if (width > 0) {
++        SkASSERT(runs[width] == 0 && compute_anti_width(runs) == width);
++        fBlitter->blitAntiH(left, y, aa, runs);
++    }
+ }
+ 
+ void SkRectClipBlitter::blitV(int x, int y, int height, SkAlpha alpha) {
+@@ -472,7 +494,11 @@ void SkRgnClipBlitter::blitAntiH(int x, int y, const SkAlpha const_aa[],
+     SkAlpha* aa = const_cast<SkAlpha*>(const_aa);
+     int16_t* runs = const_cast<int16_t*>(const_runs);
+ 
+-    int width = compute_anti_width(runs);
++    int width = clip_anti_span(&x, y, &aa, &runs, fRgn->getBounds(), /*trimRight=*/false);
++    if (width <= 0) {
++        return;
++    }
++
+     SkRegion::Spanerator span(*fRgn, y, x, x + width);
+     int left, right;
+     SkDEBUGCODE(const SkIRect& bounds = fRgn->getBounds();)
+@@ -483,28 +509,43 @@ void SkRgnClipBlitter::blitAntiH(int x, int y, const SkAlpha const_aa[],
+         SkASSERT(left < right);
+         SkASSERT(left >= bounds.fLeft && right <= bounds.fRight);
+ 
+-        SkAlphaRuns::Break((int16_t*)runs, (uint8_t*)aa, left - x, right - left);
++        if (prevRite == x && left > x) {
++            // Advance directly to the first active clip span on this row rather than
++            // encoding a leading zero-alpha skip run (which would overflow int16_t
++            // when left - x > INT16_MAX, e.g. if bounds.fLeft is set by another row).
++            int dx = left - x;
++            SkAlphaRuns::BreakAt(runs, aa, dx);
++            runs += dx;
++            aa += dx;
++            x = left;
++            prevRite = left;
++        }
++
++        // Break starting from `prevRite - x` (guaranteed to be a run boundary from
++        // the prior iteration, or 0 on the first), avoiding an O(spans^2) walk.
++        int offset = prevRite - x;
++        SkAlphaRuns::Break(runs + offset, aa + offset, left - prevRite, right - left);
+ 
+-        // now zero before left
++        // Zero any gap between the previous clip span and this one, chunking into
++        // INT16_MAX runs in case two spans on this scanline are > 32767 px apart.
+         if (left > prevRite) {
+-            int index = prevRite - x;
+-            ((uint8_t*)aa)[index] = 0;   // skip runs after right
+-            ((int16_t*)runs)[index] = SkToS16(left - prevRite);
++            int index = offset;
++            int gap = left - prevRite;
++            while (gap > INT16_MAX) {
++                aa[index] = 0;
++                runs[index] = INT16_MAX;
++                index += INT16_MAX;
++                gap -= INT16_MAX;
++            }
++            aa[index] = 0;
++            runs[index] = SkToS16(gap);
+         }
+ 
+         prevRite = right;
+     }
+ 
+     if (prevRite > x) {
+-        ((int16_t*)runs)[prevRite - x] = 0;
+-
+-        if (x < 0) {
+-            int skip = runs[0];
+-            SkASSERT(skip >= -x);
+-            aa += skip;
+-            runs += skip;
+-            x += skip;
+-        }
++        runs[prevRite - x] = 0;
+         fBlitter->blitAntiH(x, y, aa, runs);
+     }
+ }
+diff --git a/src/core/SkBlitter_ARGB32.cpp b/src/core/SkBlitter_ARGB32.cpp
+index bfc8a6c218..788acbf900 100644
+--- a/src/core/SkBlitter_ARGB32.cpp
++++ b/src/core/SkBlitter_ARGB32.cpp
+@@ -1436,13 +1436,13 @@ static void SkARGB32_Blit32(const SkPixmap& device, const SkMask& mask,
+     int height = clip.height();
+ 
+     SkPMColor* dstRow = device.writable_addr32(x, y);
+-    const SkPMColor* srcRow = reinterpret_cast<const SkPMColor*>(mask.getAddr8(x, y));
++    const SkPMColor* srcRow = mask.getAddr32(x,y);
+ 
+     do {
+         proc(dstRow, srcRow, width, alpha);
+         dstRow = (SkPMColor*)((char*)dstRow + device.rowBytes());
+         srcRow = (const SkPMColor*)((const char*)srcRow + mask.fRowBytes);
+-    } while (--height != 0);
++    } while (--height > 0);
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////////////
+diff --git a/src/core/SkCachedData.cpp b/src/core/SkCachedData.cpp
+index 522d650c43..d6a42f3fe7 100644
+--- a/src/core/SkCachedData.cpp
++++ b/src/core/SkCachedData.cpp
+@@ -65,7 +65,12 @@ void SkCachedData::internalRef(bool fromCache) const {
+ }
+ 
+ void SkCachedData::internalUnref(bool fromCache) const {
+-    if (AutoMutexWritable(this)->inMutexUnref(fromCache)) {
++    bool shouldDelete = false;
++    {
++        AutoMutexWritable amw(this);
++        shouldDelete = amw->inMutexUnref(fromCache);
++    }
++    if (shouldDelete) {
+         // can't delete inside doInternalUnref, since it is locking a mutex (which we own)
+         delete this;
+     }
+diff --git a/src/core/SkDistanceFieldGen.cpp b/src/core/SkDistanceFieldGen.cpp
+index d3654d931d..4ae5965134 100644
+--- a/src/core/SkDistanceFieldGen.cpp
++++ b/src/core/SkDistanceFieldGen.cpp
+@@ -10,11 +10,13 @@
+ #include "include/core/SkPoint.h"
+ #include "include/core/SkScalar.h"
+ #include "include/private/base/SkMalloc.h"
++#include "include/private/base/SkTFitsIn.h"
+ #include "include/private/base/SkTPin.h"
+ #include "include/private/base/SkTemplates.h"
+ #include "src/base/SkAutoMalloc.h"
+ #include "src/core/SkMask.h"
+ #include "src/core/SkPointPriv.h"
++#include "src/base/SkSafeMath.h"
+ 
+ #include <cstdint>
+ #include <cstring>
+@@ -349,13 +351,75 @@ static unsigned char pack_distance_field_val(float dist) {
+ }
+ #endif
+ 
++// Owns all temporary storage for one distance field generation:
++// the DFData working grid, its edge flags, and the padded 8-bit source copy
++class DFScratch {
++public:
++    static size_t ComputeTotalSize(int w, int h, size_t* gridCountOut = nullptr) {
++        if (w <= 0 || h <= 0) {
++            return 0;
++        }
++        constexpr int kPad = SK_DistanceFieldPad + 1;
++        SkSafeMath safe;
++        const size_t gridCount = safe.mul(safe.addInt(w, 2 * kPad), safe.addInt(h, 2 * kPad));
++        const size_t copyCount = safe.mul(safe.addInt(w, 2), safe.addInt(h, 2));
++        const size_t dataBytes = safe.mul(gridCount, sizeof(DFData));
++        const size_t total = safe.add(safe.add(dataBytes, gridCount), copyCount);
++        // The transform uses int pointer offsets over the padded grid
++        if (!safe || !SkTFitsIn<int>(total)) {
++            return 0;
++        }
++        if (gridCountOut) {
++            *gridCountOut = gridCount;
++        }
++        return total;
++    }
++
++    DFScratch(int w, int h) {
++        size_t gridCount = 0;
++        const size_t total = ComputeTotalSize(w, h, &gridCount);
++        if (total == 0) {
++            return;
++        }
++        fStorage.reset(sk_calloc_canfail(total));
++        if (!fStorage) {
++            return;
++        }
++        fData = static_cast<DFData*>(fStorage.get());
++        fEdge = reinterpret_cast<unsigned char*>(fData + gridCount);
++        fCopy = fEdge + gridCount;
++    }
++
++    explicit operator bool() const { return fStorage != nullptr; }
++
++    DFData* data() const { return fData; }
++    unsigned char* edge() const { return fEdge; }
++    unsigned char* copy() const { return fCopy; }
++
++private:
++    UniqueVoidPtr fStorage;
++    DFData* fData = nullptr;
++    unsigned char* fEdge = nullptr;
++    unsigned char* fCopy = nullptr;
++};
++
++size_t SkComputeDistanceFieldSize(int w, int h) {
++    // Reject dimensions whose distance field or DFScratch buffer cannot be allocated
++    if (DFScratch::ComputeTotalSize(w, h) == 0) {
++        return 0;
++    }
++    return static_cast<size_t>(w + 2 * SK_DistanceFieldPad) *
++           static_cast<size_t>(h + 2 * SK_DistanceFieldPad);
++}
++
+ // assumes a padded 8-bit image and distance field
+ // width and height are the original width and height of the image
+ static bool generate_distance_field_from_image(unsigned char* distanceField,
+-                                               const unsigned char* copyPtr,
+-                                               int width, int height) {
++                                               const DFScratch& scratch,
++                                               int width,
++                                               int height) {
+     SkASSERT(distanceField);
+-    SkASSERT(copyPtr);
++    SkASSERT(scratch);
+ 
+     // we expand our temp data by one more on each side to simplify
+     // the scanning code -- will always be treated as infinitely far away
+@@ -365,15 +429,18 @@ static bool generate_distance_field_from_image(unsigned char* distanceField,
+     int dataWidth = width + 2*pad;
+     int dataHeight = height + 2*pad;
+ 
+-    // create zeroed temp DFData+edge storage
+-    UniqueVoidPtr storage(sk_calloc_throw(dataWidth*dataHeight*(sizeof(DFData) + 1)));
+-    DFData*        dataPtr = (DFData*)storage.get();
+-    unsigned char* edgePtr = (unsigned char*)storage.get() + dataWidth*dataHeight*sizeof(DFData);
++    DFData* dataPtr = scratch.data();
++    unsigned char* edgePtr = scratch.edge();
+ 
+     // copy glyph into distance field storage
+-    init_glyph_data(dataPtr, edgePtr, copyPtr,
+-                    dataWidth, dataHeight,
+-                    width+2, height+2, SK_DistanceFieldPad);
++    init_glyph_data(dataPtr,
++                    edgePtr,
++                    scratch.copy(),
++                    dataWidth,
++                    dataHeight,
++                    width + 2,
++                    height + 2,
++                    SK_DistanceFieldPad);
+ 
+     // create initial distance data, particularly at edges
+     init_distances(dataPtr, edgePtr, dataWidth, dataHeight);
+@@ -482,9 +549,11 @@ bool SkGenerateDistanceFieldFromA8Image(unsigned char* distanceField,
+     SkASSERT(distanceField);
+     SkASSERT(image);
+ 
+-    // create temp data
+-    SkAutoSMalloc<1024> copyStorage((width+2)*(height+2)*sizeof(char));
+-    unsigned char* copyPtr = (unsigned char*) copyStorage.get();
++    DFScratch scratch(width, height);
++    if (!scratch) {
++        return false;
++    }
++    unsigned char* copyPtr = scratch.copy();
+ 
+     // we copy our source image into a padded copy to ensure we catch edge transitions
+     // around the outside
+@@ -500,7 +569,7 @@ bool SkGenerateDistanceFieldFromA8Image(unsigned char* distanceField,
+     }
+     sk_bzero(currDestPtr, (width+2)*sizeof(char));
+ 
+-    return generate_distance_field_from_image(distanceField, copyPtr, width, height);
++    return generate_distance_field_from_image(distanceField, scratch, width, height);
+ }
+ 
+ // assumes a 16-bit lcd mask and 8-bit distance field
+@@ -510,9 +579,11 @@ bool SkGenerateDistanceFieldFromLCD16Mask(unsigned char* distanceField,
+     SkASSERT(distanceField);
+     SkASSERT(image);
+ 
+-    // create temp data
+-    SkAutoSMalloc<1024> copyStorage((w+2)*(h+2)*sizeof(char));
+-    unsigned char* copyPtr = (unsigned char*) copyStorage.get();
++    DFScratch scratch(w, h);
++    if (!scratch) {
++        return false;
++    }
++    unsigned char* copyPtr = scratch.copy();
+ 
+     // we copy our source image into a padded copy to ensure we catch edge transitions
+     // around the outside
+@@ -530,7 +601,7 @@ bool SkGenerateDistanceFieldFromLCD16Mask(unsigned char* distanceField,
+     }
+     sk_bzero(currDestPtr, (w+2)*sizeof(char));
+ 
+-    return generate_distance_field_from_image(distanceField, copyPtr, w, h);
++    return generate_distance_field_from_image(distanceField, scratch, w, h);
+ }
+ 
+ // assumes a 1-bit image and 8-bit distance field
+@@ -540,9 +611,11 @@ bool SkGenerateDistanceFieldFromBWImage(unsigned char* distanceField,
+     SkASSERT(distanceField);
+     SkASSERT(image);
+ 
+-    // create temp data
+-    SkAutoSMalloc<1024> copyStorage((width+2)*(height+2)*sizeof(char));
+-    unsigned char* copyPtr = (unsigned char*) copyStorage.get();
++    DFScratch scratch(width, height);
++    if (!scratch) {
++        return false;
++    }
++    unsigned char* copyPtr = scratch.copy();
+ 
+     // we copy our source image into a padded copy to ensure we catch edge transitions
+     // around the outside
+@@ -566,7 +639,7 @@ bool SkGenerateDistanceFieldFromBWImage(unsigned char* distanceField,
+     }
+     sk_bzero(currDestPtr, (width+2)*sizeof(char));
+ 
+-    return generate_distance_field_from_image(distanceField, copyPtr, width, height);
++    return generate_distance_field_from_image(distanceField, scratch, width, height);
+ }
+ 
+ #endif // !defined(SK_DISABLE_SDF_TEXT)
+diff --git a/src/core/SkDistanceFieldGen.h b/src/core/SkDistanceFieldGen.h
+index 8374dbe05b..bbb72e1092 100644
+--- a/src/core/SkDistanceFieldGen.h
++++ b/src/core/SkDistanceFieldGen.h
+@@ -72,9 +72,7 @@ bool SkGenerateDistanceFieldFromBWImage(unsigned char* distanceField,
+  *  @param w                 Width of the original image.
+  *  @param h                 Height of the original image.
+  */
+-inline size_t SkComputeDistanceFieldSize(int w, int h) {
+-    return (w + 2*SK_DistanceFieldPad) * (h + 2*SK_DistanceFieldPad) * sizeof(unsigned char);
+-}
++size_t SkComputeDistanceFieldSize(int w, int h);
+ 
+ #endif // !defined(SK_DISABLE_SDF_TEXT)
+ 
+diff --git a/src/core/SkEdgeClipper.cpp b/src/core/SkEdgeClipper.cpp
+index 7a09ca30af..1702c13d23 100644
+--- a/src/core/SkEdgeClipper.cpp
++++ b/src/core/SkEdgeClipper.cpp
+@@ -9,6 +9,7 @@
+ 
+ #include "include/core/SkRect.h"
+ #include "include/core/SkTypes.h"
++#include "include/private/base/SkAssert.h"
+ #include "include/private/base/SkMacros.h"
+ #include "src/core/SkGeometry.h"
+ #include "src/core/SkLineClipper.h"
+@@ -237,8 +238,8 @@ bool SkEdgeClipper::clipQuad(const SkPoint srcPts[3], const SkRect& clip) {
+             int countX = SkChopQuadAtXExtrema(&monoY[y * 2], monoX);
+             for (int x = 0; x <= countX; x++) {
+                 this->clipMonoQuad(&monoX[x * 2], clip);
+-                SkASSERT(fCurrVerb - fVerbs < kMaxVerbs);
+-                SkASSERT(fCurrPoint - fPoints <= kMaxPoints);
++                SkASSERT_RELEASE(fCurrVerb - fVerbs < kMaxVerbs);
++                SkASSERT_RELEASE(fCurrPoint - fPoints <= kMaxPoints);
+             }
+         }
+     }
+@@ -456,6 +457,7 @@ bool SkEdgeClipper::clipCubic(const SkPoint srcPts[4], const SkRect& clip) {
+ 
+ void SkEdgeClipper::appendLine(SkPoint p0, SkPoint p1) {
+     *fCurrVerb++ = SkPathVerb::kLine;
++    SkASSERT_RELEASE(fCurrPoint + 2 - fPoints <= kMaxPoints);
+     fCurrPoint[0] = p0;
+     fCurrPoint[1] = p1;
+     fCurrPoint += 2;
+@@ -468,6 +470,7 @@ void SkEdgeClipper::appendVLine(SkScalar x, SkScalar y0, SkScalar y1, bool rever
+         using std::swap;
+         swap(y0, y1);
+     }
++    SkASSERT_RELEASE(fCurrPoint + 2 - fPoints <= kMaxPoints);
+     fCurrPoint[0].set(x, y0);
+     fCurrPoint[1].set(x, y1);
+     fCurrPoint += 2;
+@@ -476,6 +479,7 @@ void SkEdgeClipper::appendVLine(SkScalar x, SkScalar y0, SkScalar y1, bool rever
+ void SkEdgeClipper::appendQuad(const SkPoint pts[3], bool reverse) {
+     *fCurrVerb++ = SkPathVerb::kQuad;
+ 
++    SkASSERT_RELEASE(fCurrPoint + 3 - fPoints <= kMaxPoints);
+     if (reverse) {
+         fCurrPoint[0] = pts[2];
+         fCurrPoint[2] = pts[0];
+@@ -490,6 +494,7 @@ void SkEdgeClipper::appendQuad(const SkPoint pts[3], bool reverse) {
+ void SkEdgeClipper::appendCubic(const SkPoint pts[4], bool reverse) {
+     *fCurrVerb++ = SkPathVerb::kCubic;
+ 
++    SkASSERT_RELEASE(fCurrPoint + 4 - fPoints <= kMaxPoints);
+     if (reverse) {
+         for (int i = 0; i < 4; i++) {
+             fCurrPoint[i] = pts[3 - i];
+@@ -509,14 +514,17 @@ std::optional<SkPathVerb> SkEdgeClipper::next(SkPoint pts[]) {
+     auto verb = *fCurrVerb++;
+     switch (verb) {
+         case SkPathVerb::kLine:
++            SkASSERT_RELEASE(fCurrPoint + 2 - fPoints <= kMaxPoints);
+             memcpy(pts, fCurrPoint, 2 * sizeof(SkPoint));
+             fCurrPoint += 2;
+             break;
+         case SkPathVerb::kQuad:
++            SkASSERT_RELEASE(fCurrPoint + 3 - fPoints <= kMaxPoints);
+             memcpy(pts, fCurrPoint, 3 * sizeof(SkPoint));
+             fCurrPoint += 3;
+             break;
+         case SkPathVerb::kCubic:
++            SkASSERT_RELEASE(fCurrPoint + 4 - fPoints <= kMaxPoints);
+             memcpy(pts, fCurrPoint, 4 * sizeof(SkPoint));
+             fCurrPoint += 4;
+             break;
+diff --git a/src/core/SkGeometry.cpp b/src/core/SkGeometry.cpp
+index a76bb69f66..c4c3958e9b 100644
+--- a/src/core/SkGeometry.cpp
++++ b/src/core/SkGeometry.cpp
+@@ -1482,9 +1482,6 @@ bool SkConic::asQuadTol(SkScalar tol) const {
+     return (x * x + y * y) <= tol * tol;
+ }
+ 
+-// Limit the number of suggested quads to approximate a conic
+-#define kMaxConicToQuadPOW2     5
+-
+ static inline bool bad_conic_w(float w) {
+     return w < 0 || !SkIsFinite(w);
+ }
+diff --git a/src/core/SkGeometry.h b/src/core/SkGeometry.h
+index 11cd5cd793..2fec82e0bd 100644
+--- a/src/core/SkGeometry.h
++++ b/src/core/SkGeometry.h
+@@ -372,6 +372,9 @@ struct SkConic {
+     void computeAsQuadError(SkVector* err) const;
+     bool asQuadTol(SkScalar tol) const;
+ 
++    // Limit the number of suggested quads to approximate a conic
++    static constexpr int kMaxConicToQuadPOW2 = 5;
++
+     /**
+      *  return the power-of-2 number of quads needed to approximate this conic
+      *  with a sequence of quads. Will be >= 0.
+diff --git a/src/core/SkGlyph.cpp b/src/core/SkGlyph.cpp
+index fe357758a9..953ec1af74 100644
+--- a/src/core/SkGlyph.cpp
++++ b/src/core/SkGlyph.cpp
+@@ -345,10 +345,9 @@ void SkGlyph::flattenMetrics(SkWriteBuffer& buffer) const {
+ }
+ 
+ void SkGlyph::flattenImage(SkWriteBuffer& buffer) const {
+-    SkASSERT(this->setImageHasBeenCalled());
+-
+-    // If the glyph is empty or too big, then no image data is sent.
++    // If the glyph is empty or too big, then no image data is sent
+     if (!this->isEmpty() && SkGlyphDigest::FitsInAtlas(*this)) {
++        SkASSERT(this->setImageHasBeenCalled());
+         buffer.writeByteArray(this->image(), this->imageSize());
+     }
+ }
+@@ -398,6 +397,12 @@ size_t SkGlyph::addPathFromBuffer(SkReadBuffer& buffer, SkArenaAlloc* alloc) {
+         const bool pathIsHairline = buffer.readBool();
+         const bool pathIsModified = buffer.readBool();
+         if (auto path = buffer.readPath()) {
++            if (fMaskFormat != SkMask::kBW_Format &&
++                fMaskFormat != SkMask::kA8_Format &&
++                fMaskFormat != SkMask::kLCD16_Format) {
++                buffer.validate(false);
++                return 0;
++            }
+             if (this->setPath(alloc, &path.value(), pathIsHairline, pathIsModified)) {
+                 memoryIncrease += path->approximateBytesUsed();
+             }
+diff --git a/src/core/SkRegion_path.cpp b/src/core/SkRegion_path.cpp
+index 23098ebbf4..1109078c20 100644
+--- a/src/core/SkRegion_path.cpp
++++ b/src/core/SkRegion_path.cpp
+@@ -23,6 +23,7 @@
+ #include "src/base/SkSafeMath.h"
+ #include "src/base/SkTSort.h"
+ #include "src/core/SkBlitter.h"
++#include "src/core/SkGeometry.h"
+ #include "src/core/SkPathPriv.h"
+ #include "src/core/SkRegionPriv.h"
+ #include "src/core/SkScan.h"
+@@ -280,7 +281,14 @@ static unsigned verb_to_max_edges(SkPathVerb verb) {
+         0,  //  kMove_Verb
+         1,  //  kLine_Verb
+         2,  //  kQuad_VerbB
+-        2,  //  kConic_VerbB
++        // While a true conic section crosses a horizontal scanline at most twice, SkEdgeBuilder/
++        // SkEdgeClipper approximate each conic by subdividing it into up to 2^kMaxConicToQuadPOW2
++        // quads, each of which can be chopped at its Y-extremum into up to 2 monotonic edges. When
++        // a non-monotonic conic is subdivided near a scanline center, floating-point rounding and
++        // the conic-to-quad approximation can cause the subdivided quads to oscillate above and
++        // below that scanline, producing up to 2 * 2^kMaxConicToQuadPOW2 active edges on a single
++        // scanline.
++        2 << SkConic::kMaxConicToQuadPOW2,  //  kConic_VerbB
+         3,  //  kCubic_Verb
+         0,  //  kClose_Verb
+     };
+@@ -289,8 +297,9 @@ static unsigned verb_to_max_edges(SkPathVerb verb) {
+     return gPathVerbToMaxEdges[index];
+ }
+ 
+-// If returns 0, ignore itop and ibot
++// If returns <= 0, ignore itop and ibot
+ static int count_path_runtype_values(const SkPath& path, int* itop, int* ibot) {
++    SkSafeMath safe;
+     int maxEdges = 0;
+     SkScalar    top = SkIntToScalar(SK_MaxS16);
+     SkScalar    bot = SkIntToScalar(SK_MinS16);
+@@ -300,7 +309,7 @@ static int count_path_runtype_values(const SkPath& path, int* itop, int* ibot) {
+         const SkPathVerb verb = rec->fVerb;
+         const SkSpan<const SkPoint> pts = rec->fPoints;
+ 
+-        maxEdges += verb_to_max_edges(verb);
++        maxEdges = safe.addInt(maxEdges, verb_to_max_edges(verb));
+ 
+         int lastIndex = verb_to_initial_last_index(verb);
+         if (lastIndex > 0) {
+@@ -319,6 +328,9 @@ static int count_path_runtype_values(const SkPath& path, int* itop, int* ibot) {
+             }
+         }
+     }
++    if (!safe) {
++        return -1;
++    }
+     if (0 == maxEdges) {
+         return 0;   // we have only moves+closes
+     }
+@@ -403,6 +415,9 @@ bool SkRegion::setPath(const SkPath& path, const SkRegion& clip) {
+     //  compute worst-case rgn-size for the path
+     int pathTop, pathBot;
+     int pathTransitions = count_path_runtype_values(path, &pathTop, &pathBot);
++    if (pathTransitions < 0) {
++        return this->setEmpty();
++    }
+     if (0 == pathTransitions) {
+         return check_inverse_on_empty_return(this, path, clip);
+     }
+diff --git a/src/core/SkScalerContext.cpp b/src/core/SkScalerContext.cpp
+index f9e2819d3d..7908d5881f 100644
+--- a/src/core/SkScalerContext.cpp
++++ b/src/core/SkScalerContext.cpp
+@@ -572,10 +572,11 @@ void SkScalerContext::GenerateImageFromPath(
+             sk_bzero(dstMask.image(), dstMask.computeImageSize());
+             return;
+         }
++        sk_bzero(dst.writable_addr(), dst.computeByteSize());
+     } else {
+         dst.reset(info, dstMask.image(), dstMask.fRowBytes);
+     }
+-    sk_bzero(dst.writable_addr(), dst.computeByteSize());
++    sk_bzero(dstMask.image(), dstMask.computeImageSize());
+ 
+     skcpu::Draw draw;
+     draw.fBlitterChooser = SkA8Blitter_Choose;
+@@ -600,12 +601,17 @@ void SkScalerContext::GenerateImageFromPath(
+             pack4xHToMask(dst, dstMask, maskPreBlend, doBGR, verticalLCD);
+             break;
+         default:
++            SkUNREACHABLE;
+             break;
+     }
+ }
+ 
++// Rasterizes or path-renders origGlyph into its pre-allocated origGlyph.fImage buffer, applying
++// fMaskFilter if set by regenerating the unfiltered glyph, filtering it, and clipping or zeroing
++// origGlyph.fImage when consecutive loads diverge
+ void SkScalerContext::getImage(const SkGlyph& origGlyph) {
+     SkASSERT(origGlyph.fAdvancesBoundsFormatAndInitialPathDone);
++    SkASSERT(!origGlyph.isEmpty() && !origGlyph.imageTooLarge() && origGlyph.fImage != nullptr);
+ 
+     const SkGlyph* unfilteredGlyph = &origGlyph;
+     // in case we need to call generateImage on a mask-format that is different
+@@ -639,25 +645,16 @@ void SkScalerContext::getImage(const SkGlyph& origGlyph) {
+         unfilteredGlyph = &tmpGlyph;
+     }
+ 
++    // Inspect unfilteredGlyph's reloaded path and format rather than origGlyph's initial load,
++    // since consecutive makeGlyph() loads may diverge in path availability, bounds, or format
+     if (!fGenerateImageFromPath) {
+         generateImage(*unfilteredGlyph, unfilteredGlyph->fImage);
+     } else {
+-        SkASSERT(origGlyph.setPathHasBeenCalled());
+-        const SkPath* devPath = origGlyph.path();
+-
+-        if (!devPath) {
++        SkASSERT(unfilteredGlyph->setPathHasBeenCalled());
++        if (!unfilteredGlyph->path()) {
+             generateImage(*unfilteredGlyph, unfilteredGlyph->fImage);
+         } else {
+-            SkMaskBuilder mask(static_cast<uint8_t*>(unfilteredGlyph->fImage),
+-                               unfilteredGlyph->iRect(), unfilteredGlyph->rowBytes(),
+-                               unfilteredGlyph->maskFormat());
+-            SkASSERT(SkMask::kARGB32_Format != origGlyph.fMaskFormat);
+-            SkASSERT(SkMask::kARGB32_Format != mask.fFormat);
+-            const bool doBGR = SkToBool(fRec.fFlags & SkScalerContext::kLCD_BGROrder_Flag);
+-            const bool doVert = SkToBool(fRec.fFlags & SkScalerContext::kLCD_Vertical_Flag);
+-            const bool a8LCD = SkToBool(fRec.fFlags & SkScalerContext::kGenA8FromLCD_Flag);
+-            const bool hairline = origGlyph.pathIsHairline();
+-            GenerateImageFromPath(mask, *devPath, fPreBlend, doBGR, doVert, a8LCD, hairline);
++            this->generateImageFromPath(*unfilteredGlyph, unfilteredGlyph->fImage);
+         }
+     }
+ 
+@@ -691,19 +688,28 @@ void SkScalerContext::getImage(const SkGlyph& origGlyph) {
+             memcpy(srcMask.image(), unfilteredGlyph->fImage, imageSize);
+         }
+ 
+-        SkASSERT_RELEASE(srcMask.fFormat == origGlyph.fMaskFormat);
+         SkMaskBuilder dstMask = SkMaskBuilder(static_cast<uint8_t*>(origGlyph.fImage),
+                                               origGlyph.iRect(), origGlyph.rowBytes(),
+                                               origGlyph.maskFormat());
+         SkIRect origBounds = dstMask.fBounds;
+ 
+-        // If the unfiltered and the filtered bounds diverged so far that they do not
+-        // overlap, there is nothing valid to copy; leave origGlyph's image cleared
+-        if (!SkIRect::Intersects(srcMask.fBounds, dstMask.fBounds)) {
++        // The clipping and row-copy below assumes matching 1-byte-per-pixel masks (kA8, k3D,
++        // or kSDF); if consecutive loads diverged in format, are not 1-byte-per-pixel, or do
++        // not overlap, clear origGlyph's image and bail out
++        const bool isBytePerPixelFormat = srcMask.fFormat == SkMask::kA8_Format ||
++                                          srcMask.fFormat == SkMask::k3D_Format ||
++                                          srcMask.fFormat == SkMask::kSDF_Format;
++        if (srcMask.fFormat != origGlyph.fMaskFormat || !isBytePerPixelFormat ||
++            !SkIRect::Intersects(srcMask.fBounds, dstMask.fBounds)) {
+             sk_bzero(origGlyph.fImage, origGlyph.imageSize());
+             return;
+         }
+ 
++        // Capture full single-plane byte strides before fBounds is clipped to the intersection
++        const size_t srcPlaneBytes = srcMask.computeImageSize();
++        const size_t dstPlaneBytes = dstMask.computeImageSize();
++        SkASSERT(srcPlaneBytes > 0 && dstPlaneBytes > 0);
++
+         // Find the intersection of src and dst while updating the fImages.
+         if (srcMask.fBounds.fTop < dstMask.fBounds.fTop) {
+             int32_t topDiff = dstMask.fBounds.fTop - srcMask.fBounds.fTop;
+@@ -750,20 +756,22 @@ void SkScalerContext::getImage(const SkGlyph& origGlyph) {
+         const uint8_t* src = srcMask.fImage;
+         uint8_t* dst = dstMask.image();
+ 
+-        if (SkMask::k3D_Format == srcMask.fFormat) {
+-            // we have to copy 3 times as much
+-            height *= 3;
+-        }
+-
+-        // If not filling the full original glyph, clear it out first.
++        // Clear all planes (including k3D_Format's multiply and add planes) when clipping
+         if (dstMask.fBounds != origBounds) {
+-            sk_bzero(origGlyph.fImage, origGlyph.fHeight * origGlyph.rowBytes());
++            sk_bzero(origGlyph.fImage, origGlyph.imageSize());
+         }
+ 
+-        while (--height >= 0) {
+-            memcpy(dst, src, width);
+-            src += srcRB;
+-            dst += dstRB;
++        // k3D_Format stores 3 full planes of computeImageSize() bytes each, so step each plane
++        // from its unclipped plane base rather than multiplying the clipped row count by 3
++        const int planes = (SkMask::k3D_Format == srcMask.fFormat) ? 3 : 1;
++        for (int plane = 0; plane < planes; ++plane) {
++            const uint8_t* planeSrc = src + plane * srcPlaneBytes;
++            uint8_t* planeDst = dst + plane * dstPlaneBytes;
++            for (int y = 0; y < height; ++y) {
++                memcpy(planeDst, planeSrc, width);
++                planeSrc += srcRB;
++                planeDst += dstRB;
++            }
+         }
+     }
+ }
+diff --git a/src/core/SkScan_AntiPath.cpp b/src/core/SkScan_AntiPath.cpp
+index a9fc48da39..3732d6ca22 100644
+--- a/src/core/SkScan_AntiPath.cpp
++++ b/src/core/SkScan_AntiPath.cpp
+@@ -33,21 +33,21 @@ static SkIRect safeRoundOut(const SkRect& src) {
+     return dst;
+ }
+ 
+-static int overflows_short_shift(int value, int shift) {
++static constexpr int overflows_short_shift(int value, int shift) {
+     const int s = 16 + shift;
+     return (SkLeftShift(value, s) >> s) - value;
+ }
+ 
++static_assert(!overflows_short_shift(8191, SK_SUPERSAMPLE_SHIFT));
++static_assert(overflows_short_shift(8192, SK_SUPERSAMPLE_SHIFT));
++static_assert(!overflows_short_shift(32767, 0));
++static_assert(overflows_short_shift(32768, 0));
++
+ /**
+   Would any of the coordinates of this rectangle not fit in a short,
+   when left-shifted by shift?
+ */
+ static int rect_overflows_short_shift(SkIRect rect, int shift) {
+-    SkASSERT(!overflows_short_shift(8191, shift));
+-    SkASSERT(overflows_short_shift(8192, shift));
+-    SkASSERT(!overflows_short_shift(32767, 0));
+-    SkASSERT(overflows_short_shift(32768, 0));
+-
+     // Since we expect these to succeed, we bit-or together
+     // for a tiny extra bit of speed.
+     return overflows_short_shift(rect.fLeft, shift) |
+diff --git a/src/gpu/ganesh/Device_drawTexture.cpp b/src/gpu/ganesh/Device_drawTexture.cpp
+index 763a57b6ba..aaeb4fcb27 100644
+--- a/src/gpu/ganesh/Device_drawTexture.cpp
++++ b/src/gpu/ganesh/Device_drawTexture.cpp
+@@ -608,11 +608,11 @@ void Device::drawEdgeAAImageSet(const SkCanvas::ImageSetEntry set[], int count,
+     SkBlendMode mode = paint.getBlendMode_or(SkBlendMode::kSrcOver);
+ 
+     AutoTArray<GrTextureSetEntry> textures(count);
+-    // We accumulate compatible proxies until we find an an incompatible one or reach the end and
++    // We accumulate compatible proxies until we find an incompatible one or reach the end and
+     // issue the accumulated 'n' draws starting at 'base'. 'p' represents the number of proxy
+     // switches that occur within the 'n' entries.
+     int base = 0, n = 0, p = 0;
+-    auto draw = [&](int nextBase) {
++    auto draw = [&](int nextBase, bool setMayHavePersp) {
+         if (n > 0) {
+             auto textureXform = GrColorSpaceXform::Make(set[base].fImage->imageInfo().colorInfo(),
+                                                         fSurfaceDrawContext->colorInfo());
+@@ -625,12 +625,16 @@ void Device::drawEdgeAAImageSet(const SkCanvas::ImageSetEntry set[], int count,
+                                                 mode,
+                                                 constraint,
+                                                 this->localToDevice(),
+-                                                std::move(textureXform));
++                                                std::move(textureXform),
++                                                setMayHavePersp);
+         }
+         base = nextBase;
+         n = 0;
+         p = 0;
+     };
++    // This is a conservatively computed property of the image set that disables a fast path
++    // in TextureOp::AddTextureSetOps.
++    bool setMayHavePersp = this->localToDevice().hasPerspective();
+     int dstClipIndex = 0;
+     for (int i = 0; i < count; ++i) {
+         SkASSERT(!set[i].fHasClip || dstClips);
+@@ -644,7 +648,7 @@ void Device::drawEdgeAAImageSet(const SkCanvas::ImageSetEntry set[], int count,
+         // The default SkDevice implementation is based on drawImageRect which does not allow
+         // non-sorted src rects. TODO: Decide this is OK or make sure we handle it.
+         if (!set[i].fSrcRect.isSorted()) {
+-            draw(i + 1);
++            draw(i + 1, setMayHavePersp);
+             continue;
+         }
+ 
+@@ -668,7 +672,7 @@ void Device::drawEdgeAAImageSet(const SkCanvas::ImageSetEntry set[], int count,
+         if (!view) {
+             // This image can't go through the texture op, send through general image pipeline
+             // after flushing current batch.
+-            draw(i + 1);
++            draw(i + 1, setMayHavePersp);
+             SkTCopyOnFirstWrite<SkPaint> entryPaint(paint);
+             if (set[i].fAlpha != 1.f) {
+                 auto paintAlpha = paint.getAlphaf();
+@@ -689,6 +693,10 @@ void Device::drawEdgeAAImageSet(const SkCanvas::ImageSetEntry set[], int count,
+         textures[i].fDstClipQuad = clip;
+         textures[i].fPreViewMatrix =
+                 set[i].fMatrixIndex < 0 ? nullptr : preViewMatrices + set[i].fMatrixIndex;
++        if (textures[i].fPreViewMatrix && textures[i].fPreViewMatrix->hasPerspective()) {
++            // Once set, this flag stays on for the rest of the image set
++            setMayHavePersp = true;
++        }
+         textures[i].fColor = texture_color(paint.getColor4f(), set[i].fAlpha,
+                                            SkColorTypeToGrColorType(image->colorType()),
+                                            fSurfaceDrawContext->colorInfo());
+@@ -701,7 +709,7 @@ void Device::drawEdgeAAImageSet(const SkCanvas::ImageSetEntry set[], int count,
+              textures[i].fProxyView.swizzle() != textures[base].fProxyView.swizzle() ||
+              set[i].fImage->alphaType() != set[base].fImage->alphaType() ||
+              !SkColorSpace::Equals(set[i].fImage->colorSpace(), set[base].fImage->colorSpace()))) {
+-            draw(i);
++            draw(i, setMayHavePersp);
+         }
+         // Whether or not we submitted a draw in the above if(), this ith entry is in the current
+         // set being accumulated so increment n, and increment p if proxies are different.
+@@ -712,7 +720,7 @@ void Device::drawEdgeAAImageSet(const SkCanvas::ImageSetEntry set[], int count,
+             ++p;
+         }
+     }
+-    draw(count);
++    draw(count, setMayHavePersp);
+ }
+ 
+ bool Device::drawBlurredRRect(const SkRRect& rrect, const SkPaint& paint, float deviceSigma) {
+diff --git a/src/gpu/ganesh/GrOpFlushState.cpp b/src/gpu/ganesh/GrOpFlushState.cpp
+index 27768cd115..68cb7d55d5 100644
+--- a/src/gpu/ganesh/GrOpFlushState.cpp
++++ b/src/gpu/ganesh/GrOpFlushState.cpp
+@@ -53,27 +53,39 @@ void GrOpFlushState::executeDrawsAndUploadsForMeshDrawOp(
+ 
+     while (fCurrDraw != fDraws.end() && fCurrDraw->fOp == op) {
+         skgpu::Token drawToken = fTokenTracker->nextFlushToken();
++
++        bool drawUploadFailure = false;
+         while (fCurrUpload != fInlineUploads.end() &&
+                fCurrUpload->fUploadBeforeToken == drawToken) {
+-            this->opsRenderPass()->inlineUpload(this, fCurrUpload->fUpload);
++            if (!this->opsRenderPass()->inlineUpload(this, fCurrUpload->fUpload)) {
++                drawUploadFailure = true;
++            }
++            // Attempt subsequent uploads even if one fails (future draws may depend upon them).
+             ++fCurrUpload;
+         }
+ 
+-        GrProgramInfo programInfo(this->caps(),
+-                                  this->writeView(),
+-                                  this->usesMSAASurface(),
+-                                  pipeline,
+-                                  userStencilSettings,
+-                                  fCurrDraw->fGeometryProcessor,
+-                                  fCurrDraw->fPrimitiveType,
+-                                  this->renderPassBarriers(),
+-                                  this->colorLoadOp());
++        // If not all of the uploads succeeded, do not attempt to execute the draw and relevant
++        // preparations. Continue on to the next draw operation (which may also fail if subsequent
++        // draw calls depended upon these uploads, but we cannot know that at this point).
++        if (drawUploadFailure) {
++            fGpu->stats()->incNumFailedDraws();
++        } else {
++            GrProgramInfo programInfo(this->caps(),
++                                      this->writeView(),
++                                      this->usesMSAASurface(),
++                                      pipeline,
++                                      userStencilSettings,
++                                      fCurrDraw->fGeometryProcessor,
++                                      fCurrDraw->fPrimitiveType,
++                                      this->renderPassBarriers(),
++                                      this->colorLoadOp());
+ 
+-        this->bindPipelineAndScissorClip(programInfo, chainBounds);
+-        this->bindTextures(programInfo.geomProc(), fCurrDraw->fGeomProcProxies,
+-                           programInfo.pipeline());
+-        for (int i = 0; i < fCurrDraw->fMeshCnt; ++i) {
+-            this->drawMesh(fCurrDraw->fMeshes[i]);
++            this->bindPipelineAndScissorClip(programInfo, chainBounds);
++            this->bindTextures(programInfo.geomProc(), fCurrDraw->fGeomProcProxies,
++                            programInfo.pipeline());
++            for (int i = 0; i < fCurrDraw->fMeshCnt; ++i) {
++                this->drawMesh(fCurrDraw->fMeshes[i]);
++            }
+         }
+ 
+         fTokenTracker->issueFlushToken();
+diff --git a/src/gpu/ganesh/GrOpsRenderPass.h b/src/gpu/ganesh/GrOpsRenderPass.h
+index 656e906714..516931ffe5 100644
+--- a/src/gpu/ganesh/GrOpsRenderPass.h
++++ b/src/gpu/ganesh/GrOpsRenderPass.h
+@@ -129,7 +129,7 @@ public:
+                           int baseVertex);
+ 
+     // Performs an upload of vertex data in the middle of a set of a set of draws
+-    virtual void inlineUpload(GrOpFlushState*, GrDeferredTextureUploadFn&) = 0;
++    virtual bool inlineUpload(GrOpFlushState*, GrDeferredTextureUploadFn&) = 0;
+ 
+     /**
+      * Clear the owned render target. Clears the full target if 'scissor' is disabled, otherwise it
+diff --git a/src/gpu/ganesh/GrResourceCache.cpp b/src/gpu/ganesh/GrResourceCache.cpp
+index 9ed45eba99..edf724220c 100644
+--- a/src/gpu/ganesh/GrResourceCache.cpp
++++ b/src/gpu/ganesh/GrResourceCache.cpp
+@@ -263,8 +263,14 @@ void GrResourceCache::changeUniqueKey(GrGpuResource* resource, const skgpu::Uniq
+                 old->resourcePriv().isPurgeable()) {
+                 old->cacheAccess().release();
+             } else {
+-                // removeUniqueKey expects an external owner of the resource.
+-                this->removeUniqueKey(sk_ref_sp(old).get());
++                // GrResourceCache::removeUniqueKey() expects a non-zero refcount, we refcount with
++                // GrResourceCache::refResource() instead of sk_ref_sp since the first ref of a
++                // resource must be by the resource cache. In the case that this is the first ref
++                // on the resource, refResource() also transfers the resource to the unpurgeable
++                // queue, which is required as unref() expects the resource to be there.
++                this->refResource(old);
++                this->removeUniqueKey(old);
++                old->unref();
+             }
+         }
+         SkASSERT(nullptr == fUniqueHash.find(newKey));
+diff --git a/src/gpu/ganesh/GrStagingBufferManager.cpp b/src/gpu/ganesh/GrStagingBufferManager.cpp
+index d41abca24e..5b6d4ad393 100644
+--- a/src/gpu/ganesh/GrStagingBufferManager.cpp
++++ b/src/gpu/ganesh/GrStagingBufferManager.cpp
+@@ -24,7 +24,7 @@ GrStagingBufferManager::Slice GrStagingBufferManager::allocateStagingBufferSlice
+         size_t totalBufferSize = fBuffers[i].fBuffer->size();
+         size_t currentOffset = fBuffers[i].fOffset;
+         offset = ((currentOffset + requiredAlignment - 1)/requiredAlignment)*requiredAlignment;
+-        if (totalBufferSize - offset >= size) {
++        if (offset <= totalBufferSize && totalBufferSize - offset >= size) {
+             buffer = &fBuffers[i];
+             break;
+         }
+diff --git a/src/gpu/ganesh/SurfaceContext.cpp b/src/gpu/ganesh/SurfaceContext.cpp
+index 6eaa922ff4..c6fa47fbca 100644
+--- a/src/gpu/ganesh/SurfaceContext.cpp
++++ b/src/gpu/ganesh/SurfaceContext.cpp
+@@ -26,6 +26,7 @@
+ #include "include/private/base/SkTemplates.h"
+ #include "include/private/base/SkTo.h"
+ #include "include/private/gpu/ganesh/GrTypesPriv.h"
++#include "src/base/SkSafeMath.h"
+ #include "src/core/SkColorSpaceXformSteps.h"
+ #include "src/core/SkMipmap.h"
+ #include "src/core/SkTraceEvent.h"
+@@ -276,7 +277,11 @@ bool SurfaceContext::readPixels(GrDirectContext* dContext, GrPixmap dst, SkIPoin
+                             this->colorInfo().refColorSpace(),
+                             dst.dimensions());
+         size_t tmpRB = tmpInfo.minRowBytes();
+-        size_t size = tmpRB * tmpInfo.height();
++        SkSafeMath safe;
++        size_t size = safe.mul(tmpRB, tmpInfo.height());
++        if (!safe.ok()) {
++            return false;
++        }
+         // Chrome MSAN bots require the data to be initialized (hence the ()).
+         tmpPixels = std::make_unique<char[]>(size);
+         tmp = {tmpInfo, tmpPixels.get(), tmpRB};
+@@ -536,16 +541,24 @@ bool SurfaceContext::internalWritePixels(GrDirectContext* dContext,
+     bool mustBeTight = !caps->writePixelsRowBytesSupport();
+     size_t tmpSize = 0;
+     if (mustBeTight || convertAll) {
++        SkSafeMath safe;
+         for (int i = 0; i < numLevels; ++i) {
+             if (convertAll || (mustBeTight && src[i].rowBytes() != src[i].info().minRowBytes())) {
+-                tmpSize += src[i].info().makeColorType(allowedColorType).minRowBytes()*
+-                           src[i].height();
++                size_t minRowBytes = src[i].info().makeColorType(allowedColorType).minRowBytes();
++                size_t levelSize = safe.mul(minRowBytes, src[i].height());
++                tmpSize = safe.add(tmpSize, levelSize);
+             }
+         }
++        if (!safe.ok()) {
++            return false;
++        }
+     }
+ 
+     auto tmpData = tmpSize ? SkData::MakeUninitialized(tmpSize) : nullptr;
+-    void*    tmp = tmpSize ? tmpData->writable_data()           : nullptr;
++    if (tmpSize && !tmpData) {
++        return false;
++    }
++    void* tmp = tmpSize ? tmpData->writable_data() : nullptr;
+     AutoSTArray<15, GrMipLevel> srcLevels(numLevels);
+     bool ownAllStorage = true;
+     for (int i = 0; i < numLevels; ++i) {
+@@ -1353,9 +1366,15 @@ SurfaceContext::PixelTransferResult SurfaceContext::transferPixels(GrColorType d
+         return {};
+     }
+ 
+-    size_t rowBytes = GrColorTypeBytesPerPixel(supportedRead.fColorType) * rect.width();
+-    rowBytes = SkAlignTo(rowBytes, this->caps()->transferBufferRowBytesAlignment());
+-    size_t size = rowBytes * rect.height();
++    SkSafeMath safe;
++    size_t bytesPerPixel = GrColorTypeBytesPerPixel(supportedRead.fColorType);
++    size_t rowBytes = safe.mul(bytesPerPixel, rect.width());
++    size_t maxTransAlignment = this->caps()->transferBufferRowBytesAlignment();
++    rowBytes = safe.alignUp(rowBytes, maxTransAlignment);
++    size_t size = safe.mul(rowBytes, rect.height());
++    if (!safe.ok()) {
++        return {};
++    }
+     // By using kStream_GrAccessPattern here, we are not able to cache and reuse the buffer for
+     // multiple reads. Switching to kDynamic_GrAccessPattern would allow for this, however doing
+     // so causes a crash in a chromium test. See skbug.com/40042671
+diff --git a/src/gpu/ganesh/SurfaceDrawContext.cpp b/src/gpu/ganesh/SurfaceDrawContext.cpp
+index dc08078843..975653e087 100644
+--- a/src/gpu/ganesh/SurfaceDrawContext.cpp
++++ b/src/gpu/ganesh/SurfaceDrawContext.cpp
+@@ -910,7 +910,8 @@ void SurfaceDrawContext::drawTextureSet(const GrClip* clip,
+                                         SkBlendMode mode,
+                                         SkCanvas::SrcRectConstraint constraint,
+                                         const SkMatrix& viewMatrix,
+-                                        sk_sp<GrColorSpaceXform> texXform) {
++                                        sk_sp<GrColorSpaceXform> texXform,
++                                        bool setMayHavePersp) {
+     ASSERT_SINGLE_OWNER
+     RETURN_IF_ABANDONED
+     SkDEBUGCODE(this->validate();)
+@@ -924,7 +925,7 @@ void SurfaceDrawContext::drawTextureSet(const GrClip* clip,
+                                                       : ganesh::TextureOp::Saturate::kNo;
+     ganesh::TextureOp::AddTextureSetOps(this, clip, fContext, set, cnt, proxyRunCnt, filter, mm,
+                                         saturate, mode, aaType, constraint, viewMatrix,
+-                                        std::move(texXform));
++                                        std::move(texXform), setMayHavePersp);
+ }
+ 
+ void SurfaceDrawContext::drawVertices(const GrClip* clip,
+diff --git a/src/gpu/ganesh/SurfaceDrawContext.h b/src/gpu/ganesh/SurfaceDrawContext.h
+index 240d6be107..688564d5f8 100644
+--- a/src/gpu/ganesh/SurfaceDrawContext.h
++++ b/src/gpu/ganesh/SurfaceDrawContext.h
+@@ -323,7 +323,8 @@ public:
+                         SkBlendMode mode,
+                         SkCanvas::SrcRectConstraint,
+                         const SkMatrix& viewMatrix,
+-                        sk_sp<GrColorSpaceXform> texXform);
++                        sk_sp<GrColorSpaceXform> texXform,
++                        bool setMayHavePersp);
+ 
+     /**
+      * Draw a roundrect using a paint.
+diff --git a/src/gpu/ganesh/d3d/GrD3DOpsRenderPass.cpp b/src/gpu/ganesh/d3d/GrD3DOpsRenderPass.cpp
+index cbf13875d0..5fcea0598d 100644
+--- a/src/gpu/ganesh/d3d/GrD3DOpsRenderPass.cpp
++++ b/src/gpu/ganesh/d3d/GrD3DOpsRenderPass.cpp
+@@ -339,16 +339,17 @@ void GrD3DOpsRenderPass::onClearStencilClip(const GrScissorState& scissor, bool
+     fGpu->currentCommandList()->clearDepthStencilView(d3dStencil, stencilColor, &clearRect);
+ }
+ 
+-void GrD3DOpsRenderPass::inlineUpload(GrOpFlushState* state, GrDeferredTextureUploadFn& upload) {
++bool GrD3DOpsRenderPass::inlineUpload(GrOpFlushState* state, GrDeferredTextureUploadFn& upload) {
+     // If we ever start using copy command lists for doing uploads, then we'll need to make sure
+     // we submit our main command list before doing the copy here and then start a new main command
+     // list.
+-
+     fGpu->endRenderPass(fRenderTarget, fOrigin, fBounds);
+ 
+     // We pass in true here to signal that after the upload we need to set the upload texture's
+     // resource state back to D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE.
+     state->doUpload(upload, true);
++
++    return true;
+ }
+ 
+ void GrD3DOpsRenderPass::submit() {
+diff --git a/src/gpu/ganesh/d3d/GrD3DOpsRenderPass.h b/src/gpu/ganesh/d3d/GrD3DOpsRenderPass.h
+index 5da3d754e2..65db27bb78 100644
+--- a/src/gpu/ganesh/d3d/GrD3DOpsRenderPass.h
++++ b/src/gpu/ganesh/d3d/GrD3DOpsRenderPass.h
+@@ -22,7 +22,7 @@ public:
+ 
+     ~GrD3DOpsRenderPass() override;
+ 
+-    void inlineUpload(GrOpFlushState* state, GrDeferredTextureUploadFn& upload) override;
++    bool inlineUpload(GrOpFlushState* state, GrDeferredTextureUploadFn& upload) override;
+ 
+     void onExecuteDrawable(std::unique_ptr<SkDrawable::GpuDrawHandler>) override {}
+ 
+diff --git a/src/gpu/ganesh/geometry/GrAAConvexTessellator.cpp b/src/gpu/ganesh/geometry/GrAAConvexTessellator.cpp
+index e1f4cdc320..44b96011da 100644
+--- a/src/gpu/ganesh/geometry/GrAAConvexTessellator.cpp
++++ b/src/gpu/ganesh/geometry/GrAAConvexTessellator.cpp
+@@ -14,6 +14,7 @@
+ #include "include/private/base/SkAssert.h"
+ #include "include/private/base/SkFloatingPoint.h"
+ #include "include/private/base/SkTPin.h"
++#include "src/base/SkSafeMath.h"
+ #include "src/core/SkPathPriv.h"
+ #include "src/gpu/ganesh/geometry/GrPathUtils.h"
+ 
+@@ -404,6 +405,12 @@ bool GrAAConvexTessellator::extractFromPath(const SkMatrix& m, const SkPath& pat
+         return false;
+     }
+ 
++    SkSafeMath safe;
++    int indicesAllocation = safe.addInt(safe.mulInt(18, path.countPoints()), 6);
++    if (!safe.ok()) {
++        return false;
++    }
++
+     // Outer ring: 3*numPts
+     // Middle ring: numPts
+     // Presumptive inner ring: numPts
+@@ -411,7 +418,7 @@ bool GrAAConvexTessellator::extractFromPath(const SkMatrix& m, const SkPath& pat
+     // Outer ring: 12*numPts
+     // Middle ring: 0
+     // Presumptive inner ring: 6*numPts + 6
+-    fIndices.reserve(18*path.countPoints() + 6);
++    fIndices.reserve(indicesAllocation);
+ 
+     // Reset the accumulated error for all the future lineTo() calls when iterating over the path.
+     fAccumLinearError = 0.f;
+diff --git a/src/gpu/ganesh/geometry/GrAATriangulator.cpp b/src/gpu/ganesh/geometry/GrAATriangulator.cpp
+index 167d3809f5..0dfd8e10ef 100644
+--- a/src/gpu/ganesh/geometry/GrAATriangulator.cpp
++++ b/src/gpu/ganesh/geometry/GrAATriangulator.cpp
+@@ -82,8 +82,10 @@ void GrAATriangulator::makeEvent(SSEdge* e, EventList* events) const {
+     if (bisector1.intersect(bisector2, &p, &alpha)) {
+         TESS_LOG("found edge event for %g, %g (original %g -> %g), "
+                  "will collapse to %g,%g alpha %d\n",
+-                  prev->fID, next->fID, e->fEdge->fTop->fID, e->fEdge->fBottom->fID, p.fX, p.fY,
+-                  alpha);
++                  prev->fID, next->fID,
++                  e->fEdge && e->fEdge->fTop ? e->fEdge->fTop->fID : -1.0,
++                  e->fEdge && e->fEdge->fBottom ? e->fEdge->fBottom->fID : -1.0,
++                  p.fX, p.fY, alpha);
+         e->fEvent = fAlloc->make<Event>(e, p, alpha);
+         events->push(e->fEvent);
+     }
+@@ -236,7 +238,7 @@ void GrAATriangulator::simplifyBoundary(EdgeList* boundary, const Comparator& c)
+ }
+ 
+ void GrAATriangulator::connectSSEdge(Vertex* v, Vertex* dest, const Comparator& c) {
+-    if (v == dest) {
++    if (!v || !dest || v == dest) {
+         return;
+     }
+     TESS_LOG("ss_connecting vertex %g to vertex %g\n", v->fID, dest->fID);
+@@ -266,8 +268,10 @@ void GrAATriangulator::Event::apply(VertexList* mesh, const Comparator& c, Event
+     dest->fSynthetic = true;
+     SSVertex* ssv = triangulator->fAlloc->make<SSVertex>(dest);
+     TESS_LOG("collapsing %g, %g (original edge %g -> %g) to %g (%g, %g) alpha %d\n",
+-             prev->fID, next->fID, fEdge->fEdge->fTop->fID, fEdge->fEdge->fBottom->fID, dest->fID,
+-             fPoint.fX, fPoint.fY, fAlpha);
++             prev->fID, next->fID,
++             fEdge->fEdge && fEdge->fEdge->fTop ? fEdge->fEdge->fTop->fID : -1.0,
++             fEdge->fEdge && fEdge->fEdge->fBottom ? fEdge->fEdge->fBottom->fID : -1.0,
++             dest->fID, fPoint.fX, fPoint.fY, fAlpha);
+     fEdge->fEdge = nullptr;
+ 
+     triangulator->connectSSEdge(prev, dest, c);
+@@ -339,11 +343,13 @@ bool GrAATriangulator::collapseOverlapRegions(VertexList* mesh, const Comparator
+             }
+             if (leftOverlap && rightOverlap) {
+                 TESS_LOG("found interior overlap edge %g -> %g, disconnecting\n",
+-                         e->fTop->fID, e->fBottom->fID);
++                         e->fTop ? e->fTop->fID : -1.0,
++                         e->fBottom ? e->fBottom->fID : -1.0);
+                 e->disconnect();
+             } else if (leftOverlap || rightOverlap) {
+                 TESS_LOG("found overlap edge %g -> %g%s\n",
+-                         e->fTop->fID, e->fBottom->fID,
++                         e->fTop ? e->fTop->fID : -1.0,
++                         e->fBottom ? e->fBottom->fID : -1.0,
+                          isOuterBoundary ? ", is outer boundary" : "");
+                 Vertex* prevVertex = e->fWinding < 0 ? e->fBottom : e->fTop;
+                 Vertex* nextVertex = e->fWinding < 0 ? e->fTop : e->fBottom;
+@@ -577,6 +583,9 @@ void GrAATriangulator::strokeBoundary(EdgeList* boundary, VertexList* innerMesh,
+ 
+ void GrAATriangulator::extractBoundary(EdgeList* boundary, Edge* e) const {
+     TESS_LOG("\nextracting boundary\n");
++    if (!e || !e->hasTopAndBottom()) {
++        return;
++    }
+     bool down = this->applyFillType(e->fWinding);
+     Vertex* start = down ? e->fTop : e->fBottom;
+     do {
+@@ -606,7 +615,7 @@ void GrAATriangulator::extractBoundary(EdgeList* boundary, Edge* e) const {
+         }
+         e->disconnect();
+         e = next;
+-    } while (e && (down ? e->fTop : e->fBottom) != start);
++    } while (e && e->hasTopAndBottom() && (down ? e->fTop : e->fBottom) != start);
+ }
+ 
+ // Stage 5b: Extract boundaries from mesh, simplify and stroke them into a new mesh.
+diff --git a/src/gpu/ganesh/geometry/GrTriangulator.cpp b/src/gpu/ganesh/geometry/GrTriangulator.cpp
+index e42fd1d8b9..0f1dd1afa0 100644
+--- a/src/gpu/ganesh/geometry/GrTriangulator.cpp
++++ b/src/gpu/ganesh/geometry/GrTriangulator.cpp
+@@ -306,7 +306,9 @@ void GrTriangulator::EdgeList::insert(Edge* edge, Edge* prev, Edge* next) {
+ }
+ 
+ bool GrTriangulator::EdgeList::remove(Edge* edge) {
+-    TESS_LOG("removing edge %g -> %g\n", edge->fTop->fID, edge->fBottom->fID);
++    TESS_LOG("removing edge %g -> %g\n",
++             edge->fTop ? edge->fTop->fID : -1.0,
++             edge->fBottom ? edge->fBottom->fID : -1.0);
+     // SkASSERT(this->contains(edge));  // Leave this here for future debugging.
+     if (!this->contains(edge)) {
+         return false;
+@@ -655,7 +657,9 @@ Edge* GrTriangulator::makeEdge(Vertex* prev, Vertex* next, EdgeType type,
+ }
+ 
+ bool EdgeList::insert(Edge* edge, Edge* prev) {
+-    TESS_LOG("inserting edge %g -> %g\n", edge->fTop->fID, edge->fBottom->fID);
++    TESS_LOG("inserting edge %g -> %g\n",
++             edge->fTop ? edge->fTop->fID : -1.0,
++             edge->fBottom ? edge->fBottom->fID : -1.0);
+     // SkASSERT(!this->contains(edge));  // Leave this here for debugging.
+     if (this->contains(edge)) {
+         return false;
+@@ -668,7 +672,8 @@ bool EdgeList::insert(Edge* edge, Edge* prev) {
+ void GrTriangulator::FindEnclosingEdges(const Vertex& v,
+                                         const EdgeList& edges,
+                                         Edge** left, Edge**right) {
+-    if (v.fFirstEdgeAbove && v.fLastEdgeAbove) {
++    if (v.fFirstEdgeAbove && v.fLastEdgeAbove &&
++        v.fFirstEdgeAbove->hasTopAndBottom() && v.fLastEdgeAbove->hasTopAndBottom()) {
+         *left = v.fFirstEdgeAbove->fLeft;
+         *right = v.fLastEdgeAbove->fRight;
+         return;
+@@ -676,6 +681,9 @@ void GrTriangulator::FindEnclosingEdges(const Vertex& v,
+     Edge* next = nullptr;
+     Edge* prev;
+     for (prev = edges.fTail; prev != nullptr; prev = prev->fLeft) {
++        if (!prev->hasTopAndBottom()) {
++            continue;
++        }
+         if (prev->isLeftOf(v)) {
+             break;
+         }
+@@ -686,6 +694,7 @@ void GrTriangulator::FindEnclosingEdges(const Vertex& v,
+ }
+ 
+ void GrTriangulator::Edge::insertAbove(Vertex* v, const Comparator& c) {
++    SkASSERT(v && hasTopAndBottom());
+     if (fTop->fPoint == fBottom->fPoint ||
+         c.sweep_lt(fBottom->fPoint, fTop->fPoint)) {
+         return;
+@@ -704,6 +713,7 @@ void GrTriangulator::Edge::insertAbove(Vertex* v, const Comparator& c) {
+ }
+ 
+ void GrTriangulator::Edge::insertBelow(Vertex* v, const Comparator& c) {
++    SkASSERT(v && hasTopAndBottom());
+     if (fTop->fPoint == fBottom->fPoint ||
+         c.sweep_lt(fBottom->fPoint, fTop->fPoint)) {
+         return;
+@@ -722,17 +732,22 @@ void GrTriangulator::Edge::insertBelow(Vertex* v, const Comparator& c) {
+ }
+ 
+ static void remove_edge_above(Edge* edge) {
+-    SkASSERT(edge->fTop && edge->fBottom);
+-    TESS_LOG("removing edge (%g -> %g) above vertex %g\n", edge->fTop->fID, edge->fBottom->fID,
++    if (!edge || !edge->fBottom) {
++        return;
++    }
++    TESS_LOG("removing edge (%g -> %g) above vertex %g\n",
++             edge->fTop ? edge->fTop->fID : -1.0, edge->fBottom->fID,
+              edge->fBottom->fID);
+     list_remove<Edge, &Edge::fPrevEdgeAbove, &Edge::fNextEdgeAbove>(
+         edge, &edge->fBottom->fFirstEdgeAbove, &edge->fBottom->fLastEdgeAbove);
+ }
+ 
+ static void remove_edge_below(Edge* edge) {
+-    SkASSERT(edge->fTop && edge->fBottom);
++    if (!edge || !edge->fTop) {
++        return;
++    }
+     TESS_LOG("removing edge (%g -> %g) below vertex %g\n",
+-             edge->fTop->fID, edge->fBottom->fID, edge->fTop->fID);
++             edge->fTop->fID, edge->fBottom ? edge->fBottom->fID : -1.0, edge->fTop->fID);
+     list_remove<Edge, &Edge::fPrevEdgeBelow, &Edge::fNextEdgeBelow>(
+         edge, &edge->fTop->fFirstEdgeBelow, &edge->fTop->fLastEdgeBelow);
+ }
+@@ -760,6 +775,9 @@ static bool rewind(EdgeList* activeEdges, Vertex** current, Vertex* dst, const C
+             if (!e) {
+                 return false;
+             }
++            if (!e->hasTopAndBottom()) {
++                return false;
++            }
+             if (!activeEdges->insert(e, leftEdge)) {
+                 return false;
+             }
+@@ -786,7 +804,7 @@ static bool rewind_if_necessary(Edge* edge, EdgeList* activeEdges, Vertex** curr
+     if (!activeEdges || !current) {
+         return true;
+     }
+-    if (!edge) {
++    if (!edge || !edge->hasTopAndBottom()) {
+         return false;
+     }
+     Vertex* top = edge->fTop;
+@@ -846,6 +864,12 @@ static bool rewind_if_necessary(Edge* edge, EdgeList* activeEdges, Vertex** curr
+ 
+ bool GrTriangulator::setTop(Edge* edge, Vertex* v, EdgeList* activeEdges, Vertex** current,
+                             const Comparator& c) const {
++    if (!edge || !edge->hasTopAndBottom() || !v) {
++        if (edge && activeEdges) {
++            activeEdges->remove(edge);
++        }
++        return false;
++    }
+     remove_edge_below(edge);
+     if (fCollectBreadcrumbTriangles) {
+         fBreadcrumbList.append(fAlloc, edge->fTop->fPoint, edge->fBottom->fPoint, v->fPoint,
+@@ -862,6 +886,12 @@ bool GrTriangulator::setTop(Edge* edge, Vertex* v, EdgeList* activeEdges, Vertex
+ 
+ bool GrTriangulator::setBottom(Edge* edge, Vertex* v, EdgeList* activeEdges, Vertex** current,
+                                const Comparator& c) const {
++    if (!edge || !edge->hasTopAndBottom() || !v) {
++        if (edge && activeEdges) {
++            activeEdges->remove(edge);
++        }
++        return false;
++    }
+     remove_edge_above(edge);
+     if (fCollectBreadcrumbTriangles) {
+         fBreadcrumbList.append(fAlloc, edge->fTop->fPoint, edge->fBottom->fPoint, v->fPoint,
+@@ -896,6 +926,18 @@ bool GrTriangulator::mergeEdgesAbove(Edge* edge, Edge* other, EdgeList* activeEd
+     if (!edge || !other) {
+         return false;
+     }
++    if (!edge->hasTopAndBottom()) {
++        if (activeEdges) {
++            activeEdges->remove(edge);
++        }
++        return false;
++    }
++    if (!other->hasTopAndBottom()) {
++        if (activeEdges) {
++            activeEdges->remove(other);
++        }
++        return false;
++    }
+     if (coincident(edge->fTop->fPoint, other->fTop->fPoint)) {
+         TESS_LOG("merging coincident above edges (%g, %g) -> (%g, %g)\n",
+                  edge->fTop->fPoint.fX, edge->fTop->fPoint.fY,
+@@ -935,6 +977,18 @@ bool GrTriangulator::mergeEdgesBelow(Edge* edge, Edge* other, EdgeList* activeEd
+     if (!edge || !other) {
+         return false;
+     }
++    if (!edge->hasTopAndBottom()) {
++        if (activeEdges) {
++            activeEdges->remove(edge);
++        }
++        return false;
++    }
++    if (!other->hasTopAndBottom()) {
++        if (activeEdges) {
++            activeEdges->remove(other);
++        }
++        return false;
++    }
+     if (coincident(edge->fBottom->fPoint, other->fBottom->fPoint)) {
+         TESS_LOG("merging coincident below edges (%g, %g) -> (%g, %g)\n",
+                  edge->fTop->fPoint.fX, edge->fTop->fPoint.fY,
+@@ -969,7 +1023,7 @@ bool GrTriangulator::mergeEdgesBelow(Edge* edge, Edge* other, EdgeList* activeEd
+ }
+ 
+ static bool top_collinear(Edge* left, Edge* right) {
+-    if (!left || !right) {
++    if (!left || !right || !left->hasTopAndBottom() || !right->hasTopAndBottom()) {
+         return false;
+     }
+     return left->fTop->fPoint == right->fTop->fPoint ||
+@@ -977,7 +1031,7 @@ static bool top_collinear(Edge* left, Edge* right) {
+ }
+ 
+ static bool bottom_collinear(Edge* left, Edge* right) {
+-    if (!left || !right) {
++    if (!left || !right || !left->hasTopAndBottom() || !right->hasTopAndBottom()) {
+         return false;
+     }
+     return left->fBottom->fPoint == right->fBottom->fPoint ||
+@@ -989,11 +1043,23 @@ static constexpr int kMaxMergeCollinearCalls = 64;
+ 
+ bool GrTriangulator::mergeCollinearEdges(Edge* edge, EdgeList* activeEdges, Vertex** current,
+                                          const Comparator& c) const {
++    if (!edge || !edge->hasTopAndBottom()) {
++        if (edge && activeEdges) {
++            activeEdges->remove(edge);
++        }
++        return false;
++    }
+     // Stack is unreasonably deep
+     if (++fMergeCollinearStackCount > kMaxMergeCollinearCalls) {
+         return false;
+     }
+     for (;;) {
++        if (!edge->hasTopAndBottom()) {
++            if (activeEdges) {
++                activeEdges->remove(edge);
++            }
++            return false;
++        }
+         if (top_collinear(edge->fPrevEdgeAbove, edge)) {
+             if (!this->mergeEdgesAbove(edge->fPrevEdgeAbove, edge, activeEdges, current, c)) {
+                 return false;
+@@ -1023,7 +1089,7 @@ bool GrTriangulator::mergeCollinearEdges(Edge* edge, EdgeList* activeEdges, Vert
+ 
+ GrTriangulator::BoolFail GrTriangulator::splitEdge(
+         Edge* edge, Vertex* v, EdgeList* activeEdges, Vertex** current, const Comparator& c) {
+-    if (!edge->fTop || !edge->fBottom || v == edge->fTop || v == edge->fBottom) {
++    if (!edge || !edge->hasTopAndBottom() || !v || v == edge->fTop || v == edge->fBottom) {
+         return BoolFail::kFalse;
+     }
+     TESS_LOG("splitting edge (%g -> %g) at vertex %g (%g, %g)\n",
+@@ -1073,7 +1139,7 @@ GrTriangulator::BoolFail GrTriangulator::splitEdge(
+ 
+ GrTriangulator::BoolFail GrTriangulator::intersectEdgePair(
+         Edge* left, Edge* right, EdgeList* activeEdges, Vertex** current, const Comparator& c) {
+-    if (!left->fTop || !left->fBottom || !right->fTop || !right->fBottom) {
++    if (!left || !right || !left->hasTopAndBottom() || !right->hasTopAndBottom()) {
+         return BoolFail::kFalse;
+     }
+     if (left->fTop == right->fTop || left->fBottom == right->fBottom) {
+@@ -1131,12 +1197,16 @@ Edge* GrTriangulator::makeConnectingEdge(Vertex* prev, Vertex* next, EdgeType ty
+     edge->insertAbove(edge->fBottom, c);
+     edge->fWinding *= windingScale;
+     fMergeCollinearStackCount = 0;
+-    this->mergeCollinearEdges(edge, nullptr, nullptr, c);
++    if (!this->mergeCollinearEdges(edge, nullptr, nullptr, c) || !edge->hasTopAndBottom()) {
++        edge->disconnect();
++        return nullptr;
++    }
+     return edge;
+ }
+ 
+ void GrTriangulator::mergeVertices(Vertex* src, Vertex* dst, VertexList* mesh,
+                                    const Comparator& c) const {
++    SkASSERT(src && dst && src != dst);
+     TESS_LOG("found coincident verts at %g, %g; merging %g into %g\n",
+              src->fPoint.fX, src->fPoint.fY, src->fID, dst->fID);
+     dst->fAlpha = std::max(src->fAlpha, dst->fAlpha);
+@@ -1147,10 +1217,22 @@ void GrTriangulator::mergeVertices(Vertex* src, Vertex* dst, VertexList* mesh,
+     // so we need to clear the stack count here.
+     while (Edge* edge = src->fFirstEdgeAbove) {
+         fMergeCollinearStackCount = 0;
++        if (!edge->hasTopAndBottom()) {
++            list_remove<Edge, &Edge::fPrevEdgeAbove, &Edge::fNextEdgeAbove>(
++                edge, &src->fFirstEdgeAbove, &src->fLastEdgeAbove);
++            remove_edge_below(edge);
++            continue;
++        }
+         std::ignore = this->setBottom(edge, dst, nullptr, nullptr, c);
+     }
+     while (Edge* edge = src->fFirstEdgeBelow) {
+         fMergeCollinearStackCount = 0;
++        if (!edge->hasTopAndBottom()) {
++            list_remove<Edge, &Edge::fPrevEdgeBelow, &Edge::fNextEdgeBelow>(
++                edge, &src->fFirstEdgeBelow, &src->fLastEdgeBelow);
++            remove_edge_above(edge);
++            continue;
++        }
+         std::ignore = this->setTop(edge, dst, nullptr, nullptr, c);
+     }
+     mesh->remove(src);
+@@ -1209,6 +1291,9 @@ static SkPoint clamp(SkPoint p, SkPoint min, SkPoint max, const Comparator& c) {
+ 
+ void GrTriangulator::computeBisector(Edge* edge1, Edge* edge2, Vertex* v) const {
+     SkASSERT(fEmitCoverage);  // Edge-AA only!
++    if (!edge1 || !edge2 || !v || !edge1->hasTopAndBottom() || !edge2->hasTopAndBottom()) {
++        return;
++    }
+     Line line1 = edge1->fLine;
+     Line line2 = edge2->fLine;
+     line1.normalize();
+@@ -1432,10 +1517,16 @@ void VertexList::dump() const {
+             TESS_LOG(", null partner\n");
+         }
+         for (Edge* e = v->fFirstEdgeAbove; e; e = e->fNextEdgeAbove) {
+-            TESS_LOG("  edge %g -> %g, winding %d\n", e->fTop->fID, e->fBottom->fID, e->fWinding);
++            TESS_LOG("  edge %g -> %g, winding %d\n",
++                     e->fTop ? e->fTop->fID : -1.0,
++                     e->fBottom ? e->fBottom->fID : -1.0,
++                     e->fWinding);
+         }
+         for (Edge* e = v->fFirstEdgeBelow; e; e = e->fNextEdgeBelow) {
+-            TESS_LOG("  edge %g -> %g, winding %d\n", e->fTop->fID, e->fBottom->fID, e->fWinding);
++            TESS_LOG("  edge %g -> %g, winding %d\n",
++                     e->fTop ? e->fTop->fID : -1.0,
++                     e->fBottom ? e->fBottom->fID : -1.0,
++                     e->fWinding);
+         }
+     }
+ }
+@@ -1573,6 +1664,9 @@ GrTriangulator::SimplifyResult GrTriangulator::simplify(VertexList* mesh,
+         }
+         Edge* leftEdge = leftEnclosingEdge;
+         for (Edge* e = v->fFirstEdgeBelow; e; e = e->fNextEdgeBelow) {
++            if (!e || !e->hasTopAndBottom()) {
++                return SimplifyResult::kFailed;
++            }
+             activeEdges.insert(e, leftEdge);
+             leftEdge = e;
+         }
+@@ -1610,14 +1704,16 @@ std::tuple<Poly*, bool> GrTriangulator::tessellate(const VertexList& vertices, c
+         TESS_LOG("edges above:\n");
+         for (Edge* e = v->fFirstEdgeAbove; e; e = e->fNextEdgeAbove) {
+             TESS_LOG("%g -> %g, lpoly %d, rpoly %d\n",
+-                     e->fTop->fID, e->fBottom->fID,
++                     e->fTop ? e->fTop->fID : -1.0,
++                     e->fBottom ? e->fBottom->fID : -1.0,
+                      e->fLeftPoly ? e->fLeftPoly->fID : -1,
+                      e->fRightPoly ? e->fRightPoly->fID : -1);
+         }
+         TESS_LOG("edges below:\n");
+         for (Edge* e = v->fFirstEdgeBelow; e; e = e->fNextEdgeBelow) {
+             TESS_LOG("%g -> %g, lpoly %d, rpoly %d\n",
+-                     e->fTop->fID, e->fBottom->fID,
++                     e->fTop ? e->fTop->fID : -1.0,
++                     e->fBottom ? e->fBottom->fID : -1.0,
+                      e->fLeftPoly ? e->fLeftPoly->fID : -1,
+                      e->fRightPoly ? e->fRightPoly->fID : -1);
+         }
+@@ -1687,7 +1783,8 @@ std::tuple<Poly*, bool> GrTriangulator::tessellate(const VertexList& vertices, c
+         TESS_LOG("\nactive edges:\n");
+         for (Edge* e = activeEdges.fHead; e != nullptr; e = e->fRight) {
+             TESS_LOG("%g -> %g, lpoly %d, rpoly %d\n",
+-                     e->fTop->fID, e->fBottom->fID,
++                     e->fTop ? e->fTop->fID : -1.0,
++                     e->fBottom ? e->fBottom->fID : -1.0,
+                      e->fLeftPoly ? e->fLeftPoly->fID : -1,
+                      e->fRightPoly ? e->fRightPoly->fID : -1);
+         }
+@@ -1800,7 +1897,8 @@ static int get_contour_count(const SkPath& path, SkScalar tolerance) {
+     return contourCnt;
+ }
+ 
+-std::tuple<Poly*, bool> GrTriangulator::pathToPolys(float tolerance, const SkRect& clipBounds, bool* isLinear) {
++std::tuple<Poly*, bool> GrTriangulator::pathToPolys(float tolerance, const SkRect& clipBounds,
++                                                    bool* isLinear) {
+     int contourCnt = get_contour_count(fPath, tolerance);
+     if (contourCnt <= 0) {
+         *isLinear = true;
+diff --git a/src/gpu/ganesh/geometry/GrTriangulator.h b/src/gpu/ganesh/geometry/GrTriangulator.h
+index c14a2e01a7..6ac5eb498a 100644
+--- a/src/gpu/ganesh/geometry/GrTriangulator.h
++++ b/src/gpu/ganesh/geometry/GrTriangulator.h
+@@ -359,7 +359,9 @@ struct GrTriangulator::VertexList {
+ // A line equation in implicit form. fA * x + fB * y + fC = 0, for all points (x, y) on the line.
+ struct GrTriangulator::Line {
+     Line(double a, double b, double c) : fA(a), fB(b), fC(c) {}
+-    Line(Vertex* p, Vertex* q) : Line(p->fPoint, q->fPoint) {}
++    Line(Vertex* p, Vertex* q)
++        : Line(p ? p->fPoint : SkPoint{0.0f, 0.0f},
++               q ? q->fPoint : SkPoint{0.0f, 0.0f}) {}
+     Line(const SkPoint& p, const SkPoint& q)
+         : fA(static_cast<double>(q.fY) - p.fY)      // a = dY
+         , fB(static_cast<double>(p.fX) - q.fX)      // b = -dX
+@@ -451,12 +453,19 @@ struct GrTriangulator::Edge {
+         // Coerce points coincident with the vertices to have dist = 0, since converting from
+         // a double intersection point back to float storage might construct a point that's no
+         // longer on the ideal line.
+-        return (p == fTop->fPoint || p == fBottom->fPoint) ? 0.0 : fLine.dist(p);
++        if ((fTop && p == fTop->fPoint) || (fBottom && p == fBottom->fPoint)) {
++            return 0.0;
++        }
++        return fLine.dist(p);
+     }
+ 
+     bool isRightOf(const Vertex& v) const { return this->dist(v.fPoint) < 0.0; }
+     bool isLeftOf(const Vertex& v) const { return this->dist(v.fPoint)  > 0.0; }
+-    void recompute() { fLine = Line(fTop, fBottom); }
++    void recompute() {
++        // Should have bailed in setTop/Bottom if this wasn't true.
++        SkASSERT(hasTopAndBottom());
++        fLine = Line(fTop, fBottom);
++    }
+     void insertAbove(Vertex*, const Comparator&);
+     void insertBelow(Vertex*, const Comparator&);
+     void disconnect();
+diff --git a/src/gpu/ganesh/gl/GrGLOpsRenderPass.h b/src/gpu/ganesh/gl/GrGLOpsRenderPass.h
+index c1367130e9..11642e5205 100644
+--- a/src/gpu/ganesh/gl/GrGLOpsRenderPass.h
++++ b/src/gpu/ganesh/gl/GrGLOpsRenderPass.h
+@@ -42,8 +42,9 @@ class GrGLOpsRenderPass : public GrOpsRenderPass {
+ public:
+     GrGLOpsRenderPass(GrGLGpu* gpu) : fGpu(gpu) {}
+ 
+-    void inlineUpload(GrOpFlushState* state, GrDeferredTextureUploadFn& upload) override {
++    bool inlineUpload(GrOpFlushState* state, GrDeferredTextureUploadFn& upload) override {
+         state->doUpload(upload);
++        return true;
+     }
+ 
+     void set(GrRenderTarget*, bool useMSAASurface, const SkIRect& contentBounds, GrSurfaceOrigin,
+diff --git a/src/gpu/ganesh/mock/GrMockOpsRenderPass.h b/src/gpu/ganesh/mock/GrMockOpsRenderPass.h
+index c4ca146763..f40c581410 100644
+--- a/src/gpu/ganesh/mock/GrMockOpsRenderPass.h
++++ b/src/gpu/ganesh/mock/GrMockOpsRenderPass.h
+@@ -42,7 +42,7 @@ public:
+     }
+ 
+     GrGpu* gpu() override { return fGpu; }
+-    void inlineUpload(GrOpFlushState*, GrDeferredTextureUploadFn&) override {}
++    bool inlineUpload(GrOpFlushState*, GrDeferredTextureUploadFn&) override { return true; }
+ 
+     int numDraws() const { return fNumDraws; }
+ 
+diff --git a/src/gpu/ganesh/mtl/GrMtlOpsRenderPass.h b/src/gpu/ganesh/mtl/GrMtlOpsRenderPass.h
+index 4b27579879..73f5ef4864 100644
+--- a/src/gpu/ganesh/mtl/GrMtlOpsRenderPass.h
++++ b/src/gpu/ganesh/mtl/GrMtlOpsRenderPass.h
+@@ -31,7 +31,7 @@ public:
+ 
+     void initRenderState(GrMtlRenderCommandEncoder*);
+ 
+-    void inlineUpload(GrOpFlushState* state, GrDeferredTextureUploadFn& upload) override;
++    bool inlineUpload(GrOpFlushState* state, GrDeferredTextureUploadFn& upload) override;
+     void submit();
+ 
+ private:
+diff --git a/src/gpu/ganesh/mtl/GrMtlOpsRenderPass.mm b/src/gpu/ganesh/mtl/GrMtlOpsRenderPass.mm
+index 3bf4195694..2460fd577f 100644
+--- a/src/gpu/ganesh/mtl/GrMtlOpsRenderPass.mm
++++ b/src/gpu/ganesh/mtl/GrMtlOpsRenderPass.mm
+@@ -186,7 +186,7 @@ void GrMtlOpsRenderPass::onClearStencilClip(const GrScissorState& scissor, bool
+     }
+ }
+ 
+-void GrMtlOpsRenderPass::inlineUpload(GrOpFlushState* state, GrDeferredTextureUploadFn& upload) {
++bool GrMtlOpsRenderPass::inlineUpload(GrOpFlushState* state, GrDeferredTextureUploadFn& upload) {
+     state->doUpload(upload);
+ 
+     // If the previous renderCommandEncoder did a resolve without an MSAA store
+@@ -197,6 +197,8 @@ void GrMtlOpsRenderPass::inlineUpload(GrOpFlushState* state, GrDeferredTextureUp
+         // create a new encoder at this point, though maybe not necessary.
+         this->setupRenderCommandEncoder(nullptr);
+     }
++
++    return true;
+ }
+ 
+ void GrMtlOpsRenderPass::initRenderState(GrMtlRenderCommandEncoder* encoder) {
+diff --git a/src/gpu/ganesh/ops/AAHairLinePathRenderer.cpp b/src/gpu/ganesh/ops/AAHairLinePathRenderer.cpp
+index c0413ed170..de3f01f890 100644
+--- a/src/gpu/ganesh/ops/AAHairLinePathRenderer.cpp
++++ b/src/gpu/ganesh/ops/AAHairLinePathRenderer.cpp
+@@ -681,6 +681,14 @@ void set_conic_coeffs(const SkPoint p[3],
+     }
+ }
+ 
++static void backfill_degenerate_bezier(BezierVertex** vert) {
++    memset(*vert, 0, kQuadNumVertices * sizeof(BezierVertex));
++    for (int i = 0; i < kQuadNumVertices; ++i) {
++        (*vert)[i].fPos.set(SK_ScalarMax, SK_ScalarMax);
++    }
++    *vert += kQuadNumVertices;
++}
++
+ void add_conics(const SkPoint p[3],
+                 const SkScalar weight,
+                 const SkMatrix* toDevice,
+@@ -689,6 +697,8 @@ void add_conics(const SkPoint p[3],
+     if (bloat_quad(p, toDevice, toSrc, *vert)) {
+         set_conic_coeffs(p, *vert, weight);
+         *vert += kQuadNumVertices;
++    } else {
++        backfill_degenerate_bezier(vert);
+     }
+ }
+ 
+@@ -720,6 +730,8 @@ void add_quads(const SkPoint p[3],
+             set_uv_quad(choppedQuadPts, outVerts);
+             memcpy(*vert, outVerts, kQuadNumVertices * sizeof(BezierVertex));
+             *vert += kQuadNumVertices;
++        } else {
++            backfill_degenerate_bezier(vert);
+         }
+         --stepCount;
+     }
+@@ -729,6 +741,8 @@ void add_quads(const SkPoint p[3],
+         set_uv_quad(&choppedQuadPts[2], outVerts);
+         memcpy(*vert, outVerts, kQuadNumVertices * sizeof(BezierVertex));
+         *vert += kQuadNumVertices;
++    } else {
++        backfill_degenerate_bezier(vert);
+     }
+ }
+ 
+diff --git a/src/gpu/ganesh/ops/AtlasTextOp.cpp b/src/gpu/ganesh/ops/AtlasTextOp.cpp
+index 26d10a4b35..d335480109 100644
+--- a/src/gpu/ganesh/ops/AtlasTextOp.cpp
++++ b/src/gpu/ganesh/ops/AtlasTextOp.cpp
+@@ -52,6 +52,7 @@
+ 
+ #include <algorithm>
+ #include <functional>
++#include <limits>
+ #include <new>
+ #include <tuple>
+ #include <utility>
+@@ -490,8 +491,12 @@ void AtlasTextOp::onPrepareDraws(GrMeshDrawTarget* target) {
+     } else
+ #endif
+     {
+-        auto filter = fNeedsGlyphTransform ? GrSamplerState::Filter::kLinear
+-                                           : GrSamplerState::Filter::kNearest;
++        // Only use linear padding if the glyphs were also padded for it. If we somehow get a direct
++        // subrun with a corrupted transform, we should still use nearest neighbor since it was
++        // packed tightly.
++        const bool hasGlyphPadding = fHead->fSubRun.glyphSrcPadding() > 0;
++        auto filter = fNeedsGlyphTransform && hasGlyphPadding ? GrSamplerState::Filter::kLinear
++                                                              : GrSamplerState::Filter::kNearest;
+         // Bitmap text uses a single color, combineIfPossible ensures all geometries have the same
+         // color, so we can use the first's without worry.
+         flushInfo.fGeometryProcessor = GrBitmapTextGeoProc::Make(
+@@ -646,8 +651,9 @@ void AtlasTextOp::createDrawForGeneratedGlyphs(GrMeshDrawTarget* target,
+         } else
+ #endif
+         {
+-            auto filter = fNeedsGlyphTransform ? GrSamplerState::Filter::kLinear
+-                                               : GrSamplerState::Filter::kNearest;
++            const bool hasGlyphPadding = fHead->fSubRun.glyphSrcPadding() > 0;
++            auto filter = fNeedsGlyphTransform && hasGlyphPadding
++                    ? GrSamplerState::Filter::kLinear : GrSamplerState::Filter::kNearest;
+             reinterpret_cast<GrBitmapTextGeoProc*>(gp)->addNewViews(views, numActiveViews, filter);
+         }
+     }
+@@ -676,6 +682,12 @@ GrOp::CombineResult AtlasTextOp::onCombineIfPossible(GrOp* t, SkArenaAlloc*, con
+         return CombineResult::kCannotCombine;
+     }
+ 
++    // We use the same filter for every Geometry that is combined, but the filter choice only looks
++    // at the head's src padding, so we can only combine if we are consistent with that.
++    if (fHead->fSubRun.glyphSrcPadding() != that->fHead->fSubRun.glyphSrcPadding()) {
++        return CombineResult::kCannotCombine;
++    }
++
+     if (fProcessors != that->fProcessors) {
+         return CombineResult::kCannotCombine;
+     }
+@@ -706,6 +718,10 @@ GrOp::CombineResult AtlasTextOp::onCombineIfPossible(GrOp* t, SkArenaAlloc*, con
+         }
+     }
+ 
++    if (std::numeric_limits<int>::max() - fNumGlyphs < that->fNumGlyphs) {
++        return CombineResult::kCannotCombine;
++    }
++
+     fNumGlyphs += that->fNumGlyphs;
+ 
+     // After concat, that's geometry list is emptied so it will not unref the blobs when destructed
+@@ -756,5 +772,3 @@ GrGeometryProcessor* AtlasTextOp::setupDfProcessor(SkArenaAlloc* arena,
+ #endif // !defined(SK_DISABLE_SDF_TEXT)
+ 
+ } // namespace skgpu::ganesh
+-
+-
+diff --git a/src/gpu/ganesh/ops/SmallPathAtlasMgr.cpp b/src/gpu/ganesh/ops/SmallPathAtlasMgr.cpp
+index 8198acd6c1..6fe8332d60 100644
+--- a/src/gpu/ganesh/ops/SmallPathAtlasMgr.cpp
++++ b/src/gpu/ganesh/ops/SmallPathAtlasMgr.cpp
+@@ -11,10 +11,12 @@
+ #include "include/gpu/GpuTypes.h"
+ #include "include/gpu/ganesh/GrBackendSurface.h"
+ #include "include/gpu/ganesh/GrTypes.h"
++#include "include/private/SkIDChangeListener.h"
+ #include "include/private/base/SkTo.h"
+ #include "include/private/gpu/ganesh/GrTypesPriv.h"
+ #include "src/gpu/MaskFormat.h"
+ #include "src/gpu/ganesh/GrCaps.h"
++#include "src/gpu/ganesh/geometry/GrStyledShape.h"
+ #include "src/gpu/ganesh/ops/SmallPathShapeData.h"
+ 
+ #include <cstddef>
+@@ -86,11 +88,19 @@ void SmallPathAtlasMgr::deleteCacheEntry(SmallPathShapeData* shapeData) {
+     delete shapeData;
+ }
+ 
+-SmallPathShapeData* SmallPathAtlasMgr::findOrCreate(const SmallPathShapeDataKey& key) {
++SmallPathShapeData* SmallPathAtlasMgr::findOrCreate(const SmallPathShapeDataKey& key,
++                                                    const GrStyledShape& shape) {
+     auto shapeData = fShapeCache.find(key);
++
++    if (shapeData && shapeData->fIDChangeListener->hasChanged()) {
++        this->deleteCacheEntry(shapeData);
++        shapeData = nullptr;
++    }
++
+     if (!shapeData) {
+         // TODO: move the key into the ctor
+         shapeData = new SmallPathShapeData(key);
++        shape.addGenIDChangeListener(shapeData->fIDChangeListener);
+         fShapeCache.add(shapeData);
+         fShapeList.addToTail(shapeData);
+ #ifdef DF_PATH_TRACKING
+@@ -108,7 +118,7 @@ SmallPathShapeData* SmallPathAtlasMgr::findOrCreate(const GrStyledShape& shape,
+     SmallPathShapeDataKey key(shape, desiredDimension);
+ 
+     // TODO: move the key into 'findOrCreate'
+-    return this->findOrCreate(key);
++    return this->findOrCreate(key, shape);
+ }
+ 
+ SmallPathShapeData* SmallPathAtlasMgr::findOrCreate(const GrStyledShape& shape,
+@@ -116,7 +126,7 @@ SmallPathShapeData* SmallPathAtlasMgr::findOrCreate(const GrStyledShape& shape,
+     SmallPathShapeDataKey key(shape, ctm);
+ 
+     // TODO: move the key into 'findOrCreate'
+-    return this->findOrCreate(key);
++    return this->findOrCreate(key, shape);
+ }
+ 
+ GrDrawOpAtlas::ErrorCode SmallPathAtlasMgr::addToAtlas(GrResourceProvider* resourceProvider,
+diff --git a/src/gpu/ganesh/ops/SmallPathAtlasMgr.h b/src/gpu/ganesh/ops/SmallPathAtlasMgr.h
+index 396aa1463f..ce956cd681 100644
+--- a/src/gpu/ganesh/ops/SmallPathAtlasMgr.h
++++ b/src/gpu/ganesh/ops/SmallPathAtlasMgr.h
+@@ -93,7 +93,7 @@ public:
+     void deleteCacheEntry(SmallPathShapeData*);
+ 
+ private:
+-    SmallPathShapeData* findOrCreate(const SmallPathShapeDataKey&);
++    SmallPathShapeData* findOrCreate(const SmallPathShapeDataKey&, const GrStyledShape&);
+ 
+     void evict(GrPlotLocator) override;
+ 
+diff --git a/src/gpu/ganesh/ops/SmallPathRenderer.cpp b/src/gpu/ganesh/ops/SmallPathRenderer.cpp
+index 3b13634cf5..e35595aad5 100644
+--- a/src/gpu/ganesh/ops/SmallPathRenderer.cpp
++++ b/src/gpu/ganesh/ops/SmallPathRenderer.cpp
+@@ -734,11 +734,24 @@ PathRenderer::CanDrawPath SmallPathRenderer::onCanDrawPath(const CanDrawPathArgs
+         return CanDrawPath::kNo;
+     }
+ 
++    const SkRect bounds = args.fShape->styledBounds();
++
+     SkScalar scaleFactors[2] = { 1, 1 };
+-    // TODO: handle perspective distortion
+-    if (!args.fViewMatrix->hasPerspective() && !args.fViewMatrix->getMinMaxScales(scaleFactors)) {
+-        return CanDrawPath::kNo;
++    if (args.fViewMatrix->hasPerspective()) {
++        if (bounds.isEmpty()) {
++            return CanDrawPath::kNo;
++        }
++        const SkRect xformedBounds = args.fViewMatrix->mapRect(bounds);
++        const float sx = xformedBounds.width()  / bounds.width(),
++                    sy = xformedBounds.height() / bounds.height();
++        scaleFactors[0] = std::min(sx, sy);
++        scaleFactors[1] = std::max(sx, sy);
++    } else {
++        if (!args.fViewMatrix->getMinMaxScales(scaleFactors)) {
++            return CanDrawPath::kNo;
++        }
+     }
++
+     // For affine transformations, too much shear can produce artifacts.
+     if (!scaleFactors[0] || scaleFactors[1]/scaleFactors[0] > 4) {
+         return CanDrawPath::kNo;
+@@ -746,7 +759,6 @@ PathRenderer::CanDrawPath SmallPathRenderer::onCanDrawPath(const CanDrawPathArgs
+     // Only support paths with bounds within kMaxDim by kMaxDim,
+     // scaled to have bounds within kMaxSize by kMaxSize.
+     // The goal is to accelerate rendering of lots of small paths that may be scaling.
+-    SkRect bounds = args.fShape->styledBounds();
+     SkScalar minDim = std::min(bounds.width(), bounds.height());
+     SkScalar maxDim = std::max(bounds.width(), bounds.height());
+     SkScalar minSize = minDim * SkScalarAbs(scaleFactors[0]);
+diff --git a/src/gpu/ganesh/ops/SmallPathShapeData.cpp b/src/gpu/ganesh/ops/SmallPathShapeData.cpp
+index 9e9f494dbb..f90760a495 100644
+--- a/src/gpu/ganesh/ops/SmallPathShapeData.cpp
++++ b/src/gpu/ganesh/ops/SmallPathShapeData.cpp
+@@ -24,9 +24,10 @@ SmallPathShapeDataKey::SmallPathShapeDataKey(const GrStyledShape& shape, uint32_
+     SkASSERT(shape.style().isSimpleFill());
+     SkASSERT(shape.hasUnstyledKey());
+     int shapeKeySize = shape.unstyledKeySize();
+-    fKey.reset(1 + shapeKeySize);
+-    fKey[0] = dim;
+-    shape.writeUnstyledKey(&fKey[1]);
++    fKey.reset(2 + shapeKeySize);
++    fKey[0] = static_cast<uint32_t>(Type::kSDF);
++    fKey[1] = dim;
++    shape.writeUnstyledKey(&fKey[2]);
+ }
+ 
+ SmallPathShapeDataKey::SmallPathShapeDataKey(const GrStyledShape& shape, const SkMatrix& ctm) {
+@@ -47,13 +48,14 @@ SmallPathShapeDataKey::SmallPathShapeDataKey(const GrStyledShape& shape, const S
+     SkFixed fracX = SkScalarToFixed(tx) & 0x0000FF00;
+     SkFixed fracY = SkScalarToFixed(ty) & 0x0000FF00;
+     int shapeKeySize = shape.unstyledKeySize();
+-    fKey.reset(5 + shapeKeySize);
+-    fKey[0] = SkFloat2Bits(sx);
+-    fKey[1] = SkFloat2Bits(sy);
+-    fKey[2] = SkFloat2Bits(kx);
+-    fKey[3] = SkFloat2Bits(ky);
+-    fKey[4] = fracX | (fracY >> 8);
+-    shape.writeUnstyledKey(&fKey[5]);
++    fKey.reset(6 + shapeKeySize);
++    fKey[0] = static_cast<uint32_t>(Type::kBitmap);
++    fKey[1] = SkFloat2Bits(sx);
++    fKey[2] = SkFloat2Bits(sy);
++    fKey[3] = SkFloat2Bits(kx);
++    fKey[4] = SkFloat2Bits(ky);
++    fKey[5] = fracX | (fracY >> 8);
++    shape.writeUnstyledKey(&fKey[6]);
+ }
+ 
+ }  // namespace skgpu::ganesh
+diff --git a/src/gpu/ganesh/ops/SmallPathShapeData.h b/src/gpu/ganesh/ops/SmallPathShapeData.h
+index 86da981689..f54c8c9bd8 100644
+--- a/src/gpu/ganesh/ops/SmallPathShapeData.h
++++ b/src/gpu/ganesh/ops/SmallPathShapeData.h
+@@ -12,6 +12,7 @@
+ #if !defined(SK_ENABLE_OPTIMIZE_SIZE)
+ 
+ #include "include/core/SkRect.h"
++#include "include/private/SkIDChangeListener.h"
+ #include "include/private/base/SkTemplates.h"
+ #include "src/base/SkTInternalLList.h"
+ #include "src/core/SkChecksum.h"
+@@ -25,8 +26,25 @@ class SkMatrix;
+ 
+ namespace skgpu::ganesh {
+ 
++class SmallPathIDChangeListener : public SkIDChangeListener {
++public:
++    SmallPathIDChangeListener() : fHasChanged(false) {}
++
++    bool hasChanged() const { return fHasChanged.load(std::memory_order_relaxed); }
++
++    void changed() override { fHasChanged.store(true, std::memory_order_relaxed); }
++
++private:
++    std::atomic<bool> fHasChanged;
++};
++
+ class SmallPathShapeDataKey {
+ public:
++    enum class Type : uint32_t {
++        kSDF = 0,
++        kBitmap = 1,
++    };
++
+     // TODO: add a move variant
+     SmallPathShapeDataKey(const SmallPathShapeDataKey& that) {
+         fKey.reset(that.fKey.count());
+@@ -50,15 +68,17 @@ public:
+     const uint32_t* data() const { return fKey.get(); }
+ 
+ private:
+-    // The key is composed of the GrStyledShape's key, and either the dimensions of the DF
+-    // generated for the path (32x32 max, 64x64 max, 128x128 max) if an SDF image or
+-    // the matrix for the path with only fractional translation.
+-    skia_private::AutoSTArray<24, uint32_t> fKey;
++    // The key is composed of the domain tag (kSDF or KBitmap), GrStyledShape's key, and either the
++    // dimensions of the DF generated for the path (32x32 max, 64x64 max, 128x128 max) if an SDF
++    // image or the matrix for the path with only fractional translation.
++    skia_private::AutoSTArray<25, uint32_t> fKey;
+ };
+ 
+ class SmallPathShapeData {
+ public:
+-    SmallPathShapeData(const SmallPathShapeDataKey& key) : fKey(key) {}
++    SmallPathShapeData(const SmallPathShapeDataKey& key)
++            : fKey(key), fIDChangeListener(sk_make_sp<SmallPathIDChangeListener>()) {}
++    ~SmallPathShapeData() { fIDChangeListener->markShouldDeregister(); }
+ 
+     const SmallPathShapeDataKey fKey;
+     SkRect                      fBounds;
+@@ -73,6 +93,8 @@ public:
+     static inline uint32_t Hash(const SmallPathShapeDataKey& key) {
+         return SkChecksum::Hash32(key.data(), sizeof(uint32_t) * key.count32());
+     }
++
++    sk_sp<SmallPathIDChangeListener> fIDChangeListener;
+ };
+ 
+ }  // namespace skgpu::ganesh
+diff --git a/src/gpu/ganesh/ops/StrokeTessellateOp.cpp b/src/gpu/ganesh/ops/StrokeTessellateOp.cpp
+index 678ffc722d..800e1c8fec 100644
+--- a/src/gpu/ganesh/ops/StrokeTessellateOp.cpp
++++ b/src/gpu/ganesh/ops/StrokeTessellateOp.cpp
+@@ -12,6 +12,7 @@
+ #include "include/core/SkRect.h"
+ #include "include/gpu/ganesh/GrRecordingContext.h"
+ #include "src/base/SkArenaAlloc.h"
++#include "src/base/SkSafeMath.h"
+ #include "src/gpu/ganesh/GrAppliedClip.h"
+ #include "src/gpu/ganesh/GrCaps.h"
+ #include "src/gpu/ganesh/GrOpFlushState.h"
+@@ -93,7 +94,10 @@ GrOp::CombineResult StrokeTessellateOp::onCombineIfPossible(GrOp* grOp, SkArenaA
+     SkASSERT(fProcessors.isFinalized());
+     SkASSERT(op->fProcessors.isFinalized());
+ 
+-    if (fNeedsStencil ||
++    SkSafeMath safe;
++    int combinedVerbCnt = safe.addInt(fTotalCombinedVerbCnt, op->fTotalCombinedVerbCnt);
++    if (!safe.ok() ||
++        fNeedsStencil ||
+         op->fNeedsStencil ||
+         fViewMatrix != op->fViewMatrix ||
+         fAAType != op->fAAType ||
+@@ -138,7 +142,7 @@ GrOp::CombineResult StrokeTessellateOp::onCombineIfPossible(GrOp* grOp, SkArenaA
+     fPathStrokeTail = (op->fPathStrokeTail == &op->fPathStrokeList.fNext) ? &headCopy->fNext
+                                                                           : op->fPathStrokeTail;
+ 
+-    fTotalCombinedVerbCnt += op->fTotalCombinedVerbCnt;
++    fTotalCombinedVerbCnt = combinedVerbCnt;
+     return CombineResult::kMerged;
+ }
+ 
+diff --git a/src/gpu/ganesh/ops/TextureOp.cpp b/src/gpu/ganesh/ops/TextureOp.cpp
+index de5c3db1f0..ef3deb64e3 100644
+--- a/src/gpu/ganesh/ops/TextureOp.cpp
++++ b/src/gpu/ganesh/ops/TextureOp.cpp
+@@ -1262,6 +1262,28 @@ public:
+             , fTextureColorSpaceXform(textureColorSpaceXform)
+             , fNumLeft(numEntries) {}
+ 
++    int determineClumpSize(const GrTextureSetEntry set[], int quadLimit) const {
++        bool hasPersp = fViewMatrix.hasPerspective();
++
++        int conservativeNumQuads = 0;
++        for (int i = 0; i < fNumLeft; ++i) {
++            int absIndex = this->baseIndex() + i;
++
++            bool hasPrePersp = false;
++            if (set[absIndex].fPreViewMatrix) {
++                hasPrePersp = set[absIndex].fPreViewMatrix->hasPerspective();
++            }
++
++            // A perspective quad could split into two quads
++            conservativeNumQuads += hasPersp || hasPrePersp ? 2 : 1;
++            if (conservativeNumQuads > quadLimit) {
++                return i;
++            }
++        }
++
++        return fNumLeft;
++    }
++
+     void createOp(GrTextureSetEntry set[], int clumpSize, GrAAType aaType) {
+ 
+         int clumpProxyCount = proxy_run_count(&set[fNumClumped], clumpSize);
+@@ -1314,7 +1336,8 @@ void TextureOp::AddTextureSetOps(ganesh::SurfaceDrawContext* sdc,
+                                  GrAAType aaType,
+                                  SkCanvas::SrcRectConstraint constraint,
+                                  const SkMatrix& viewMatrix,
+-                                 sk_sp<GrColorSpaceXform> textureColorSpaceXform) {
++                                 sk_sp<GrColorSpaceXform> textureColorSpaceXform,
++                                 bool setMayHavePersp) {
+     // Ensure that the index buffer limits are lower than the proxy and quad count limits of
+     // the op's metadata so we don't need to worry about overflow.
+     SkDEBUGCODE(TextureOpImpl::ValidateResourceLimits();)
+@@ -1358,8 +1381,8 @@ void TextureOp::AddTextureSetOps(ganesh::SurfaceDrawContext* sdc,
+ 
+     // Second check if we can always just make a single op and avoid the extra iteration
+     // needed to clump things together.
+-    if (cnt <= std::min(GrResourceProvider::MaxNumNonAAQuads(),
+-                      GrResourceProvider::MaxNumAAQuads())) {
++    if (!setMayHavePersp && cnt <= std::min(GrResourceProvider::MaxNumNonAAQuads(),
++                                            GrResourceProvider::MaxNumAAQuads())) {
+         auto op = TextureOpImpl::Make(context, set, cnt, proxyRunCnt, filter, mm, saturate, aaType,
+                                       constraint, viewMatrix, std::move(textureColorSpaceXform));
+         sdc->addDrawOp(clip, std::move(op));
+@@ -1373,7 +1396,7 @@ void TextureOp::AddTextureSetOps(ganesh::SurfaceDrawContext* sdc,
+     if (aaType == GrAAType::kNone || aaType == GrAAType::kMSAA) {
+         // Clump these into series of MaxNumNonAAQuads-sized GrTextureOps
+         while (state.numLeft() > 0) {
+-            int clumpSize = std::min(state.numLeft(), GrResourceProvider::MaxNumNonAAQuads());
++            int clumpSize = state.determineClumpSize(set, GrResourceProvider::MaxNumNonAAQuads());
+ 
+             state.createOp(set, clumpSize, aaType);
+         }
+@@ -1383,25 +1406,34 @@ void TextureOp::AddTextureSetOps(ganesh::SurfaceDrawContext* sdc,
+         // axis-aligned.
+         SkASSERT(aaType == GrAAType::kCoverage);
+ 
++        bool hasPersp = viewMatrix.hasPerspective();
++
+         while (state.numLeft() > 0) {
+             GrAAType runningAA = GrAAType::kNone;
+             bool clumped = false;
+ 
++            int conservativeNumQuads = 0;
++
+             for (int i = 0; i < state.numLeft(); ++i) {
+                 int absIndex = state.baseIndex() + i;
+ 
++                bool hasPrePersp = false;
++                if (set[absIndex].fPreViewMatrix) {
++                    hasPrePersp = set[absIndex].fPreViewMatrix->hasPerspective();
++                }
++
++                // A perspective quad could split into two quads
++                conservativeNumQuads += hasPersp || hasPrePersp ? 2 : 1;
++
+                 if (set[absIndex].fAAFlags != GrQuadAAFlags::kNone ||
+                     runningAA == GrAAType::kCoverage) {
+ 
+-                    if (i >= GrResourceProvider::MaxNumAAQuads()) {
++                    if (conservativeNumQuads > GrResourceProvider::MaxNumAAQuads()) {
+                         // Here we either need to boost the AA type to kCoverage, but doing so with
+                         // all the accumulated quads would overflow, or we have a set of AA quads
+                         // that has just gotten too large. In either case, calve off the existing
+                         // quads as their own TextureOp.
+-                        state.createOp(
+-                            set,
+-                            runningAA == GrAAType::kNone ? i : GrResourceProvider::MaxNumAAQuads(),
+-                            runningAA); // maybe downgrading AA here
++                        state.createOp(set, i, runningAA); // maybe downgrading AA here
+                         clumped = true;
+                         break;
+                     }
+@@ -1409,11 +1441,10 @@ void TextureOp::AddTextureSetOps(ganesh::SurfaceDrawContext* sdc,
+                     runningAA = GrAAType::kCoverage;
+                 } else if (runningAA == GrAAType::kNone) {
+ 
+-                    if (i >= GrResourceProvider::MaxNumNonAAQuads()) {
++                    if (conservativeNumQuads > GrResourceProvider::MaxNumNonAAQuads()) {
+                         // Here we've found a consistent batch of non-AA quads that has gotten too
+                         // large. Calve it off as its own TextureOp.
+-                        state.createOp(set, GrResourceProvider::MaxNumNonAAQuads(),
+-                                       GrAAType::kNone); // definitely downgrading AA here
++                        state.createOp(set, i, GrAAType::kNone); // definitely downgrading AA here
+                         clumped = true;
+                         break;
+                     }
+diff --git a/src/gpu/ganesh/ops/TextureOp.h b/src/gpu/ganesh/ops/TextureOp.h
+index d6629c2838..e8e148a4e2 100644
+--- a/src/gpu/ganesh/ops/TextureOp.h
++++ b/src/gpu/ganesh/ops/TextureOp.h
+@@ -87,7 +87,8 @@ public:
+                                  GrAAType,
+                                  SkCanvas::SrcRectConstraint,
+                                  const SkMatrix& viewMatrix,
+-                                 sk_sp<GrColorSpaceXform> textureXform);
++                                 sk_sp<GrColorSpaceXform> textureXform,
++                                 bool setMayHavePersp);
+ 
+ #if defined(GPU_TEST_UTILS)
+     static uint32_t ClassID();
+diff --git a/src/gpu/ganesh/text/GrAtlasManager.cpp b/src/gpu/ganesh/text/GrAtlasManager.cpp
+index 0414394d2e..f0dbd903ff 100644
+--- a/src/gpu/ganesh/text/GrAtlasManager.cpp
++++ b/src/gpu/ganesh/text/GrAtlasManager.cpp
+@@ -211,6 +211,14 @@ GrDrawOpAtlas::ErrorCode GrAtlasManager::addGlyphToAtlas(const SkGlyph& skGlyph,
+ 
+     const int width = skGlyph.width() + 2*padding;
+     const int height = skGlyph.height() + 2*padding;
++
++    // Verify that the glyph data (received from potentially untrusted source) actually has room
++    // for the padding. Under normal flow, this should always be the case, but if a glyph was
++    // corrupted or manipulated it has no bearing on the code that *should* have produced the glyph.
++    // It's strict comparison since equality would imply the original glyph was empty, which should
++    // have been dropped.
++    SkASSERT_RELEASE(width > 2*srcPadding && height > 2*srcPadding);
++
+     int rowBytes = width * bytesPerPixel;
+     size_t size = height * rowBytes;
+ 
+diff --git a/src/gpu/ganesh/vk/GrVkOpsRenderPass.cpp b/src/gpu/ganesh/vk/GrVkOpsRenderPass.cpp
+index 16d85a9c51..5f9fddd296 100644
+--- a/src/gpu/ganesh/vk/GrVkOpsRenderPass.cpp
++++ b/src/gpu/ganesh/vk/GrVkOpsRenderPass.cpp
+@@ -616,11 +616,18 @@ void GrVkOpsRenderPass::addAdditionalRenderPass(bool mustUseSecondaryCommandBuff
+     this->beginRenderPass(vkClearColor, loadFromResolve);
+ }
+ 
+-void GrVkOpsRenderPass::inlineUpload(GrOpFlushState* state, GrDeferredTextureUploadFn& upload) {
++bool GrVkOpsRenderPass::inlineUpload(GrOpFlushState* state, GrDeferredTextureUploadFn& upload) {
+     if (!fCurrentRenderPass) {
+         SkASSERT(fGpu->isDeviceLost());
+-        return;
++        return false;
+     }
++
++    // Skia should not manipulate a wrapped (externally-owned) secondary command buffer, which
++    // is necessary in order to perform the requested inline upload.
++    if (this->wrapsSecondaryCommandBuffer()) {
++        return false;
++    }
++
+     if (fCurrentSecondaryCommandBuffer) {
+         fCurrentSecondaryCommandBuffer->end(fGpu);
+         fGpu->submitSecondaryCommandBuffer(std::move(fCurrentSecondaryCommandBuffer));
+@@ -629,9 +636,11 @@ void GrVkOpsRenderPass::inlineUpload(GrOpFlushState* state, GrDeferredTextureUpl
+ 
+     // We pass in true here to signal that after the upload we need to set the upload textures
+     // layout back to VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL.
+-    state->doUpload(upload, true);
++    state->doUpload(upload, /*shouldPrepareSurfaceForSampling=*/true);
+ 
+     this->addAdditionalRenderPass(false);
++
++    return true;
+ }
+ 
+ ////////////////////////////////////////////////////////////////////////////////
+diff --git a/src/gpu/ganesh/vk/GrVkOpsRenderPass.h b/src/gpu/ganesh/vk/GrVkOpsRenderPass.h
+index ad145a6fed..a74222a6ab 100644
+--- a/src/gpu/ganesh/vk/GrVkOpsRenderPass.h
++++ b/src/gpu/ganesh/vk/GrVkOpsRenderPass.h
+@@ -46,7 +46,8 @@ public:
+ 
+     ~GrVkOpsRenderPass() override;
+ 
+-    void inlineUpload(GrOpFlushState* state, GrDeferredTextureUploadFn& upload) override;
++    // Returns true upon successful upload and false upon failure.
++    bool inlineUpload(GrOpFlushState* state, GrDeferredTextureUploadFn& upload) override;
+ 
+     void onExecuteDrawable(std::unique_ptr<SkDrawable::GpuDrawHandler>) override;
+ 
+diff --git a/src/gpu/ganesh/vk/GrVkPipelineStateBuilder.cpp b/src/gpu/ganesh/vk/GrVkPipelineStateBuilder.cpp
+index 5012b5ec1c..9f4bc32a2a 100644
+--- a/src/gpu/ganesh/vk/GrVkPipelineStateBuilder.cpp
++++ b/src/gpu/ganesh/vk/GrVkPipelineStateBuilder.cpp
+@@ -151,6 +151,7 @@ int GrVkPipelineStateBuilder::loadShadersFromCache(SkReadBuffer* cached,
+             if (outShaderModules[i]) {
+                 GR_VK_CALL(fGpu->vkInterface(),
+                            DestroyShaderModule(fGpu->device(), outShaderModules[i], nullptr));
++                outShaderModules[i] = VK_NULL_HANDLE;
+             }
+         }
+         return 0;
+@@ -282,6 +283,7 @@ GrVkPipelineState* GrVkPipelineStateBuilder::finalize(const GrProgramDesc& desc,
+                 if (shaderModules[i]) {
+                     GR_VK_CALL(fGpu->vkInterface(), DestroyShaderModule(fGpu->device(),
+                                                                         shaderModules[i], nullptr));
++                    shaderModules[i] = VK_NULL_HANDLE;
+                 }
+             }
+             return nullptr;
+@@ -357,6 +359,7 @@ GrVkPipelineState* GrVkPipelineStateBuilder::finalize(const GrProgramDesc& desc,
+         if (shaderModules[i]) {
+             GR_VK_CALL(fGpu->vkInterface(), DestroyShaderModule(fGpu->device(), shaderModules[i],
+                                                                 nullptr));
++            shaderModules[i] = VK_NULL_HANDLE;
+         }
+     }
+ 
+diff --git a/src/gpu/graphite/text/TextAtlasManager.cpp b/src/gpu/graphite/text/TextAtlasManager.cpp
+index e5dd5132b1..f489e6d211 100644
+--- a/src/gpu/graphite/text/TextAtlasManager.cpp
++++ b/src/gpu/graphite/text/TextAtlasManager.cpp
+@@ -295,6 +295,14 @@ DrawAtlas::ErrorCode TextAtlasManager::addGlyphToAtlas(const SkGlyph& skGlyph,
+ 
+     const int width = skGlyph.width() + 2*padding;
+     const int height = skGlyph.height() + 2*padding;
++
++    // Verify that the glyph data (received from potentially untrusted source) actually has room
++    // for the padding. Under normal flow, this should always be the case, but if a glyph was
++    // corrupted or manipulated it has no bearing on the code that *should* have produced the glyph.
++    // It's strict comparison since equality would imply the original glyph was empty, which should
++    // have been dropped.
++    SkASSERT_RELEASE(width > 2*srcPadding && height > 2*srcPadding);
++
+     int rowBytes = width * bytesPerPixel;
+     size_t size = height * rowBytes;
+ 
+diff --git a/src/ports/SkFontHost_FreeType.cpp b/src/ports/SkFontHost_FreeType.cpp
+index c229c444e6..25c31f4dd0 100644
+--- a/src/ports/SkFontHost_FreeType.cpp
++++ b/src/ports/SkFontHost_FreeType.cpp
+@@ -21,6 +21,7 @@
+ #include "include/ports/SkFontScanner_FreeType.h"
+ #include "include/private/base/SkMalloc.h"
+ #include "include/private/base/SkMutex.h"
++#include "include/private/base/SkTFitsIn.h"
+ #include "include/private/base/SkTPin.h"
+ #include "include/private/base/SkTemplates.h"
+ #include "include/private/base/SkTo.h"
+@@ -1137,7 +1138,7 @@ FT_Error SkScalerContext_FreeType::setupSize() {
+ 
+ bool SkScalerContext_FreeType::getBoundsOfCurrentOutlineGlyph(FT_GlyphSlot glyph, SkRect* bounds) {
+     if (glyph->format != FT_GLYPH_FORMAT_OUTLINE) {
+-        SkASSERT(false);
++        SkDEBUGFAIL("unexpected format type");
+         return false;
+     }
+     if (0 == glyph->outline.n_contours) {
+@@ -1146,6 +1147,16 @@ bool SkScalerContext_FreeType::getBoundsOfCurrentOutlineGlyph(FT_GlyphSlot glyph
+ 
+     FT_BBox bbox;
+     FT_Outline_Get_CBox(&glyph->outline, &bbox);
++    // The FreeType docs say these will be 32 bits at most.
++    if (!SkTFitsIn<SkFDot6>(bbox.xMin) || !SkTFitsIn<SkFDot6>(bbox.xMax) ||
++        !SkTFitsIn<SkFDot6>(bbox.yMin) || !SkTFitsIn<SkFDot6>(bbox.yMax)) {
++        return false;
++    }
++
++    if (bbox.xMin >= bbox.xMax || bbox.yMin >= bbox.yMax) {
++        return false;
++    }
++
+     *bounds = SkRect::MakeLTRB(SkFDot6ToScalar(bbox.xMin), -SkFDot6ToScalar(bbox.yMax),
+                                SkFDot6ToScalar(bbox.xMax), -SkFDot6ToScalar(bbox.yMin));
+     return true;
+diff --git a/src/ports/SkFontHost_FreeType_common.cpp b/src/ports/SkFontHost_FreeType_common.cpp
+index da4c902c23..6e9d70dfbb 100644
+--- a/src/ports/SkFontHost_FreeType_common.cpp
++++ b/src/ports/SkFontHost_FreeType_common.cpp
+@@ -18,6 +18,7 @@
+ #include "include/core/SkPath.h"
+ #include "include/core/SkPathBuilder.h"
+ #include "include/effects/SkGradient.h"
++#include "include/private/base/SkTFitsIn.h"
+ #include "include/private/base/SkTo.h"
+ #include "src/core/SkColorData.h"
+ #include "src/core/SkFDot6.h"
+@@ -25,6 +26,8 @@
+ #include "src/core/SkTHash.h"
+ 
+ #include <algorithm>
++#include <cstddef>
++#include <cstdint>
+ #include <optional>
+ #include <utility>
+ #include <vector>
+@@ -1636,7 +1639,7 @@ void SkScalerContextFTUtils::generateGlyphImage(FT_Face face, const SkGlyph& gly
+         case FT_GLYPH_FORMAT_OUTLINE: {
+             FT_Outline* outline = &face->glyph->outline;
+ 
+-            int dx = 0, dy = 0;
++            SkFDot6 dx = 0, dy = 0;
+             if (this->isSubpixel()) {
+                 dx = SkFixedToFDot6(glyph.getSubXFixed());
+                 dy = SkFixedToFDot6(glyph.getSubYFixed());
+@@ -1646,6 +1649,28 @@ void SkScalerContextFTUtils::generateGlyphImage(FT_Face face, const SkGlyph& gly
+ 
+             memset(imageBuffer, 0, glyph.rowBytes() * glyph.height());
+ 
++            if (outline->n_contours <= 0 || outline->n_points <= 0) {
++                return;
++            }
++
++            FT_BBox bbox;
++            FT_Outline_Get_CBox(outline, &bbox);
++            const int64_t xMin = bbox.xMin;
++            const int64_t xMax = bbox.xMax;
++            const int64_t yMin = bbox.yMin;
++            const int64_t yMax = bbox.yMax;
++            const int64_t shiftedXMin = xMin + dx;
++            const int64_t shiftedXMax = xMax + dx;
++            const int64_t shiftedYMin = yMin + dy;
++            const int64_t shiftedYMax = yMax + dy;
++            if (!SkTFitsIn<SkFDot6>(xMin) || !SkTFitsIn<SkFDot6>(xMax) ||
++                !SkTFitsIn<SkFDot6>(yMin) || !SkTFitsIn<SkFDot6>(yMax) ||
++                !SkTFitsIn<SkFDot6>(shiftedXMin) || !SkTFitsIn<SkFDot6>(shiftedXMax) ||
++                !SkTFitsIn<SkFDot6>(shiftedYMin) || !SkTFitsIn<SkFDot6>(shiftedYMax) ||
++                xMin >= xMax || yMin >= yMax) {
++                return;
++            }
++
+             if (SkMask::kLCD16_Format == glyph.maskFormat()) {
+                 const bool doBGR = SkToBool(fFlags & SkScalerContext::kLCD_BGROrder_Flag);
+                 const bool doVert = SkToBool(fFlags & SkScalerContext::kLCD_Vertical_Flag);
+@@ -1665,79 +1690,95 @@ void SkScalerContextFTUtils::generateGlyphImage(FT_Face face, const SkGlyph& gly
+                     memset(mask.image(), 0x80, mask.fBounds.height() * mask.fRowBytes);
+                 }
+                 FT_GlyphSlotRec& ftGlyph = *face->glyph;
+-
+-                if (!SkIRect::Intersects(mask.fBounds,
+-                                         SkIRect::MakeXYWH( ftGlyph.bitmap_left,
+-                                                           -ftGlyph.bitmap_top,
+-                                                            ftGlyph.bitmap.width,
+-                                                            ftGlyph.bitmap.rows)))
+-                {
++                const int64_t ftVertScale = doVert ? 3 : 1;
++                const int64_t ftHoriScale = doVert ? 1 : 3;
++                const FT_Pixel_Mode expectedMode = doVert ? FT_PIXEL_MODE_LCD_V : FT_PIXEL_MODE_LCD;
++                if (!ftGlyph.bitmap.buffer || ftGlyph.bitmap.pixel_mode != expectedMode ||
++                    ftGlyph.bitmap.width % ftHoriScale != 0 ||
++                    ftGlyph.bitmap.rows % ftVertScale != 0) {
+                     return;
+                 }
+ 
+-                // If the FT_Bitmap extent is larger, discard bits of the bitmap outside the mask.
+-                // If the SkMask extent is larger, shrink mask to fit bitmap (clearing discarded).
+-                unsigned char* origBuffer = ftGlyph.bitmap.buffer;
+-                // First align the top left (origin).
+-                if (-ftGlyph.bitmap_top < mask.fBounds.fTop) {
+-                    int32_t topDiff = mask.fBounds.fTop - (-ftGlyph.bitmap_top);
+-                    ftGlyph.bitmap.buffer += ftGlyph.bitmap.pitch * topDiff;
+-                    ftGlyph.bitmap.rows -= topDiff;
+-                    ftGlyph.bitmap_top = -mask.fBounds.fTop;
+-                }
+-                if (ftGlyph.bitmap_left < mask.fBounds.fLeft) {
+-                    int32_t leftDiff = mask.fBounds.fLeft - ftGlyph.bitmap_left;
+-                    ftGlyph.bitmap.buffer += leftDiff;
+-                    ftGlyph.bitmap.width -= leftDiff;
+-                    ftGlyph.bitmap_left = mask.fBounds.fLeft;
+-                }
+-                if (mask.fBounds.fTop < -ftGlyph.bitmap_top) {
+-                    mask.image() += mask.fRowBytes * (-ftGlyph.bitmap_top - mask.fBounds.fTop);
+-                    mask.bounds().fTop = -ftGlyph.bitmap_top;
+-                }
+-                if (mask.fBounds.fLeft < ftGlyph.bitmap_left) {
+-                    mask.image() += sizeof(uint16_t) * (ftGlyph.bitmap_left - mask.fBounds.fLeft);
+-                    mask.bounds().fLeft = ftGlyph.bitmap_left;
+-                }
+-                // Origins aligned, clean up the width and height.
+-                int ftVertScale = (doVert ? 3 : 1);
+-                int ftHoriScale = (doVert ? 1 : 3);
+-                if (mask.fBounds.height() * ftVertScale < SkToInt(ftGlyph.bitmap.rows)) {
+-                    ftGlyph.bitmap.rows = mask.fBounds.height() * ftVertScale;
+-                }
+-                if (mask.fBounds.width() * ftHoriScale < SkToInt(ftGlyph.bitmap.width)) {
+-                    ftGlyph.bitmap.width = mask.fBounds.width() * ftHoriScale;
+-                }
+-                if (SkToInt(ftGlyph.bitmap.rows) < mask.fBounds.height() * ftVertScale) {
+-                    mask.bounds().fBottom = mask.fBounds.fTop + ftGlyph.bitmap.rows / ftVertScale;
++                // Convert FreeType's subpixel-scaled LCD dimensions into pixel coordinates and
++                // intersect with mask.fBounds.
++                const int64_t ftLeft = ftGlyph.bitmap_left;
++                const int64_t ftTop = -int64_t{ftGlyph.bitmap_top};
++                const int64_t ftWidth = ftGlyph.bitmap.width / ftHoriScale;
++                const int64_t ftHeight = ftGlyph.bitmap.rows / ftVertScale;
++                if (!SkTFitsIn<int32_t>(ftLeft) || !SkTFitsIn<int32_t>(ftTop) ||
++                    !SkTFitsIn<int32_t>(ftWidth) || !SkTFitsIn<int32_t>(ftHeight) ||
++                    !SkTFitsIn<int32_t>(ftLeft + ftWidth) ||
++                    !SkTFitsIn<int32_t>(ftTop + ftHeight)) {
++                    return;
+                 }
+-                if (SkToInt(ftGlyph.bitmap.width) < mask.fBounds.width() * ftHoriScale) {
+-                    mask.bounds().fRight = mask.fBounds.fLeft + ftGlyph.bitmap.width / ftHoriScale;
++
++                const SkIRect ftBounds = SkIRect::MakeXYWH(
++                        SkToS32(ftLeft), SkToS32(ftTop), SkToS32(ftWidth), SkToS32(ftHeight));
++                SkIRect overlap = mask.fBounds;
++                if (!overlap.intersect(ftBounds)) {
++                    return;
+                 }
++
++                // Crop both the FreeType subpixel bitmap and destination SkMask to `overlap`.
++                const int64_t ftSkipRows = (overlap.fTop - ftBounds.fTop) * ftVertScale;
++                const int64_t ftSkipCols = (overlap.fLeft - ftBounds.fLeft) * ftHoriScale;
++                FT_Bitmap clippedBitmap = ftGlyph.bitmap;
++                clippedBitmap.buffer +=
++                        SkTo<ptrdiff_t>(clippedBitmap.pitch * ftSkipRows + ftSkipCols);
++                clippedBitmap.rows = SkToUInt(overlap.height() * ftVertScale);
++                clippedBitmap.width = SkToUInt(overlap.width() * ftHoriScale);
++
++                const size_t maskSkipRows = SkToSizeT(overlap.fTop - mask.fBounds.fTop);
++                const size_t maskSkipCols = SkToSizeT(overlap.fLeft - mask.fBounds.fLeft);
++                mask.image() += maskSkipRows * mask.fRowBytes + maskSkipCols * sizeof(uint16_t);
++                mask.bounds() = overlap;
++
+                 if (preBlend.isApplicable()) {
+-                    copyFT2LCD16<true>(ftGlyph.bitmap, &mask, doBGR,
+-                                       preBlend.fR, preBlend.fG, preBlend.fB);
++                    copyFT2LCD16<true>(
++                            clippedBitmap, &mask, doBGR, preBlend.fR, preBlend.fG, preBlend.fB);
+                 } else {
+-                    copyFT2LCD16<false>(ftGlyph.bitmap, &mask, doBGR,
+-                                        preBlend.fR, preBlend.fG, preBlend.fB);
++                    copyFT2LCD16<false>(
++                            clippedBitmap, &mask, doBGR, preBlend.fR, preBlend.fG, preBlend.fB);
+                 }
+-                // Restore the buffer pointer so FreeType can properly free it.
+-                ftGlyph.bitmap.buffer = origBuffer;
+             } else {
+-                FT_BBox     bbox;
+-                FT_Bitmap   target;
+-                FT_Outline_Get_CBox(outline, &bbox);
+-                /*
+-                    what we really want to do for subpixel is
+-                        offset(dx, dy)
+-                        compute_bounds
+-                        offset(bbox & !63)
+-                    but that is two calls to offset, so we do the following, which
+-                    achieves the same thing with only one offset call.
+-                */
+-                FT_Outline_Translate(outline, dx - ((bbox.xMin + dx) & ~63),
+-                                              dy - ((bbox.yMin + dy) & ~63));
++                // Apply the subpixel offset (dx, dy) and translate the destination mask's
++                // bottom-left pixel corner (glyph.left(), glyph.top() + glyph.height() in Skia's
++                // Y-down space) to FreeType's Y-up bitmap origin (0, 0).
++                const int64_t xShift = int64_t{dx} - int64_t{glyph.left()} * SK_FDot6One;
++                const int64_t yShift =
++                        int64_t{dy} + (int64_t{glyph.top()} + glyph.height()) * SK_FDot6One;
++                const int64_t translatedXMin = xMin + xShift;
++                const int64_t translatedXMax = xMax + xShift;
++                const int64_t translatedYMin = yMin + yShift;
++                const int64_t translatedYMax = yMax + yShift;
++
++                const int64_t targetWidth = int64_t{glyph.width()} * SK_FDot6One;
++                const int64_t targetHeight = int64_t{glyph.height()} * SK_FDot6One;
++                if (translatedXMax <= 0 || translatedXMin >= targetWidth || translatedYMax <= 0 ||
++                    translatedYMin >= targetHeight) {
++                    return;
++                }
++
++                // FreeType's monochrome rasterizer (ftraster.c) computes Bezier midpoints in
++                // signed Long (32-bit on Windows LLP64 and ILP32 targets). In high-precision mode
++                // (precision_scale = 64), 8-term Split_Cubic and 4-term Split_Conic sums wrap
++                // 32-bit Long when 26.6 coordinates exceed +-((1 << 22) - 64) (65,535 px, matching
++                // ft_glyphslot_preset_bitmap's < 0x10000 pixel cap). Reject outlines beyond that
++                // bound and disable FT_OUTLINE_HIGH_PRECISION whenever the outline extends outside
++                // the target bitmap.
++                constexpr int64_t kMaxOutlineCoord = (int64_t{1} << 22) - SK_FDot6One;
++                if (translatedXMin < -kMaxOutlineCoord || translatedXMax > kMaxOutlineCoord ||
++                    translatedYMin < -kMaxOutlineCoord || translatedYMax > kMaxOutlineCoord) {
++                    return;
++                }
++                if (translatedXMin < 0 || translatedYMin < 0 || translatedXMax > targetWidth ||
++                    translatedYMax > targetHeight) {
++                    outline->flags &= ~FT_OUTLINE_HIGH_PRECISION;
++                }
++
++                FT_Outline_Translate(outline, SkToS32(xShift), SkToS32(yShift));
+ 
++                FT_Bitmap target;
+                 target.width = glyph.width();
+                 target.rows = glyph.height();
+                 target.pitch = glyph.rowBytes();
+diff --git a/src/ports/SkScalerContext_win_dw.cpp b/src/ports/SkScalerContext_win_dw.cpp
+index 68eb71e26f..d1939babbd 100644
+--- a/src/ports/SkScalerContext_win_dw.cpp
++++ b/src/ports/SkScalerContext_win_dw.cpp
+@@ -1853,15 +1853,14 @@ void SkScalerContext_DW::generateFontMetrics(SkFontMetrics* metrics) {
+     sk_bzero(metrics, sizeof(*metrics));
+ 
+     IDWriteFontFace* fontFace = this->getDWriteTypeface()->fDWriteFontFace.get();
+-    DWRITE_FONT_METRICS dwfm;
++    DWRITE_FONT_METRICS dwfm = {};
+     if (DWRITE_MEASURING_MODE_GDI_CLASSIC == fMeasuringMode ||
+-        DWRITE_MEASURING_MODE_GDI_NATURAL == fMeasuringMode)
+-    {
+-        fontFace->GetGdiCompatibleMetrics(
+-             fTextSizeRender,
+-             1.0f, // pixelsPerDip
+-             &fXform,
+-             &dwfm);
++        DWRITE_MEASURING_MODE_GDI_NATURAL == fMeasuringMode) {
++        HRVM(fontFace->GetGdiCompatibleMetrics(fTextSizeRender,
++                                               1.0f,  // pixelsPerDip
++                                               &fXform,
++                                               &dwfm),
++             "Could not initialize DWFM with GDI Compatible Metrics.");
+     } else {
+         fontFace->GetMetrics(&dwfm);
+     }
+diff --git a/src/ports/SkTypeface_mac_ct.cpp b/src/ports/SkTypeface_mac_ct.cpp
+index aa984656b2..4ebd348c43 100644
+--- a/src/ports/SkTypeface_mac_ct.cpp
++++ b/src/ports/SkTypeface_mac_ct.cpp
+@@ -375,16 +375,17 @@ SkFontStyle SkCTFontDescriptorGetSkFontStyle(CTFontDescriptorRef desc, bool from
+ // Web fonts added to the CTFont registry do not return their character set.
+ // Iterate through the font in this case. The existing caller caches the result,
+ // so the performance impact isn't too bad.
+-static void populate_glyph_to_unicode_slow(CTFontRef ctFont, CFIndex glyphCount,
++static void populate_glyph_to_unicode_slow(CTFontRef ctFont, const CFIndex glyphCount,
+                                            SkUnichar* out) {
+     sk_bzero(out, glyphCount * sizeof(SkUnichar));
++    CFIndex glyphsRemaining = glyphCount;
+     UniChar unichar = 0;
+-    while (glyphCount > 0) {
++    while (glyphsRemaining > 0) {
+         CGGlyph glyph;
+         if (CTFontGetGlyphsForCharacters(ctFont, &unichar, &glyph, 1)) {
+-            if (out[glyph] == 0) {
++            if (glyph < glyphCount && out[glyph] == 0) {
+                 out[glyph] = unichar;
+-                --glyphCount;
++                --glyphsRemaining;
+             }
+         }
+         if (++unichar == 0) {
+diff --git a/src/sksl/generated/sksl_rt_shader.minified.sksl b/src/sksl/generated/sksl_rt_shader.minified.sksl
+index c15e6a11f9..50a39b747d 100644
+--- a/src/sksl/generated/sksl_rt_shader.minified.sksl
++++ b/src/sksl/generated/sksl_rt_shader.minified.sksl
+@@ -3,44 +3,44 @@ static constexpr char SKSL_MINIFIED_sksl_rt_shader[] =
+ ",0.,0.,saturate(dot(half3(.2126,.7152,.0722),a)));}half4 sk_decal(shader a,"
+ "float2 b,float4 c){half4 e=half4(c-b.xyxy)*half4(-1.,-1.,1.,1.);e=saturate("
+ "e+.5);return(((e.x*e.y)*e.z)*e.w)*a.eval(b);}half4 sk_displacement(shader a"
+-",shader b,float2 c,half2 d,half4 e,half4 f){half4 g=unpremul(a.eval(c));half2"
+-" h=half2(dot(g,e),dot(g,f));h=d*(h-.5);return b.eval(c+float2(h));}half4 sk_magnifier"
+-"(shader a,float2 b,float4 c,float4 d,float2 e){float2 f=d.xy+d.zw*b;float2 g"
+-"=min(b-c.xy,c.zw-b)*e;float h=all(lessThan(g,2..xx))?2.-length(2.-g):min(g."
+-"x,g.y);h=saturate(h);return a.eval(mix(b,f,h*h));}$pure half3 $b(half3 a){half"
+-" b=max(max(a.x,a.y),a.z);half e=min(min(a.x,a.y),a.z);half f=b-e;half g=1./"
+-"f;half i=half(a.y<a.z?6.:0.);half j=.166666672*(b==e?0.:(a.x>=a.y&&a.x>=a.z"
+-"?g*(a.y-a.z)+i:(a.y>=a.z?g*(a.z-a.x)+2.:g*(a.x-a.y)+4.)));half k=b+e;half m"
+-"=k*.5;half n=b==e?0.:f/(m>.5?2.-k:k);return half3(j,n,m);}half3 sk_high_contrast"
+-"(half3 a,half b,half c,half d){if(b==1.)a=dot(half3(.2126,.7152,.0722),a).xxx"
+-";if(c==1.)a=1.-a;else if(c==2.){a=$b(a);a.z=1.-a.z;a=$hsl_to_rgb(a);}return"
+-" saturate(mix(half3(.5),a,d));}$pure half3 $c(half3 a,half3 b,half3 c,half d"
+-"){const half3 e=half3(.25,.5,.25);half3 f=half3(a.x,b.x,c.x);half3 g=half3("
+-"a.z,b.z,c.z);half h=dot(e,c)-dot(e,a);half i=dot(e,g)-dot(e,f);return normalize"
+-"(half3(d*half2(h,i),1.));}half4 sk_normal(shader a,float2 b,float4 c,half d"
+-"){half3 e=half3(a.eval(clamp(b+ -1..xx,c.xy,c.zw)).w,a.eval(clamp(b+float2("
+-"-1.,0.),c.xy,c.zw)).w,a.eval(clamp(b+float2(-1.,1.),c.xy,c.zw)).w);half3 f="
+-"half3(a.eval(clamp(b+float2(0.,-1.),c.xy,c.zw)).w,a.eval(clamp(b,c.xy,c.zw)"
+-").w,a.eval(clamp(b+float2(0.,1.),c.xy,c.zw)).w);half3 g=half3(a.eval(clamp("
+-"b+float2(1.,-1.),c.xy,c.zw)).w,a.eval(clamp(b+float2(1.,0.),c.xy,c.zw)).w,a"
+-".eval(clamp(b+1..xx,c.xy,c.zw)).w);half h=f.y;return half4($c(e,f,g,d),h);}"
+-"$pure half3 $d(half a,half3 b,half3 c,half3 d){return a>=0.?normalize(b-d):"
+-"c;}$pure half $e(half3 a,half3 b,half c,half d){half g=-dot(b,a);if(g<c)return"
+-" 0.;else{half h=pow(g,d);return g<c+.016?(h*(g-c))*62.4999962:h;}}$pure half4"
+-" $f(half3 a,half b,half c,half d,half3 e,half3 f,half3 g,half h,half i){if("
+-"d>0.)a*=$e(f,g,h,i);if(c==0.){half j=dot(e,g);a=saturate(j*a);return half4("
+-"a,1.);}else if(c==1.){half3 j=normalize(g+half3(0.,0.,1.));half k=pow(dot(e"
+-",j),b);a=saturate(k*a);return half4(a,max(max(a.x,a.y),a.z));}else{half j=("
+-"2.*dot(e,g)-g.z)*g.z;half k=pow(j,b);a=saturate(k*a);return half4(a,max(max"
+-"(a.x,a.y),a.z));}}half4 sk_lighting(shader a,float2 b,half c,half d,half e,"
+-"half f,half3 g,half h,half3 i,half j,half3 k){half4 l=a.eval(b);half3 m=$d("
+-"f,g,i,half3(half2(b),c*l.w));return $f(k,d,e,f,l.xyz,i,m,j,h);}half4 sk_arithmetic_blend"
+-"(half4 a,half4 b,half4 c,half d){half4 e=saturate((((c.x*a)*b+c.y*a)+c.z*b)"
+-"+c.w);e.xyz=min(e.xyz,max(e.w,d));return e;}half4 sk_sparse_morphology(shader"
+-" a,float2 b,half2 c,half d){half4 e=max(d*a.eval(b+float2(c)),d*a.eval(b-float2"
+-"(c)));return d*e;}half4 sk_linear_morphology(shader a,float2 b,half2 c,half"
+-" d,int e){half4 g=d*a.eval(b);half2 h=c;for(int j=1;j<=14;++j){if(j>e)break"
+-";g=max(g,max(d*a.eval(b+float2(h)),d*a.eval(b-float2(h))));h+=c;}return d*g"
+-";}half4 sk_overdraw(half a,half4 b,half4 c,half4 d,half4 e,half4 f,half4 g)"
+-"{return a<.00196078443?b:(a<.005882353?c:(a<.009803922?d:(a<.01372549?e:(a<"
+-".01764706?f:g))));}";
++",shader b,float2 c,half2 d,half4 e,half4 f){half4 g=saturate(unpremul(a.eval"
++"(c)));half2 h=half2(dot(g,e),dot(g,f));h=d*(h-.5);return b.eval(c+float2(h)"
++");}half4 sk_magnifier(shader a,float2 b,float4 c,float4 d,float2 e){float2 f"
++"=d.xy+d.zw*b;float2 g=min(b-c.xy,c.zw-b)*e;float h=all(lessThan(g,2..xx))?2."
++"-length(2.-g):min(g.x,g.y);h=saturate(h);return a.eval(mix(b,f,h*h));}$pure"
++" half3 $b(half3 a){half b=max(max(a.x,a.y),a.z);half e=min(min(a.x,a.y),a.z"
++");half f=b-e;half g=1./f;half i=half(a.y<a.z?6.:0.);half j=.166666672*(b==e"
++"?0.:(a.x>=a.y&&a.x>=a.z?g*(a.y-a.z)+i:(a.y>=a.z?g*(a.z-a.x)+2.:g*(a.x-a.y)+"
++"4.)));half k=b+e;half m=k*.5;half n=b==e?0.:f/(m>.5?2.-k:k);return half3(j,"
++"n,m);}half3 sk_high_contrast(half3 a,half b,half c,half d){if(b==1.)a=dot(half3"
++"(.2126,.7152,.0722),a).xxx;if(c==1.)a=1.-a;else if(c==2.){a=$b(a);a.z=1.-a."
++"z;a=$hsl_to_rgb(a);}return saturate(mix(half3(.5),a,d));}$pure half3 $c(half3"
++" a,half3 b,half3 c,half d){const half3 e=half3(.25,.5,.25);half3 f=half3(a."
++"x,b.x,c.x);half3 g=half3(a.z,b.z,c.z);half h=dot(e,c)-dot(e,a);half i=dot(e"
++",g)-dot(e,f);return normalize(half3(d*half2(h,i),1.));}half4 sk_normal(shader"
++" a,float2 b,float4 c,half d){half3 e=half3(a.eval(clamp(b+ -1..xx,c.xy,c.zw"
++")).w,a.eval(clamp(b+float2(-1.,0.),c.xy,c.zw)).w,a.eval(clamp(b+float2(-1.,"
++"1.),c.xy,c.zw)).w);half3 f=half3(a.eval(clamp(b+float2(0.,-1.),c.xy,c.zw))."
++"w,a.eval(clamp(b,c.xy,c.zw)).w,a.eval(clamp(b+float2(0.,1.),c.xy,c.zw)).w);"
++"half3 g=half3(a.eval(clamp(b+float2(1.,-1.),c.xy,c.zw)).w,a.eval(clamp(b+float2"
++"(1.,0.),c.xy,c.zw)).w,a.eval(clamp(b+1..xx,c.xy,c.zw)).w);half h=f.y;return"
++" half4($c(e,f,g,d),h);}$pure half3 $d(half a,half3 b,half3 c,half3 d){return"
++" a>=0.?normalize(b-d):c;}$pure half $e(half3 a,half3 b,half c,half d){half g"
++"=-dot(b,a);if(g<c)return 0.;else{half h=pow(g,d);return g<c+.016?(h*(g-c))*"
++"62.4999962:h;}}$pure half4 $f(half3 a,half b,half c,half d,half3 e,half3 f,"
++"half3 g,half h,half i){if(d>0.)a*=$e(f,g,h,i);if(c==0.){half j=dot(e,g);a=saturate"
++"(j*a);return half4(a,1.);}else if(c==1.){half3 j=normalize(g+half3(0.,0.,1."
++"));half k=pow(dot(e,j),b);a=saturate(k*a);return half4(a,max(max(a.x,a.y),a"
++".z));}else{half j=(2.*dot(e,g)-g.z)*g.z;half k=pow(j,b);a=saturate(k*a);return"
++" half4(a,max(max(a.x,a.y),a.z));}}half4 sk_lighting(shader a,float2 b,half c"
++",half d,half e,half f,half3 g,half h,half3 i,half j,half3 k){half4 l=a.eval"
++"(b);half3 m=$d(f,g,i,half3(half2(b),c*l.w));return $f(k,d,e,f,l.xyz,i,m,j,h"
++");}half4 sk_arithmetic_blend(half4 a,half4 b,half4 c,half d){half4 e=saturate"
++"((((c.x*a)*b+c.y*a)+c.z*b)+c.w);e.xyz=min(e.xyz,max(e.w,d));return e;}half4"
++" sk_sparse_morphology(shader a,float2 b,half2 c,half d){half4 e=max(d*a.eval"
++"(b+float2(c)),d*a.eval(b-float2(c)));return d*e;}half4 sk_linear_morphology"
++"(shader a,float2 b,half2 c,half d,int e){half4 g=d*a.eval(b);half2 h=c;for("
++"int j=1;j<=14;++j){if(j>e)break;g=max(g,max(d*a.eval(b+float2(h)),d*a.eval("
++"b-float2(h))));h+=c;}return d*g;}half4 sk_overdraw(half a,half4 b,half4 c,half4"
++" d,half4 e,half4 f,half4 g){return a<.00196078443?b:(a<.005882353?c:(a<.009803922"
++"?d:(a<.01372549?e:(a<.01764706?f:g))));}";
+diff --git a/src/sksl/generated/sksl_rt_shader.unoptimized.sksl b/src/sksl/generated/sksl_rt_shader.unoptimized.sksl
+index b0c764eee9..b3c09b83f7 100644
+--- a/src/sksl/generated/sksl_rt_shader.unoptimized.sksl
++++ b/src/sksl/generated/sksl_rt_shader.unoptimized.sksl
+@@ -4,72 +4,73 @@ static constexpr char SKSL_MINIFIED_sksl_rt_shader[] =
+ " image,float2 coord,float4 decalBounds){half4 d=half4(decalBounds-coord.xyxy"
+ ")*half4(-1.,-1.,1.,1.);d=saturate(d+.5);return(((d.x*d.y)*d.z)*d.w)*image.eval"
+ "(coord);}half4 sk_displacement(shader displMap,shader colorMap,float2 coord"
+-",half2 scale,half4 xSelect,half4 ySelect){half4 displColor=unpremul(displMap"
+-".eval(coord));half2 displ=half2(dot(displColor,xSelect),dot(displColor,ySelect"
+-"));displ=scale*(displ-.5);return colorMap.eval(coord+float2(displ));}half4 sk_magnifier"
+-"(shader src,float2 coord,float4 lensBounds,float4 zoomXform,float2 invInset"
+-"){float2 zoomCoord=zoomXform.xy+zoomXform.zw*coord;float2 edgeInset=min(coord"
+-"-lensBounds.xy,lensBounds.zw-coord)*invInset;float weight=all(lessThan(edgeInset"
+-",2..xx))?2.-length(2.-edgeInset):min(edgeInset.x,edgeInset.y);weight=saturate"
+-"(weight);return src.eval(mix(coord,zoomCoord,weight*weight));}$pure half3 $high_contrast_rgb_to_hsl"
+-"(half3 c){half mx=max(max(c.x,c.y),c.z);half mn=min(min(c.x,c.y),c.z);half d"
+-"=mx-mn;half invd=1./d;half g_lt_b=half(c.y<c.z?6.:0.);half h=.166666672*(mx"
+-"==mn?0.:(c.x>=c.y&&c.x>=c.z?invd*(c.y-c.z)+g_lt_b:(c.y>=c.z?invd*(c.z-c.x)+"
+-"2.:invd*(c.x-c.y)+4.)));half sum=mx+mn;half l=sum*.5;half s=mx==mn?0.:d/(l>"
+-".5?2.-sum:sum);return half3(h,s,l);}half3 sk_high_contrast(half3 color,half"
+-" grayscale,half invertStyle,half contrast){if(grayscale==1.)color=dot(half3"
+-"(.2126,.7152,.0722),color).xxx;if(invertStyle==1.)color=1.-color;else if(invertStyle"
+-"==2.){color=$high_contrast_rgb_to_hsl(color);color.z=1.-color.z;color=$hsl_to_rgb"
+-"(color);}return saturate(mix(half3(.5),color,contrast));}$pure half3 $normal_filter"
+-"(half3 alphaC0,half3 alphaC1,half3 alphaC2,half negSurfaceDepth){const half3"
+-" kSobel=half3(.25,.5,.25);half3 alphaR0=half3(alphaC0.x,alphaC1.x,alphaC2.x"
+-");half3 alphaR2=half3(alphaC0.z,alphaC1.z,alphaC2.z);half nx=dot(kSobel,alphaC2"
+-")-dot(kSobel,alphaC0);half ny=dot(kSobel,alphaR2)-dot(kSobel,alphaR0);return"
+-" normalize(half3(negSurfaceDepth*half2(nx,ny),1.));}half4 sk_normal(shader alphaMap"
+-",float2 coord,float4 edgeBounds,half negSurfaceDepth){half3 alphaC0=half3(alphaMap"
+-".eval(clamp(coord+ -1..xx,edgeBounds.xy,edgeBounds.zw)).w,alphaMap.eval(clamp"
+-"(coord+float2(-1.,0.),edgeBounds.xy,edgeBounds.zw)).w,alphaMap.eval(clamp(coord"
+-"+float2(-1.,1.),edgeBounds.xy,edgeBounds.zw)).w);half3 alphaC1=half3(alphaMap"
+-".eval(clamp(coord+float2(0.,-1.),edgeBounds.xy,edgeBounds.zw)).w,alphaMap.eval"
+-"(clamp(coord,edgeBounds.xy,edgeBounds.zw)).w,alphaMap.eval(clamp(coord+float2"
+-"(0.,1.),edgeBounds.xy,edgeBounds.zw)).w);half3 alphaC2=half3(alphaMap.eval("
+-"clamp(coord+float2(1.,-1.),edgeBounds.xy,edgeBounds.zw)).w,alphaMap.eval(clamp"
+-"(coord+float2(1.,0.),edgeBounds.xy,edgeBounds.zw)).w,alphaMap.eval(clamp(coord"
+-"+1..xx,edgeBounds.xy,edgeBounds.zw)).w);half mainAlpha=alphaC1.y;return half4"
+-"($normal_filter(alphaC0,alphaC1,alphaC2,negSurfaceDepth),mainAlpha);}$pure half3"
+-" $surface_to_light(half lightType,half3 lightPos,half3 lightDir,half3 coord"
+-"){return lightType>=0.?normalize(lightPos-coord):lightDir;}$pure half $spotlight_scale"
+-"(half3 lightDir,half3 surfaceToLight,half cosCutoffAngle,half spotFalloff){"
+-"const half kConeAAThreshold=.016;const half kConeScale=62.4999962;half cosAngle"
+-"=-dot(surfaceToLight,lightDir);if(cosAngle<cosCutoffAngle)return 0.;else{half"
+-" scale=pow(cosAngle,spotFalloff);return cosAngle<cosCutoffAngle+kConeAAThreshold"
+-"?(scale*(cosAngle-cosCutoffAngle))*kConeScale:scale;}}$pure half4 $compute_lighting"
+-"(half3 color,half shininess,half materialType,half lightType,half3 normal,half3"
+-" lightDir,half3 surfaceToLight,half cosCutoffAngle,half spotFalloff){if(lightType"
+-">0.)color*=$spotlight_scale(lightDir,surfaceToLight,cosCutoffAngle,spotFalloff"
+-");if(materialType==0.){half coeff=dot(normal,surfaceToLight);color=saturate"
+-"(coeff*color);return half4(color,1.);}else if(materialType==1.){half3 halfDir"
+-"=normalize(surfaceToLight+half3(0.,0.,1.));half coeff=pow(dot(normal,halfDir"
+-"),shininess);color=saturate(coeff*color);return half4(color,max(max(color.x"
+-",color.y),color.z));}else{half hilite=(2.*dot(normal,surfaceToLight)-surfaceToLight"
+-".z)*surfaceToLight.z;half coeff=pow(hilite,shininess);color=saturate(coeff*"
+-"color);return half4(color,max(max(color.x,color.y),color.z));}}half4 sk_lighting"
+-"(shader normalMap,float2 coord,half depth,half shininess,half materialType,"
+-"half lightType,half3 lightPos,half spotFalloff,half3 lightDir,half cosCutoffAngle"
+-",half3 lightColor){half4 normalAndA=normalMap.eval(coord);half3 surfaceToLight"
+-"=$surface_to_light(lightType,lightPos,lightDir,half3(half2(coord),depth*normalAndA"
+-".w));return $compute_lighting(lightColor,shininess,materialType,lightType,normalAndA"
+-".xyz,lightDir,surfaceToLight,cosCutoffAngle,spotFalloff);}half4 sk_arithmetic_blend"
+-"(half4 src,half4 dst,half4 k,half pmClamp){half4 color=saturate((((k.x*src)"
+-"*dst+k.y*src)+k.z*dst)+k.w);color.xyz=min(color.xyz,max(color.w,pmClamp));return"
+-" color;}half4 sk_sparse_morphology(shader child,float2 coord,half2 offset,half"
+-" flip){half4 aggregate=max(flip*child.eval(coord+float2(offset)),flip*child"
+-".eval(coord-float2(offset)));return flip*aggregate;}half4 sk_linear_morphology"
+-"(shader child,float2 coord,half2 offset,half flip,int radius){const int kMaxLinearRadius"
+-"=14;half4 aggregate=flip*child.eval(coord);half2 delta=offset;for(int i=1;i"
+-"<=kMaxLinearRadius;++i){if(i>radius)break;aggregate=max(aggregate,max(flip*"
+-"child.eval(coord+float2(delta)),flip*child.eval(coord-float2(delta))));delta"
+-"+=offset;}return flip*aggregate;}half4 sk_overdraw(half alpha,half4 color0,"
+-"half4 color1,half4 color2,half4 color3,half4 color4,half4 color5){return alpha"
+-"<.00196078443?color0:(alpha<.005882353?color1:(alpha<.009803922?color2:(alpha"
+-"<.01372549?color3:(alpha<.01764706?color4:color5))));}";
++",half2 scale,half4 xSelect,half4 ySelect){half4 displColor=saturate(unpremul"
++"(displMap.eval(coord)));half2 displ=half2(dot(displColor,xSelect),dot(displColor"
++",ySelect));displ=scale*(displ-.5);return colorMap.eval(coord+float2(displ))"
++";}half4 sk_magnifier(shader src,float2 coord,float4 lensBounds,float4 zoomXform"
++",float2 invInset){float2 zoomCoord=zoomXform.xy+zoomXform.zw*coord;float2 edgeInset"
++"=min(coord-lensBounds.xy,lensBounds.zw-coord)*invInset;float weight=all(lessThan"
++"(edgeInset,2..xx))?2.-length(2.-edgeInset):min(edgeInset.x,edgeInset.y);weight"
++"=saturate(weight);return src.eval(mix(coord,zoomCoord,weight*weight));}$pure"
++" half3 $high_contrast_rgb_to_hsl(half3 c){half mx=max(max(c.x,c.y),c.z);half"
++" mn=min(min(c.x,c.y),c.z);half d=mx-mn;half invd=1./d;half g_lt_b=half(c.y<"
++"c.z?6.:0.);half h=.166666672*(mx==mn?0.:(c.x>=c.y&&c.x>=c.z?invd*(c.y-c.z)+"
++"g_lt_b:(c.y>=c.z?invd*(c.z-c.x)+2.:invd*(c.x-c.y)+4.)));half sum=mx+mn;half"
++" l=sum*.5;half s=mx==mn?0.:d/(l>.5?2.-sum:sum);return half3(h,s,l);}half3 sk_high_contrast"
++"(half3 color,half grayscale,half invertStyle,half contrast){if(grayscale==1."
++")color=dot(half3(.2126,.7152,.0722),color).xxx;if(invertStyle==1.)color=1.-"
++"color;else if(invertStyle==2.){color=$high_contrast_rgb_to_hsl(color);color"
++".z=1.-color.z;color=$hsl_to_rgb(color);}return saturate(mix(half3(.5),color"
++",contrast));}$pure half3 $normal_filter(half3 alphaC0,half3 alphaC1,half3 alphaC2"
++",half negSurfaceDepth){const half3 kSobel=half3(.25,.5,.25);half3 alphaR0=half3"
++"(alphaC0.x,alphaC1.x,alphaC2.x);half3 alphaR2=half3(alphaC0.z,alphaC1.z,alphaC2"
++".z);half nx=dot(kSobel,alphaC2)-dot(kSobel,alphaC0);half ny=dot(kSobel,alphaR2"
++")-dot(kSobel,alphaR0);return normalize(half3(negSurfaceDepth*half2(nx,ny),1."
++"));}half4 sk_normal(shader alphaMap,float2 coord,float4 edgeBounds,half negSurfaceDepth"
++"){half3 alphaC0=half3(alphaMap.eval(clamp(coord+ -1..xx,edgeBounds.xy,edgeBounds"
++".zw)).w,alphaMap.eval(clamp(coord+float2(-1.,0.),edgeBounds.xy,edgeBounds.zw"
++")).w,alphaMap.eval(clamp(coord+float2(-1.,1.),edgeBounds.xy,edgeBounds.zw))"
++".w);half3 alphaC1=half3(alphaMap.eval(clamp(coord+float2(0.,-1.),edgeBounds"
++".xy,edgeBounds.zw)).w,alphaMap.eval(clamp(coord,edgeBounds.xy,edgeBounds.zw"
++")).w,alphaMap.eval(clamp(coord+float2(0.,1.),edgeBounds.xy,edgeBounds.zw))."
++"w);half3 alphaC2=half3(alphaMap.eval(clamp(coord+float2(1.,-1.),edgeBounds."
++"xy,edgeBounds.zw)).w,alphaMap.eval(clamp(coord+float2(1.,0.),edgeBounds.xy,"
++"edgeBounds.zw)).w,alphaMap.eval(clamp(coord+1..xx,edgeBounds.xy,edgeBounds."
++"zw)).w);half mainAlpha=alphaC1.y;return half4($normal_filter(alphaC0,alphaC1"
++",alphaC2,negSurfaceDepth),mainAlpha);}$pure half3 $surface_to_light(half lightType"
++",half3 lightPos,half3 lightDir,half3 coord){return lightType>=0.?normalize("
++"lightPos-coord):lightDir;}$pure half $spotlight_scale(half3 lightDir,half3 surfaceToLight"
++",half cosCutoffAngle,half spotFalloff){const half kConeAAThreshold=.016;const"
++" half kConeScale=62.4999962;half cosAngle=-dot(surfaceToLight,lightDir);if("
++"cosAngle<cosCutoffAngle)return 0.;else{half scale=pow(cosAngle,spotFalloff)"
++";return cosAngle<cosCutoffAngle+kConeAAThreshold?(scale*(cosAngle-cosCutoffAngle"
++"))*kConeScale:scale;}}$pure half4 $compute_lighting(half3 color,half shininess"
++",half materialType,half lightType,half3 normal,half3 lightDir,half3 surfaceToLight"
++",half cosCutoffAngle,half spotFalloff){if(lightType>0.)color*=$spotlight_scale"
++"(lightDir,surfaceToLight,cosCutoffAngle,spotFalloff);if(materialType==0.){half"
++" coeff=dot(normal,surfaceToLight);color=saturate(coeff*color);return half4("
++"color,1.);}else if(materialType==1.){half3 halfDir=normalize(surfaceToLight"
++"+half3(0.,0.,1.));half coeff=pow(dot(normal,halfDir),shininess);color=saturate"
++"(coeff*color);return half4(color,max(max(color.x,color.y),color.z));}else{half"
++" hilite=(2.*dot(normal,surfaceToLight)-surfaceToLight.z)*surfaceToLight.z;half"
++" coeff=pow(hilite,shininess);color=saturate(coeff*color);return half4(color"
++",max(max(color.x,color.y),color.z));}}half4 sk_lighting(shader normalMap,float2"
++" coord,half depth,half shininess,half materialType,half lightType,half3 lightPos"
++",half spotFalloff,half3 lightDir,half cosCutoffAngle,half3 lightColor){half4"
++" normalAndA=normalMap.eval(coord);half3 surfaceToLight=$surface_to_light(lightType"
++",lightPos,lightDir,half3(half2(coord),depth*normalAndA.w));return $compute_lighting"
++"(lightColor,shininess,materialType,lightType,normalAndA.xyz,lightDir,surfaceToLight"
++",cosCutoffAngle,spotFalloff);}half4 sk_arithmetic_blend(half4 src,half4 dst"
++",half4 k,half pmClamp){half4 color=saturate((((k.x*src)*dst+k.y*src)+k.z*dst"
++")+k.w);color.xyz=min(color.xyz,max(color.w,pmClamp));return color;}half4 sk_sparse_morphology"
++"(shader child,float2 coord,half2 offset,half flip){half4 aggregate=max(flip"
++"*child.eval(coord+float2(offset)),flip*child.eval(coord-float2(offset)));return"
++" flip*aggregate;}half4 sk_linear_morphology(shader child,float2 coord,half2"
++" offset,half flip,int radius){const int kMaxLinearRadius=14;half4 aggregate"
++"=flip*child.eval(coord);half2 delta=offset;for(int i=1;i<=kMaxLinearRadius;"
++"++i){if(i>radius)break;aggregate=max(aggregate,max(flip*child.eval(coord+float2"
++"(delta)),flip*child.eval(coord-float2(delta))));delta+=offset;}return flip*"
++"aggregate;}half4 sk_overdraw(half alpha,half4 color0,half4 color1,half4 color2"
++",half4 color3,half4 color4,half4 color5){return alpha<.00196078443?color0:("
++"alpha<.005882353?color1:(alpha<.009803922?color2:(alpha<.01372549?color3:(alpha"
++"<.01764706?color4:color5))));}";
+diff --git a/src/sksl/sksl_rt_shader.sksl b/src/sksl/sksl_rt_shader.sksl
+index 811deb3b96..03378cb0bc 100644
+--- a/src/sksl/sksl_rt_shader.sksl
++++ b/src/sksl/sksl_rt_shader.sksl
+@@ -22,7 +22,7 @@ half4 sk_displacement(shader displMap,
+                       half2 scale,
+                       half4 xSelect,  // Only one of RGBA will be 1, the rest are 0
+                       half4 ySelect) {
+-    half4 displColor = unpremul(displMap.eval(coord));
++    half4 displColor = saturate(unpremul(displMap.eval(coord)));
+     half2 displ = half2(dot(displColor, xSelect), dot(displColor, ySelect));
+     displ = scale * (displ - 0.5);
+     return colorMap.eval(coord + displ);
+diff --git a/src/text/gpu/GlyphVector.cpp b/src/text/gpu/GlyphVector.cpp
+index d1a41e015b..7040436d16 100644
+--- a/src/text/gpu/GlyphVector.cpp
++++ b/src/text/gpu/GlyphVector.cpp
+@@ -73,14 +73,14 @@ std::optional<GlyphVector> GlyphVector::MakeFromBuffer(SkReadBuffer& buffer,
+         return std::nullopt;
+     }
+ 
+-    // Make sure we can multiply without overflow in the check below.
+-    static constexpr int kMaxCount = (int)(INT_MAX / sizeof(uint32_t));
+-    if (!buffer.validate(glyphCount <= kMaxCount)) {
++    // Make sure we won't overflow the glyphCount math or allocation below.
++    if (!buffer.validate(BagOfBytes::WillCountFit<GlyphBytes>(glyphCount))) {
+         return std::nullopt;
+     }
+ 
+     // Check for enough bytes to populate the packedGlyphID array. If not enough something has
+     // gone wrong.
++    static_assert(sizeof(GlyphBytes) >= sizeof(uint32_t));
+     if (!buffer.validate(glyphCount * sizeof(uint32_t) <= buffer.available())) {
+         return std::nullopt;
+     }
+diff --git a/src/text/gpu/SDFMaskFilter.cpp b/src/text/gpu/SDFMaskFilter.cpp
+index 0870d36a74..467132c412 100644
+--- a/src/text/gpu/SDFMaskFilter.cpp
++++ b/src/text/gpu/SDFMaskFilter.cpp
+@@ -53,6 +53,12 @@ bool SDFMaskFilterImpl::filterMask(SkMaskBuilder* dst, const SkMask& src,
+         && src.fFormat != SkMask::kLCD16_Format) {
+         return false;
+     }
++    // Reject dimensions whose distance field or scratch storage cannot be allocated
++    if (SkComputeDistanceFieldSize(src.fBounds.width(), src.fBounds.height()) == 0) {
++        dst->image() = nullptr;
++        dst->bounds().setEmpty();
++        return false;
++    }
+ 
+     *dst = SkMaskBuilder::PrepareDestination(SK_DistanceFieldPad, SK_DistanceFieldPad, src);
+     dst->format() = SkMask::kSDF_Format;
+@@ -69,19 +75,26 @@ bool SDFMaskFilterImpl::filterMask(SkMaskBuilder* dst, const SkMask& src,
+         return false;
+     }
+ 
++    bool success = false;
+     if (src.fFormat == SkMask::kA8_Format) {
+-        return SkGenerateDistanceFieldFromA8Image(dst->image(), src.fImage,
+-                                                  src.fBounds.width(), src.fBounds.height(),
+-                                                  src.fRowBytes);
++        success = SkGenerateDistanceFieldFromA8Image(
++                dst->image(), src.fImage, src.fBounds.width(), src.fBounds.height(), src.fRowBytes);
+     } else if (src.fFormat == SkMask::kLCD16_Format) {
+-        return SkGenerateDistanceFieldFromLCD16Mask(dst->image(), src.fImage,
+-                                                     src.fBounds.width(), src.fBounds.height(),
+-                                                     src.fRowBytes);
++        success = SkGenerateDistanceFieldFromLCD16Mask(
++                dst->image(), src.fImage, src.fBounds.width(), src.fBounds.height(), src.fRowBytes);
+     } else {
+-        return SkGenerateDistanceFieldFromBWImage(dst->image(), src.fImage,
+-                                                  src.fBounds.width(), src.fBounds.height(),
+-                                                  src.fRowBytes);
++        success = SkGenerateDistanceFieldFromBWImage(
++                dst->image(), src.fImage, src.fBounds.width(), src.fBounds.height(), src.fRowBytes);
++    }
++
++    // Release the destination buffer when distance field generation fails
++    if (!success) {
++        SkMaskBuilder::FreeImage(dst->image());
++        dst->image() = nullptr;
++        dst->bounds().setEmpty();
++        return false;
+     }
++    return true;
+ }
+ 
+ void SDFMaskFilterImpl::computeFastBounds(const SkRect& src,
+diff --git a/src/text/gpu/SkChromeRemoteGlyphCache.cpp b/src/text/gpu/SkChromeRemoteGlyphCache.cpp
+index caf2869d3a..0f8fd71e61 100644
+--- a/src/text/gpu/SkChromeRemoteGlyphCache.cpp
++++ b/src/text/gpu/SkChromeRemoteGlyphCache.cpp
+@@ -185,9 +185,11 @@ void RemoteStrike::writePendingGlyphs(SkWriteBuffer& buffer) {
+         fHaveSentFontMetrics = true;
+     }
+ 
+-    // Make sure to install all the mask data into the glyphs before sending.
++    // Oversized glyphs are rejected by the atlas and sent as metrics-only
+     for (SkGlyph& glyph: fMasksToSend) {
+-        this->prepareForImage(&glyph);
++        if (SkGlyphDigest::FitsInAtlas(glyph)) {
++            this->prepareForImage(&glyph);
++        }
+     }
+ 
+     // Make sure to install all the path data into the glyphs before sending.

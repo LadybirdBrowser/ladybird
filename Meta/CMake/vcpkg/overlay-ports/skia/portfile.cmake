@@ -32,6 +32,7 @@ vcpkg_from_github(
         021-metal-draw-copies-and-mipmaps.patch
         022-check-mask-filtered-glyph-bounds.patch
         023-check-analytic-antialiasing-bounds.patch
+        024-backport-memory-safety-fixes.patch
 )
 
 # De-vendor

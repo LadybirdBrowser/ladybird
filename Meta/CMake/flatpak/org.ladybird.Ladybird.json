@@ -337,6 +337,10 @@
           "path": "../vcpkg/overlay-ports/skia/023-check-analytic-antialiasing-bounds.patch"
         },
         {
+          "type": "patch",
+          "path": "../vcpkg/overlay-ports/skia/024-backport-memory-safety-fixes.patch"
+        },
+        {
           "type": "file",
           "path": "skia/skia-configure.sh"
         },
