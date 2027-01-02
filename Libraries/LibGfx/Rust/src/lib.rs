@@ -32,6 +32,7 @@ mod font_metrics;
 pub mod fontconfig;
 pub mod geometry;
 mod glyph_ink;
+mod glyph_nesting;
 mod harfbuzz;
 pub mod image_frame;
 pub mod ipc;

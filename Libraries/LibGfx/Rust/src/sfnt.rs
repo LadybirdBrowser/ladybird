@@ -14,7 +14,7 @@ use std::ops::Range;
 pub const TABLE_DIRECTORY_HEADER_SIZE: usize = 12;
 pub const TABLE_RECORD_SIZE: usize = 16;
 
-const fn tag(name: &[u8; 4]) -> u32 {
+pub(crate) const fn tag(name: &[u8; 4]) -> u32 {
     u32::from_be_bytes(*name)
 }
 
@@ -23,12 +23,14 @@ const TRUETYPE_VERSION: u32 = 0x0001_0000;
 const CFF_VERSION: u32 = tag(b"OTTO");
 const APPLE_TRUETYPE_VERSION: u32 = tag(b"true");
 
+const BDAT: u32 = tag(b"bdat");
 const BHED: u32 = tag(b"bhed");
 const BLOC: u32 = tag(b"bloc");
 const CBDT: u32 = tag(b"CBDT");
 const CBLC: u32 = tag(b"CBLC");
 const CFF: u32 = tag(b"CFF ");
 const CFF2: u32 = tag(b"CFF2");
+const EBDT: u32 = tag(b"EBDT");
 const EBLC: u32 = tag(b"EBLC");
 const GLYF: u32 = tag(b"glyf");
 const HEAD: u32 = tag(b"head");
@@ -241,6 +243,44 @@ impl<'a> TableDirectory<'a> {
     fn table_header(&self, tag: u32, size: usize) -> Option<&'a [u8]> {
         self.data.get(self.find(tag)?.start..)?.get(..size)
     }
+}
+
+/// The tables with bitmaps that have no color of their own.
+const EMBEDDED_BITMAP_TABLES: [u32; 4] = [EBDT, EBLC, BDAT, BLOC];
+
+pub(crate) fn has_embedded_bitmaps(data: &[u8], face_index: u32) -> bool {
+    TableDirectory::of_face(data, face_index).is_some_and(|directory| {
+        directory
+            .records()
+            .any(|record| EMBEDDED_BITMAP_TABLES.contains(&record.tag))
+    })
+}
+
+/// Takes the tables with embedded bitmaps out of the table directory of a face. Fails if that leaves no glyphs.
+pub(crate) fn drop_embedded_bitmaps(data: &mut [u8], face_index: u32) -> Result<(), &'static str> {
+    let offset = table_directory_offset(data, face_index).ok_or(NO_SFNT_FACE)?;
+    let directory = TableDirectory::at(data, offset).ok_or(NO_SFNT_FACE)?;
+    if ![GLYF, CFF, CFF2, CBLC, SBIX]
+        .iter()
+        .any(|&tag| directory.has_table(tag))
+    {
+        return Err("Font face has no glyphs other than embedded bitmaps");
+    }
+    let records: Vec<_> = directory
+        .records()
+        .zip(directory.records.as_chunks::<TABLE_RECORD_SIZE>().0)
+        .filter(|(record, _)| !EMBEDDED_BITMAP_TABLES.contains(&record.tag))
+        .map(|(_, bytes)| *bytes)
+        .collect();
+    let table_count = u16::try_from(records.len()).ok().and_then(NonZeroU16::new);
+    let header = table_directory_header(directory.version, table_count.ok_or(NO_SFNT_FACE)?);
+    let directory = [&header, records.as_flattened()].concat();
+    data[offset..offset + directory.len()].copy_from_slice(&directory);
+    // The directory can overlap the header of a collection, which then leads to another directory.
+    if has_embedded_bitmaps(data, face_index) {
+        return Err(NO_SFNT_FACE);
+    }
+    Ok(())
 }
 
 /// The data from which HarfBuzz, and so LibGfx, reads the tables of a face. HarfBuzz reads a collection from a copy in
