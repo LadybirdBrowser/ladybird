@@ -1,0 +1,47 @@
+<!doctype html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    #host {
+        font: 16px/20px monospace;
+    }
+    .contents {
+        display: contents;
+    }
+    .table::before {
+        content: "before";
+        display: table;
+    }
+</style>
+<div id="host"></div>
+<script>
+    // Script changes the children of an element beside the style update that gives the element "display: contents". The
+    // layout of that update moves the boxes of the children into the box of #host, before it takes in the changes.
+    asyncTest(async done => {
+        const cases = [
+            ["element removed", "<div>1</div>", parent => parent.firstChild.remove()],
+            ["element with ::before removed", `<div class="table">1</div>`, parent => parent.firstChild.remove()],
+            ["element inserted", "<div>1</div>", parent => parent.append(document.createElement("div"), "2")],
+            ["text made visible", "<div>1</div> ", parent => (parent.lastChild.data = "2")],
+            ["text emptied", "<div>1</div>2", parent => (parent.lastChild.data = "")],
+        ];
+        for (const [name, content, change] of cases) {
+            host.innerHTML = `<div>${content}</div>`;
+            const parent = host.firstChild;
+            const before = host.offsetHeight;
+            const state = await whileRecordingInFlight(
+                () => (parent.className = "contents"),
+                state => {
+                    change(parent);
+                    return state;
+                },
+                "style"
+            );
+            await twoFramesLanded();
+            const after = host.offsetHeight;
+            host.style.width = host.style.width ? "" : "300px";
+            println(`${name} while ${state}: ${before} ${after} ${host.offsetHeight}`);
+        }
+        done();
+    });
+</script>
