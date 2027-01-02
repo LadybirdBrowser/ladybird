@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="editor" contenteditable="true"></div>
+<script>
+    test(() => {
+        for (const [html, command] of [
+            ["<ul></ul><ul></ul>", "insertOrderedList"],
+            ["<ol><li>a</li></ol><ul></ul>", "insertOrderedList"],
+            ["<ul></ul>a", "insertUnorderedList"],
+            ["<ul></ul><blockquote>a</blockquote>", "insertUnorderedList"],
+        ]) {
+            editor.innerHTML = html;
+            getSelection().selectAllChildren(editor);
+            document.execCommand(command);
+            println(`${html} ${command}: ${editor.innerHTML}`);
+        }
+        editor.remove();
+    });
+</script>

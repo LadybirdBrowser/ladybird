@@ -2269,6 +2269,13 @@ pub(crate) fn toggle_lists(main_thread: &mut MayRunScript<'_>, document: NodeRef
                         // 1. Let children be list's children.
                         push_children(children, list);
 
+                        // AD-HOC: The steps below need a child. So remove an empty list, as they do with one whose
+                        //         children they have moved.
+                        if children.is_empty() {
+                            history::remove_node(main_thread, list);
+                            return;
+                        }
+
                         // 2. Record the values of children, and let values be the result.
                         let values = record_the_values_of_nodes(main_thread, children.as_slice());
 
@@ -2507,14 +2514,16 @@ pub(crate) fn toggle_lists(main_thread: &mut MayRunScript<'_>, document: NodeRef
                         // 2. Let list be sublist's first member's parent's previousSibling.
 
                         // 3. Normalize sublists of list's lastChild.
-                        let last_child = list.last_child().expect("list has children");
-                        let active_range = active_range(main_thread, document);
-                        normalize_sublists_in_node(main_thread, active_range, last_child);
+                        if let Some(last_child) = list.last_child() {
+                            let active_range = active_range(main_thread, document);
+                            normalize_sublists_in_node(main_thread, active_range, last_child);
+                        }
 
                         // 4. If list's lastChild is not an editable HTML element with local name tag name, call
                         //    createElement(tag name) on the context object, and append the result as the last child of list.
-                        let last_child = list.last_child().expect("list has children");
-                        if !is_editable(main_thread, last_child) || !is_html_element_named_tag_name(last_child) {
+                        if !list.last_child().is_some_and(|last_child| {
+                            is_editable(main_thread, last_child) && is_html_element_named_tag_name(last_child)
+                        }) {
                             let new_list = create_tag_name(main_thread);
                             history::insert_node_before(main_thread, new_list, list, None);
                         }
