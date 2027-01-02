@@ -35,15 +35,54 @@ PageKeeper::PageKeeper(ViewImplementation& view)
 
 PageKeeper::~PageKeeper() = default;
 
+static StringView reason_of(DiscardBlockers blocker)
+{
+    switch (blocker) {
+    case DiscardBlockers::NotATab:
+        return "it is not in a tab"sv;
+    case DiscardBlockers::NotRestorable:
+        return "the tab has a dialog, is going to another page or closes, or another tab can reach it"sv;
+    case DiscardBlockers::Pinned:
+        return "the tab is pinned"sv;
+    case DiscardBlockers::Loading:
+        return "the page is still loading"sv;
+    case DiscardBlockers::Crashed:
+        return "the page has crashed"sv;
+    case DiscardBlockers::PlayingAudio:
+    case DiscardBlockers::RecentlyPlayedAudio:
+        return "the page plays sound, or did a moment ago"sv;
+    case DiscardBlockers::CapturingAudio:
+        return "the page uses the microphone"sv;
+    case DiscardBlockers::CapturingVideo:
+        return "the page uses the camera"sv;
+    case DiscardBlockers::UsingLocation:
+        return "the page follows the location of the user"sv;
+    case DiscardBlockers::SharingDisplay:
+        return "the page records the screen"sv;
+    case DiscardBlockers::OwnsAView:
+        return "the page has a window of its own, such as Picture-in-Picture"sv;
+    case DiscardBlockers::DevToolsConnected:
+        return "the developer tools are open"sv;
+    case DiscardBlockers::AwaitingPermissionPrompt:
+        return "the page waits for an answer to a permission prompt"sv;
+    default:
+        return "the tab has to stay loaded"sv;
+    }
+}
+
 Optional<String> PageKeeper::why_page_cannot_be_saved() const
 {
     if (m_view.is_private() == IsPrivate::Yes)
         return "nothing of a private window is written to a file"_string;
 
-    // NB: The tab of a test is the one that the user would be looking at.
-    constexpr auto blockers_in_every_test = DiscardBlockers::Visible | DiscardBlockers::CurrentTabOfWindow;
-    if (auto blockers = m_view.discard_blockers(ViewImplementation::DiscardReason::Extension, MonotonicTime::now()) & ~blockers_in_every_test; blockers != DiscardBlockers::None)
-        return MUST(String::formatted("the tab can't be unloaded, DiscardBlockers: {:#x}", to_underlying(blockers)));
+    // NB: The user can be looking at the tab, and the process of the page knows whether it can save what they typed.
+    constexpr auto blockers_to_ignore = DiscardBlockers::Visible | DiscardBlockers::CurrentTabOfWindow | DiscardBlockers::UserEdits;
+    auto blockers = to_underlying(m_view.discard_blockers(ViewImplementation::DiscardReason::Extension, MonotonicTime::now()) & ~blockers_to_ignore);
+    Vector<StringView> reasons;
+    for (; blockers != 0; blockers &= blockers - 1)
+        reasons.append(reason_of(static_cast<DiscardBlockers>(blockers & -blockers)));
+    if (!reasons.is_empty())
+        return MUST(String::join('\n', reasons));
 
     size_t number_of_pages = 0;
     m_view.traversable().for_each_hosting_page([&](auto const&) { ++number_of_pages; });
