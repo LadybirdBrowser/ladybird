@@ -952,6 +952,9 @@ void open_appkit_sheet_without_background(QDialog& dialog)
                                                                   auto* window = appkit_window_for(dialog);
                                                                   if (!window.isSheet)
                                                                       return;
+                                                                  // The browser can open a dialog by itself, which must
+                                                                  // not keep the user from quitting or logging out.
+                                                                  window.preventsApplicationTerminationWhenModal = NO;
                                                                   for (NSView* view in window.contentView.superview.subviews) {
                                                                       if ([view isKindOfClass:NSVisualEffectView.class])
                                                                           view.hidden = YES;
