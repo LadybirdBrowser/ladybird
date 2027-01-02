@@ -737,6 +737,20 @@ impl SnapshotBuilder<'_> {
         })
     }
 
+    /// How GetMethod found the trap, without running any user code while taking the snapshot.
+    fn proxy_trap(
+        &self,
+        proxy: &ProxyObject,
+        site: StaticPropertyLookupCacheSite,
+        key: &PropertyKey,
+    ) -> Option<(Value, PropertyLookupCacheEntryData)> {
+        if proxy.is_revoked() {
+            return None;
+        }
+        let cache = self.vm.static_property_lookup_cache(site);
+        named_cache_property_value(self.vm, proxy.handler(), key, cache)
+    }
+
     /// A missing trap forwards the read to the target with the proxy as receiver. Only data properties
     /// and missing properties are independent of that receiver.
     fn proxy_get(&mut self, caller: &Entry, cache: &PropertyLookupCache) -> Option<ProxyGetSnapshot> {
@@ -746,13 +760,7 @@ impl SnapshotBuilder<'_> {
         }
         let key = caller.executable.property_key(entry.property_offset as usize);
         let proxy = entry.prototype?.downcast::<ProxyObject>()?;
-        if proxy.is_revoked() {
-            return None;
-        }
-        let cache = self
-            .vm
-            .static_property_lookup_cache(StaticPropertyLookupCacheSite::ProxyGet);
-        let (trap, handler) = named_cache_property_value(self.vm, proxy.handler(), &NAMES.get, cache)?;
+        let (trap, handler) = self.proxy_trap(&proxy, StaticPropertyLookupCacheSite::ProxyGet, &NAMES.get)?;
         let kind = if handler.entry_type == PropertyLookupCacheEntryType::GetMissingProperty {
             let (value, lookup) = keyed_cache_property_value(self.vm, proxy.target(), key)?;
             if value.is_accessor() {
@@ -1120,13 +1128,31 @@ impl SnapshotBuilder<'_> {
 
     /// Describes how the single callee of a call site forwarded its calls, if the snapshot can describe it.
     fn forwarded_call(&mut self, call: CallSite<'_>, caller: &Entry) -> Option<ForwardedCallSnapshot> {
-        let target = call.forwarded_target()?;
-        let forwarding = match call.forwarding.get() {
-            forwarding if forwarding == CallFeedbackForwarding::Apply as u8 => Forwarding::Apply,
-            forwarding if forwarding == CallFeedbackForwarding::Call as u8 => Forwarding::Call,
-            forwarding if forwarding == CallFeedbackForwarding::Bound as u8 => Forwarding::Bound,
-            forwarding if forwarding == CallFeedbackForwarding::Callback as u8 => Forwarding::Callback,
-            _ => return None,
+        let (forwarding, target) = if let Some(target) = call.forwarded_target() {
+            let forwarding = match call.forwarding.get() {
+                forwarding if forwarding == CallFeedbackForwarding::Apply as u8 => Forwarding::Apply,
+                forwarding if forwarding == CallFeedbackForwarding::Call as u8 => Forwarding::Call,
+                forwarding if forwarding == CallFeedbackForwarding::Bound as u8 => Forwarding::Bound,
+                forwarding if forwarding == CallFeedbackForwarding::Callback as u8 => Forwarding::Callback,
+                _ => return None,
+            };
+            (forwarding, target)
+        } else {
+            // NB: The proxy's target never changes, so the call site need only remember the proxy.
+            let proxy = call.target()?.downcast::<ProxyObject>()?;
+            if !proxy.is_function() || proxy.shape().realm() != caller.realm {
+                return None;
+            }
+            let (trap, handler) = self.proxy_trap(&proxy, StaticPropertyLookupCacheSite::ProxyApply, &NAMES.apply)?;
+            let target = if handler.entry_type == PropertyLookupCacheEntryType::GetMissingProperty {
+                Value::from_object(proxy.target())
+            } else if trap.is_function() {
+                trap
+            } else {
+                return None;
+            };
+            let lookup = self.property_cache_entry(caller, handler)?;
+            (Forwarding::Proxy(self.snapshot.add(&[lookup])), target.as_cell())
         };
         let bound = match forwarding {
             Forwarding::Bound => Some(call.target()?.downcast::<BoundFunction>()?),

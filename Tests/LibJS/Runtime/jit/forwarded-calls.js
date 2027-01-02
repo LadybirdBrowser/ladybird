@@ -1,5 +1,5 @@
 // JIT code inlines functions called through Function.prototype.call,
-// Function.prototype.apply with the caller's arguments, and bound functions,
+// Function.prototype.apply with the caller's arguments, proxies and bound functions,
 // as the interpreter saw them forward their calls. These tests run every
 // function many times, so that with a low JIT threshold they are compiled.
 
@@ -308,6 +308,84 @@ test("bound calls preserve primitive receivers and arguments on fallback", () =>
     class Constructor {}
     expect(() => invoke(Constructor.bind(null), 1)).toThrow(TypeError);
     expect(invoke(strict.bind(target, 7), 3)).toEqual([target, 7, 3, 3]);
+});
+
+test("a forwarded proxy call picks up an inherited apply trap", () => {
+    const prototype = {};
+    const receiver = {
+        value: 42,
+        method: new Proxy(function (x) {
+            return this.value + x;
+        }, Object.create(prototype)),
+    };
+    function invoke(x) {
+        return receiver.method(x);
+    }
+    for (let i = 0; i < iterations; ++i) expect(invoke(i)).toBe(42 + i);
+    prototype.apply = (target, receiver, args) => receiver.value - args[0];
+    expect(invoke(1)).toBe(41);
+});
+
+test("a proxy call checks the callee and the value of its apply trap", () => {
+    const handler = {
+        apply(target, receiver, args) {
+            return target(args[0]);
+        },
+    };
+    const proxy = new Proxy(x => x + 1, handler);
+    function invoke(f, x) {
+        return f(x);
+    }
+    for (let i = 0; i < iterations; ++i) expect(invoke(proxy, i)).toBe(i + 1);
+    handler.apply = () => 42;
+    expect(invoke(proxy, 0)).toBe(42);
+    expect(invoke(new Proxy(x => x - 1, {}), 0)).toBe(-1);
+});
+
+test("inlined apply traps see a fresh array, the handler and the original receiver", () => {
+    const handler = {
+        apply(target, receiver, args) {
+            return [this, target, receiver, args];
+        },
+    };
+    function f() {}
+    const { proxy, revoke } = Proxy.revocable(f, handler);
+    const receiver = { proxy };
+    function invoke(value) {
+        return receiver.proxy(value);
+    }
+    let previous;
+    for (let i = 0; i < iterations; ++i) {
+        const [self, target, object, args] = invoke(i);
+        expect(self).toBe(handler);
+        expect(target).toBe(f);
+        expect(object).toBe(receiver);
+        expect(args).not.toBe(previous);
+        expect(args).toEqual([i]);
+        previous = args;
+    }
+    revoke();
+    expect(() => invoke(0)).toThrow(TypeError);
+});
+
+test("a proxy call reads apply once, even if the getter revokes the proxy", () => {
+    let lookups = 0;
+    function add(value) {
+        return this.base + value;
+    }
+    const { proxy, revoke } = Proxy.revocable(add, {
+        get apply() {
+            if (++lookups === iterations + 1) revoke();
+            return lookups % 2 ? undefined : Reflect.apply;
+        },
+    });
+    const receiver = { base: 42, add: proxy };
+    function invoke(value) {
+        return receiver.add(value);
+    }
+    for (let i = 0; i <= iterations; ++i) expect(invoke(i)).toBe(42 + i);
+    expect(() => invoke(0)).toThrow(TypeError);
+    expect(lookups).toBe(iterations + 1);
 });
 
 test("stack overflow unwinds bound calls", () => {

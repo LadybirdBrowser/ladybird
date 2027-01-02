@@ -686,6 +686,8 @@ pub enum Forwarding {
     Call,
     /// A bound function.
     Bound,
+    /// A proxy. The entry describes the handler's lookup of `apply`.
+    Proxy(OptionalRow<PropertyCacheEntrySnapshot>),
     /// A builtin written in JavaScript, which calls its first argument back.
     /// The site's `inline_executable` is the builtin, the forwarded call's
     /// that of the callback.
