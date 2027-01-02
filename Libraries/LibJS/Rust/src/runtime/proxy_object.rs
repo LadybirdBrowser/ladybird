@@ -22,7 +22,7 @@ use crate::layout::member::Member;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{
-    call, call_function_object, create_list_from_array_like, is_compatible_property_descriptor,
+    call_function_object, create_list_from_array_like, is_compatible_property_descriptor,
 };
 use crate::runtime::array::Array;
 use crate::runtime::common_property_names::NAMES;
@@ -30,10 +30,9 @@ use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::{FUNCTION_OBJECT_METHODS, FunctionObject};
-use crate::runtime::function_prototype::STACK_ARGUMENT_CAPACITY;
 use crate::runtime::object::{
     CacheableGetPropertyMetadata, CacheableSetPropertyMetadata, KnownOwnProperty,
-    MayInterfereWithIndexedPropertyAccess, ObjectMethods, PropertyLookupPhase, SetResult, StackFrameInfo,
+    MayInterfereWithIndexedPropertyAccess, NewElements, ObjectMethods, PropertyLookupPhase, SetResult, StackFrameInfo,
 };
 use crate::runtime::property_descriptor::{
     PropertyDescriptor, from_property_descriptor_in_realm, to_property_descriptor,
@@ -1212,31 +1211,17 @@ impl ProxyObject {
         Ok(trap_result)
     }
 
-    /// callee_context.arguments_span().trim(callee_context.passed_argument_count): the passed arguments only, without
-    /// the argument slots that a target with more formal parameters than arguments were passed asked for.
-    fn arguments_of<'vm>(vm: &'vm Vm, callee_context: &ExecutionContext) -> MarkedVec<'vm, Value> {
-        let passed_arguments = callee_context
+    /// CreateArrayFromList(argumentsList) for an apply or construct trap. The target's
+    /// frame can also have slots for missing parameters and bound arguments.
+    fn arguments_array(&self, vm: &Vm, callee_context: &ExecutionContext) -> Gc<Array> {
+        let arguments = callee_context
             .arguments()
             .iter()
-            .take(callee_context.passed_argument_count.get() as usize);
-        let arguments = MarkedVec::with_capacity(vm, passed_arguments.len());
-        for argument in passed_arguments {
-            arguments.push(argument.get());
-        }
-        arguments
-    }
-
-    fn with_arguments<R>(vm: &Vm, callee_context: &ExecutionContext, callback: impl FnOnce(&[Value]) -> R) -> R {
-        let passed_argument_count =
-            (callee_context.passed_argument_count.get() as usize).min(callee_context.arguments().len());
-        if passed_argument_count <= STACK_ARGUMENT_CAPACITY {
-            let mut arguments = [Value::UNDEFINED; STACK_ARGUMENT_CAPACITY];
-            for (argument, passed_argument) in arguments.iter_mut().zip(callee_context.arguments()) {
-                *argument = passed_argument.get();
-            }
-            return callback(&arguments[..passed_argument_count]);
-        }
-        callback(&Self::arguments_of(vm, callee_context).values())
+            .take(callee_context.passed_argument_count.get() as usize)
+            .map(Cell::get);
+        Array::create_with_elements(vm, realm_for_trap_arguments(vm, self), |defer_gc| {
+            NewElements::from_values(vm, defer_gc, arguments)
+        })
     }
 
     // 10.5.12 [[Call]] ( thisArgument, argumentsList ), https://tc39.es/ecma262/#sec-proxy-object-internal-methods-and-internal-slots-call-thisargument-argumentslist
@@ -1248,8 +1233,6 @@ impl ProxyObject {
     ) -> ThrowCompletionOr<Value> {
         let _recursion_depth_updater = limit_proxy_recursion_depth(vm)?;
         let proxy = as_proxy_object(object);
-
-        let realm = realm_for_trap_arguments(vm, object);
 
         // 1. Perform ? ValidateNonRevokedProxy(O).
         proxy.validate_non_revoked_proxy(vm)?;
@@ -1269,19 +1252,20 @@ impl ProxyObject {
         // 6. If trap is undefined, then
         let Some(trap) = trap else {
             // a. Return ? Call(target, thisArgument, argumentsList).
-            return Self::with_arguments(vm, callee_context, |arguments| {
-                call(vm, Value::from_object(target), this_argument, arguments)
-            });
+            // OPTIMIZATION: get_stack_frame_info() already sized this frame for the target.
+            let internal_call = target
+                .internal_call_method()
+                .expect("the target of a callable proxy is callable");
+            return internal_call(&target, vm, callee_context, this_argument);
         };
 
         // 7. Let argArray be CreateArrayFromList(argumentsList).
-        let arguments_array =
-            Self::with_arguments(vm, callee_context, |arguments| Array::create_from(vm, realm, arguments));
+        let arguments_array = proxy.arguments_array(vm, callee_context);
 
         // 8. Return ? Call(trap, handler, « target, thisArgument, argArray »).
-        call(
+        call_function_object(
             vm,
-            Value::from_object(trap),
+            trap,
             Value::from_object(handler),
             &[
                 Value::from_object(target),
@@ -1311,8 +1295,6 @@ impl ProxyObject {
         let _recursion_depth_updater = limit_proxy_recursion_depth(vm)?;
         let proxy = as_proxy_object(object);
 
-        let realm = realm_for_trap_arguments(vm, object);
-
         // 1. Perform ? ValidateNonRevokedProxy(O).
         proxy.validate_non_revoked_proxy(vm)?;
 
@@ -1339,13 +1321,12 @@ impl ProxyObject {
         };
 
         // 8. Let argArray be CreateArrayFromList(argumentsList).
-        let arguments_array =
-            Self::with_arguments(vm, callee_context, |arguments| Array::create_from(vm, realm, arguments));
+        let arguments_array = proxy.arguments_array(vm, callee_context);
 
         // 9. Let newObj be ? Call(trap, handler, « target, argArray, newTarget »).
-        let new_object = call(
+        let new_object = call_function_object(
             vm,
-            Value::from_object(trap),
+            trap,
             Value::from_object(handler),
             &[
                 Value::from_object(target),
