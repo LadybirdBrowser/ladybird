@@ -220,11 +220,13 @@ mod ipc_types {
     include!(concat!(env!("OUT_DIR"), "/Geolocation.rs"));
     include!(concat!(env!("OUT_DIR"), "/WebContentClient.rs"));
     include!(concat!(env!("OUT_DIR"), "/WebContentServer.rs"));
+    include!(concat!(env!("OUT_DIR"), "/WebContentTestClient.rs"));
 
     use core::primitive::{i64 as Web_UniqueNodeID, u32 as Web_Gamepad_GamepadHandle, u64 as Web_PageId};
 
     use crate::bindings::interface::NavigatorCompatibilityMode as Web_NavigatorCompatibilityMode;
     use crate::clipboard::system_clipboard::Item as Web_Clipboard_SystemClipboardItem;
+    use crate::html::visibility_state::VisibilityState as Web_HTML_VisibilityState;
     use crate::html::window::UserActivationConsumption as Web_HTML_UserActivationConsumption;
     use crate::internals::internals::SpellingMenuItem as Web_SpellingMenuActionForTesting;
     use crate::media_session::media_session::MediaSessionAction as Web_Bindings_MediaSessionAction;
@@ -246,7 +248,10 @@ mod ipc_types {
     };
     use libcompositing_rust::ipc_types::Gfx_ShareableBitmap;
     use libgfx_rust::{Color as Gfx_Color, IntRect as Web_DevicePixelRect, IntSize as Gfx_IntSize};
-    use libscreencapture_rust::ipc_types::{ScreenCapture_DisplayCaptureOutcome, ScreenCapture_SelectionOptions};
+    use libscreencapture_rust::ipc_types::{
+        ScreenCapture_BrowserPickerAnswerForTesting, ScreenCapture_DisplayCaptureOutcome,
+        ScreenCapture_SelectionOptions, ScreenCapture_SourceEnd, ScreenCapture_SyntheticSelection,
+    };
     use libweb_rust::dom::fullscreen::FullscreenRequestType as Web_Fullscreen_RequestType;
     use libweb_rust::editing::composition::InputMode as Web_HTML_InputMode;
     use libweb_rust::editing::spelling::SpellingError as Web_SpellingError;

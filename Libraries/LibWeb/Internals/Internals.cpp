@@ -697,11 +697,10 @@ bool web_internals_compiled_script_cache_contains(HTML::Window& window, FlatPtr 
     return web_html_compiled_script_cache_contains(partition->raw_identity(), url_without_fragment.raw_identity(), false, 1);
 }
 
-bool web_internals_set_disk_cache_enabled_for_navigations(HTML::Window& window, bool enabled)
+bool web_internals_set_disk_cache_enabled_for_navigations(bool enabled)
 {
     auto was_enabled = Web::Fetch::Fetching::disk_cache_enabled_for_navigations_for_testing();
     Web::Fetch::Fetching::set_disk_cache_enabled_for_navigations_for_testing(enabled);
-    window.page().client().page_did_make_request_for_testing("set-disk-cache-enabled-for-navigations"sv, Vector<String> { enabled ? "true"_string : "false"_string });
     return was_enabled;
 }
 
@@ -1142,12 +1141,26 @@ bool web_internals_rendering_update_holds_tasks_of(GC::Cell& document)
     return HTML::main_thread_event_loop().rendering_update_in_flight_holds_tasks_of_for_testing(as<DOM::Document>(document));
 }
 
-void web_internals_did_finish_test(HTML::Window& window, FlatPtr text)
+void web_internals_set_browser_zoom(HTML::Window& window, double factor)
 {
-    // Reset gamepad access, so that no test relies on the gamepad use and gestures of an earlier one
-    window.page().client().page_did_make_request_for_testing("reset-gamepad-access"sv, {});
+    window.page().client().set_browser_zoom_for_testing(factor);
+}
 
-    // Clear any input state
+void web_internals_set_device_pixel_ratio(HTML::Window& window, double ratio)
+{
+    window.page().client().set_device_pixel_ratio_for_testing(ratio);
+}
+
+void web_internals_reset_cookie_versions(HTML::Window& window)
+{
+    for (auto const& navigable : window.page().hosted_navigables()) {
+        if (auto document = navigable->active_document())
+            document->reset_cookie_version();
+    }
+}
+
+void web_internals_clear_input_state(HTML::Window& window)
+{
     if (auto local_root = local_root_of(window)) {
         local_root->event_handler().clear_per_test_input_state();
         WebDriver::reset_input(window.page());
@@ -1156,11 +1169,6 @@ void web_internals_did_finish_test(HTML::Window& window, FlatPtr text)
         compositor_context->clear_per_test_input_state_for_testing();
     if (window.page().input_trace().is_recording())
         (void)take_input_trace_records(window);
-
-    // Restore the page to the visible state.
-    window.page().client().page_did_make_request_for_testing("set-system-visibility-state"sv, Vector<String> { "visible"_string });
-
-    window.page().client().page_did_finish_test(Utf16String::from_raw(text));
 }
 
 void web_internals_set_force_dark_enabled(HTML::Window& window, bool enabled)
@@ -1276,8 +1284,6 @@ void web_internals_set_preferred_color_scheme(HTML::Window& window, FlatPtr colo
 
 void web_internals_set_page_focus(HTML::Window& window, bool has_focus)
 {
-    // Publish before dispatching events so a handler's later focus change supersedes this one.
-    window.page().client().page_did_make_request_for_testing("set-system-focus"sv, Vector<String> { has_focus ? "true"_string : "false"_string });
     window.page().client().set_has_focus(has_focus);
 }
 

@@ -12,73 +12,73 @@
 
 endpoint WebContentTestClient routed by Web::PageId page_id
 {
-    did_finish_test(Web::PageId page_id, String text) =|
-    did_set_test_timeout(Web::PageId page_id, double milliseconds) =|
+    [RustSender] did_finish_test(Web::PageId page_id, String text) =|
+    [RustSender] did_set_test_timeout(Web::PageId page_id, double milliseconds) =|
     did_receive_reference_test_metadata(Web::PageId page_id, JsonValue result) =|
 
-    did_expire_cookies_with_time_offset(AK::Duration offset) => ()
+    [RustSender] did_expire_cookies_with_time_offset(AK::Duration offset) => ()
     did_store_hsts_policy_for_testing(String domain, HTTP::HSTS::ParsedHSTSPolicy policy) => ()
     [NotRouted] did_request_clear_storage_for_testing(Web::PageId page_id, Web::StorageAPI::StorageEndpointType storage_endpoint, Web::HTML::EnvironmentId environment_id) => ()
-    did_simulate_worker_request_server_connection_loss(Web::PageId page_id) => ()
-    did_request_service_worker_termination_for_testing(Web::PageId page_id, u64 service_worker_id, bool kill_process) => ()
-    did_request_reload_of_stored_service_worker_registrations_for_testing(Web::PageId page_id) => ()
+    [RustSender] did_simulate_worker_request_server_connection_loss(Web::PageId page_id) => ()
+    [RustSender] did_request_service_worker_termination_for_testing(Web::PageId page_id, u64 service_worker_id, bool kill_process) => ()
+    [RustSender] did_request_reload_of_stored_service_worker_registrations_for_testing(Web::PageId page_id) => ()
 
     [NotRouted] set_permission_for_testing(Web::PageId page_id, Web::HTML::CrossProcessId document_id, String name, String state) => (Web::Permissions::PermissionSnapshot snapshot)
-    [NotRouted] set_next_permission_prompt_outcome_for_testing(Web::PageId page_id, String name, String outcome, bool held) => ()
-    [NotRouted] set_paste_confirmation_answer_for_testing(Web::PageId page_id, String answer, u32 reads) => ()
-    [NotRouted] set_system_microphone_authorization_for_testing(Web::PageId page_id, String authorization, String answer, bool held) => ()
-    [NotRouted] release_system_microphone_answer_for_testing(Web::PageId page_id) => ()
-    [NotRouted] did_request_microphone_state_for_testing(Web::PageId page_id) => (String state)
-    [NotRouted] set_system_camera_authorization_for_testing(Web::PageId page_id, String authorization, String answer, bool held) => ()
-    [NotRouted] release_system_camera_answer_for_testing(Web::PageId page_id) => ()
-    [NotRouted] did_request_camera_state_for_testing(Web::PageId page_id) => (String state)
+    [NotRouted, RustSender] set_next_permission_prompt_outcome_for_testing(Web::PageId page_id, String name, String outcome, bool held) => ()
+    [NotRouted, RustSender] set_paste_confirmation_answer_for_testing(Web::PageId page_id, String answer, u32 reads) => ()
+    [NotRouted, RustSender] set_system_microphone_authorization_for_testing(Web::PageId page_id, String authorization, String answer, bool held) => ()
+    [NotRouted, RustSender] release_system_microphone_answer_for_testing(Web::PageId page_id) => ()
+    [NotRouted, RustSender] did_request_microphone_state_for_testing(Web::PageId page_id) => (String state)
+    [NotRouted, RustSender] set_system_camera_authorization_for_testing(Web::PageId page_id, String authorization, String answer, bool held) => ()
+    [NotRouted, RustSender] release_system_camera_answer_for_testing(Web::PageId page_id) => ()
+    [NotRouted, RustSender] did_request_camera_state_for_testing(Web::PageId page_id) => (String state)
     // These script the synthetic sources of the page's ScreenCaptureServer, and act on the page's display capture sessions.
-    [NotRouted] set_next_synthetic_display_capture_selection_for_testing(Web::PageId page_id, ScreenCapture::SyntheticSelection selection) => ()
-    [NotRouted] end_display_capture_sources_for_testing(Web::PageId page_id, ScreenCapture::SourceEnd end) => ()
-    [NotRouted] set_display_capture_sources_muted_for_testing(Web::PageId page_id, bool muted) => ()
-    [NotRouted] resize_display_capture_sources_for_testing(Web::PageId page_id, u32 width, u32 height) => ()
-    [NotRouted] stop_display_capture_for_testing(Web::PageId page_id) => ()
-    [NotRouted] did_request_display_capture_session_count_for_testing(Web::PageId page_id) => (u32 count)
-    [NotRouted] did_request_display_sharing_state_for_testing(Web::PageId page_id) => (String state)
-    [NotRouted] set_next_display_capture_choice_for_testing(Web::PageId page_id, ScreenCapture::BrowserPickerAnswerForTesting answer) => ()
-    [NotRouted] did_request_display_capture_choice_is_open_for_testing(Web::PageId page_id) => (bool is_open)
-    [NotRouted] release_held_permission_prompt_for_testing(Web::PageId page_id, u32 waiters) => ()
+    [NotRouted, RustSender] set_next_synthetic_display_capture_selection_for_testing(Web::PageId page_id, ScreenCapture::SyntheticSelection selection) => ()
+    [NotRouted, RustSender] end_display_capture_sources_for_testing(Web::PageId page_id, ScreenCapture::SourceEnd end) => ()
+    [NotRouted, RustSender] set_display_capture_sources_muted_for_testing(Web::PageId page_id, bool muted) => ()
+    [NotRouted, RustSender] resize_display_capture_sources_for_testing(Web::PageId page_id, u32 width, u32 height) => ()
+    [NotRouted, RustSender] stop_display_capture_for_testing(Web::PageId page_id) => ()
+    [NotRouted, RustSender] did_request_display_capture_session_count_for_testing(Web::PageId page_id) => (u32 count)
+    [NotRouted, RustSender] did_request_display_sharing_state_for_testing(Web::PageId page_id) => (String state)
+    [NotRouted, RustSender] set_next_display_capture_choice_for_testing(Web::PageId page_id, ScreenCapture::BrowserPickerAnswerForTesting answer) => ()
+    [NotRouted, RustSender] did_request_display_capture_choice_is_open_for_testing(Web::PageId page_id) => (bool is_open)
+    [NotRouted, RustSender] release_held_permission_prompt_for_testing(Web::PageId page_id, u32 waiters) => ()
     [NotRouted] advance_permission_clock_for_testing(Web::PageId page_id, u64 milliseconds) => (Web::Permissions::PermissionSnapshot snapshot)
     [NotRouted] did_spoof_document_origin_for_testing(Web::PageId page_id, Web::HTML::EnvironmentId environment_id, URL::Origin origin) => ()
 
-    [NotRouted] did_request_echo_server_hostname(Web::PageId page_id) => (String hostname)
-    [NotRouted] did_request_ui_process_session_history_for_testing(Web::PageId page_id) => (String session_history)
-    [NotRouted] did_request_site_isolation_process_tree_for_testing(Web::PageId page_id) => (String process_tree)
+    [NotRouted, RustSender] did_request_echo_server_hostname(Web::PageId page_id) => (String hostname)
+    [NotRouted, RustSender] did_request_ui_process_session_history_for_testing(Web::PageId page_id) => (String session_history)
+    [NotRouted, RustSender] did_request_site_isolation_process_tree_for_testing(Web::PageId page_id) => (String process_tree)
     [NotRouted] did_request_now_playing_state_for_testing(Web::PageId page_id) => (Optional<Web::MediaSession::MediaSessionState> state)
     trigger_now_playing_action_for_testing(Web::PageId page_id, Web::Bindings::MediaSessionAction action, Optional<double> seek_offset, Optional<double> seek_time, Optional<bool> fast_seek) =|
 
-    [NotRouted] did_request_tab_is_playing_audio_for_testing(Web::PageId page_id) => (bool is_playing_audio)
-    [NotRouted] did_request_tab_is_heard_playing_audio_for_testing(Web::PageId page_id) => (bool is_heard_playing_audio)
-    [NotRouted] did_request_tab_is_using_microphone_for_testing(Web::PageId page_id) => (bool is_using_microphone)
-    [NotRouted] did_request_tab_is_capturing_audio_for_testing(Web::PageId page_id) => (bool is_capturing_audio)
-    [NotRouted] did_request_tab_is_capturing_video_for_testing(Web::PageId page_id) => (bool is_capturing_video)
-    [NotRouted] report_audio_capture_for_testing(Web::PageId page_id, Web::PageId labelled_page_id, bool capturing) => ()
-    [NotRouted] retire_picture_in_picture_window_for_testing(Web::PageId page_id) => ()
-    [NotRouted] set_blocks_pop_ups_for_testing(Web::PageId page_id, bool blocks) => ()
+    [NotRouted, RustSender] did_request_tab_is_playing_audio_for_testing(Web::PageId page_id) => (bool is_playing_audio)
+    [NotRouted, RustSender] did_request_tab_is_heard_playing_audio_for_testing(Web::PageId page_id) => (bool is_heard_playing_audio)
+    [NotRouted, RustSender] did_request_tab_is_using_microphone_for_testing(Web::PageId page_id) => (bool is_using_microphone)
+    [NotRouted, RustSender] did_request_tab_is_capturing_audio_for_testing(Web::PageId page_id) => (bool is_capturing_audio)
+    [NotRouted, RustSender] did_request_tab_is_capturing_video_for_testing(Web::PageId page_id) => (bool is_capturing_video)
+    [NotRouted, RustSender] report_audio_capture_for_testing(Web::PageId page_id, Web::PageId labelled_page_id, bool capturing) => ()
+    [NotRouted, RustSender] retire_picture_in_picture_window_for_testing(Web::PageId page_id) => ()
+    [NotRouted, RustSender] set_blocks_pop_ups_for_testing(Web::PageId page_id, bool blocks) => ()
     [NotRouted] did_request_tab_audibility_transitions_for_testing(Web::PageId page_id) => (Vector<bool> transitions)
     [NotRouted] did_request_has_populated_document_for_testing(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id) => (bool has_populated_document)
-    did_request_crash_of_remote_frame_processes_for_testing(Web::PageId page_id) =|
-    did_request_close_tab_for_testing(Web::PageId page_id, bool prompt_to_unload) =|
-    did_request_stop_loading_for_testing(Web::PageId page_id) =|
-    did_request_reload_for_testing(Web::PageId page_id, bool bypass_cache) =|
-    did_request_traverse_history_by_delta_for_testing(Web::PageId page_id, i32 delta) =|
+    [RustSender] did_request_crash_of_remote_frame_processes_for_testing(Web::PageId page_id) =|
+    [RustSender] did_request_close_tab_for_testing(Web::PageId page_id, bool prompt_to_unload) =|
+    [RustSender] did_request_stop_loading_for_testing(Web::PageId page_id) =|
+    [RustSender] did_request_reload_for_testing(Web::PageId page_id, bool bypass_cache) =|
+    [RustSender] did_request_traverse_history_by_delta_for_testing(Web::PageId page_id, i32 delta) =|
 
     did_reset_state_for_testing(Web::PageId page_id, Web::HTML::SessionHistoryEntryDescriptor active_entry) =|
-    [NotRouted] did_request_capture_session_history_snapshot_for_testing(Web::PageId page_id) => (bool captured)
-    [NotRouted] did_request_restore_session_history_snapshot_for_testing(Web::PageId page_id) => (bool restored)
-    [NotRouted] did_request_record_reported_session_history_for_testing(Web::PageId page_id) => (bool registered)
-    [NotRouted] did_request_reported_session_history_for_testing(Web::PageId page_id) => (String state)
+    [NotRouted, RustSender] did_request_capture_session_history_snapshot_for_testing(Web::PageId page_id) => (bool captured)
+    [NotRouted, RustSender] did_request_restore_session_history_snapshot_for_testing(Web::PageId page_id) => (bool restored)
+    [NotRouted, RustSender] did_request_record_reported_session_history_for_testing(Web::PageId page_id) => (bool registered)
+    [NotRouted, RustSender] did_request_reported_session_history_for_testing(Web::PageId page_id) => (String state)
 
     create_virtual_gamepad() => (Optional<Web::Gamepad::VirtualGamepad> virtual_gamepad)
     set_virtual_gamepad_button(Web::Gamepad::GamepadHandle handle, i32 button, bool down) =|
     set_virtual_gamepad_axis(Web::Gamepad::GamepadHandle handle, i32 axis, i16 value) =|
     disconnect_virtual_gamepad(Web::Gamepad::GamepadHandle handle) =|
     pump_gamepad_events() => (Vector<Web::Gamepad::GamepadChangeEvent> events)
-    reset_gamepad_access_for_testing(Web::PageId page_id) =|
+    [RustSender] reset_gamepad_access_for_testing(Web::PageId page_id) =|
     get_virtual_gamepad_received_rumble_effects(Web::Gamepad::GamepadHandle handle) => (Vector<Web::Gamepad::ReceivedDualRumbleEffect> dual_rumble_effects, Vector<Web::Gamepad::ReceivedTriggerRumbleEffect> trigger_rumble_effects)
 }

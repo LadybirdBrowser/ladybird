@@ -131,6 +131,23 @@ pub fn encode_for_cpp(value: impl Encode) -> Result<(Vec<u8>, Vec<RawAttachment>
     Ok((bytes, attachments.collect()))
 }
 
+/// The response that a request waits for. Only `decode` is compiled for each type of response.
+struct ExpectedResponse<'a> {
+    endpoint_magic: u32,
+    message_id: i32,
+    decode: &'a mut dyn FnMut(&mut Decoder<'_>) -> Result<(), DecodeError>,
+}
+
+impl<'a> ExpectedResponse<'a> {
+    fn new<R: EndpointMessage>(decode: &'a mut dyn FnMut(&mut Decoder<'_>) -> Result<(), DecodeError>) -> Self {
+        Self {
+            endpoint_magic: R::ENDPOINT_MAGIC,
+            message_id: R::MESSAGE_ID,
+            decode,
+        }
+    }
+}
+
 /// A message that a C++ connection received and hands over undecoded, with where what Rust makes of it goes:
 /// `IPC::FfiRawMessage`.
 #[repr(C)]
@@ -151,18 +168,30 @@ impl RawMessage<'_> {
     /// As for `hand_to()`.
     pub unsafe fn into_response<R: EndpointMessage + Decode>(self) -> Option<R> {
         let mut response = None;
+        let mut decode = |decoder: &mut Decoder<'_>| {
+            response = Some(decoder.decode()?);
+            Ok(())
+        };
+        let expected = ExpectedResponse::new::<R>(&mut decode);
+        // SAFETY: Guaranteed by the caller.
+        unsafe { self.decode_response(expected) };
+        response
+    }
+
+    /// # Safety
+    ///
+    /// As for `hand_to()`.
+    unsafe fn decode_response(self, expected: ExpectedResponse<'_>) {
         let decode = |bytes: &[u8], attachments, _| {
             let mut decoder = Decoder::new(bytes, attachments);
-            let (magic, id) = decode_message_header(&mut decoder)?;
-            if magic != R::ENDPOINT_MAGIC || id != R::MESSAGE_ID {
+            if decode_message_header(&mut decoder)? != (expected.endpoint_magic, expected.message_id) {
                 return Err(DecodeError::InvalidValue("response header").into());
             }
-            response = Some(decoder.decode()?);
+            (expected.decode)(&mut decoder)?;
             Ok(None)
         };
         // SAFETY: Guaranteed by the caller.
         unsafe { self.hand_to(decode) };
-        response
     }
 
     /// Has `dispatch`, the dispatcher of the message's endpoint over a stub, decode the message and hand it to that
@@ -244,11 +273,13 @@ pub struct FfiThreadSafeMessagePoster {
     unref: unsafe extern "C" fn(*mut c_void),
 }
 
-/// One reference to an `IPC::ConnectionBase`, and how to make synchronous requests on it: `IPC::FfiConnection`.
+/// One reference to an `IPC::ConnectionBase`, and how to post messages and make synchronous requests on it:
+/// `IPC::FfiConnection`.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct FfiConnection {
     connection_with_one_reference: *mut c_void,
+    post_message: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>, ak::Span<'_, RawAttachment>),
     send_sync_request: unsafe extern "C" fn(
         *mut c_void,
         ak::Span<'_, u8>,
@@ -269,10 +300,10 @@ const _: () = {
     assert!(size_of::<RawAttachment>() == 16);
     assert!(size_of::<RawMessage<'_>>() == size_of::<[usize; 8]>());
     assert!(size_of::<FfiThreadSafeMessagePoster>() == 6 * size_of::<usize>());
-    assert!(size_of::<FfiConnection>() == 4 * size_of::<usize>());
+    assert!(size_of::<FfiConnection>() == 5 * size_of::<usize>());
 };
 
-/// Makes synchronous requests on a C++ connection, on the thread that owns it.
+/// Posts messages and makes synchronous requests on a C++ connection, on the thread that owns it.
 pub struct CppConnection {
     ffi: FfiConnection,
     _used_on_the_thread_that_owns_the_connection: PhantomData<*const ()>,
@@ -289,37 +320,60 @@ impl CppConnection {
         }
     }
 
+    /// Posts the message, which is lost once the peer is gone.
+    pub fn post(&self, message: impl EndpointMessage) {
+        self.post_encoded(message.encode_message().expect("the message encodes"));
+    }
+
+    fn post_encoded(&self, (bytes, attachments): EncodedMessage) {
+        let raw_attachments: Vec<RawAttachment> = attachments.into_iter().map(RawAttachment::from_attachment).collect();
+        // SAFETY: This holds a reference to the connection, which copies the bytes and takes every attachment over.
+        unsafe {
+            (self.ffi.post_message)(
+                self.ffi.connection_with_one_reference,
+                ak::Span::new(&bytes),
+                ak::Span::new(&raw_attachments),
+            );
+        }
+    }
+
     /// Waits for the response without handling any other message meanwhile. None if the request does not encode, or if
     /// the peer could not be reached or answered with what does not decode, after which C++ has shut the connection
     /// down.
     pub fn send_sync<M: SyncMessage>(&self, request: M) -> Option<M::Response> {
-        unsafe extern "C" fn take_response<R: EndpointMessage + Decode>(
-            response_sink: *mut c_void,
-            response: RawMessage<'_>,
-        ) {
-            // SAFETY: send_sync() passes its sink of the response type, and C++ hands the response over once.
-            unsafe { *response_sink.cast::<Option<R>>() = response.into_response() };
+        let mut response = None;
+        let mut decode = |decoder: &mut Decoder<'_>| {
+            response = Some(decoder.decode()?);
+            Ok(())
+        };
+        let expected = ExpectedResponse::new::<M::Response>(&mut decode);
+        let answered = self.send_sync_encoded(request.encode_message().ok()?, expected);
+        if answered { response } else { None }
+    }
+
+    fn send_sync_encoded(&self, (bytes, attachments): EncodedMessage, expected: ExpectedResponse<'_>) -> bool {
+        unsafe extern "C" fn take_response(expected: *mut c_void, response: RawMessage<'_>) {
+            let expected = expected.cast::<Option<ExpectedResponse<'_>>>();
+            // SAFETY: This is what send_sync_encoded() passes below, and C++ hands the response over once.
+            unsafe { response.decode_response((*expected).take().expect("one response arrives")) };
         }
 
-        let Ok((bytes, attachments)) = request.encode_message() else {
-            return None;
-        };
         let raw_attachments: Vec<RawAttachment> = attachments.into_iter().map(RawAttachment::from_attachment).collect();
-        let mut response: Option<M::Response> = None;
+        let (endpoint_magic, message_id) = (expected.endpoint_magic, expected.message_id);
+        let mut expected = Some(expected);
         // SAFETY: This holds a reference to the connection, which copies the bytes and takes every attachment over, and
         //         hands the response to take_response() before the call returns.
-        let answered = unsafe {
+        unsafe {
             (self.ffi.send_sync_request)(
                 self.ffi.connection_with_one_reference,
                 ak::Span::new(&bytes),
                 ak::Span::new(&raw_attachments),
-                <M::Response as EndpointMessage>::ENDPOINT_MAGIC,
-                <M::Response as EndpointMessage>::MESSAGE_ID,
-                (&raw mut response).cast(),
-                take_response::<M::Response>,
+                endpoint_magic,
+                message_id,
+                (&raw mut expected).cast(),
+                take_response,
             )
-        };
-        if answered { response } else { None }
+        }
     }
 }
 

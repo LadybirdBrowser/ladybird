@@ -654,10 +654,12 @@ public:
     virtual bool has_focus() const { return true; }
     virtual void set_has_focus([[maybe_unused]] bool has_focus) { }
 
-    // Posts a message of the WebContentClient endpoint that Rust encoded. Only the page of a tab has a Browser to hear it.
-    virtual void post_to_browser(IPC::MessageBuffer&) { }
-    // The same for a request, whose callback gets the response, or an error once the page or the Browser is gone. The
-    // request ends with the scope if there is one, and with the page if not.
+    // The connections over which Rust speaks to the Browser, if this is the client of a page of a tab: that of the page,
+    // and that of the tests, which the Browser only makes when it runs them.
+    virtual IPC::ConnectionBase* connection_to_browser() { return nullptr; }
+    virtual IPC::ConnectionBase* test_connection() { return nullptr; }
+    // Sends a request that Rust encoded, whose callback gets the response, or an error once the page or the Browser is
+    // gone. The request ends with the scope if there is one, and with the page if not.
     virtual void request_from_browser(IPC::MessageBuffer&, [[maybe_unused]] i32 response_message_id, IPC::ReplyScope*, Function<void(IPC::ReplyOr<IPC::FfiRawMessage>)>) { }
 
     virtual bool has_active_devtools_client() const { return false; }
@@ -863,9 +865,9 @@ public:
     virtual void page_did_request_select_dropdown([[maybe_unused]] HTML::CrossProcessId local_root_id, [[maybe_unused]] Web::DevicePixelRect select_rect, [[maybe_unused]] Web::CSSPixels item_font_size, [[maybe_unused]] Vector<Web::HTML::SelectItem> items, GC::Ptr<GC::Function<void(Optional<u32>)>>) { }
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_request_permission_snapshot([[maybe_unused]] HTML::EnvironmentId const& requesting_environment_id) { return {}; }
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_set_permission_for_testing([[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] String const& name, [[maybe_unused]] String const& state) { return {}; }
-    // Has the browser carry out the request of a test, named by the action, with the arguments, and gives its answer:
-    // "true" or "false" for a yes or no, and "{}" for a request that needs the test connection while there is none.
-    virtual String page_did_make_request_for_testing([[maybe_unused]] StringView action, [[maybe_unused]] ReadonlySpan<String> arguments) { return "{}"_string; }
+    // These return once the page has what the Browser sent back.
+    virtual void set_browser_zoom_for_testing([[maybe_unused]] double factor) { }
+    virtual void set_device_pixel_ratio_for_testing([[maybe_unused]] double ratio) { }
     // Has the browser load a test extension as a new extension, unload an extension, wait for the background page of
     // one to load, open the popup of one, wait for the state of the popup to change, or tell whether a page asked for a
     // prompt to unload, and calls back with its answer.
@@ -875,7 +877,6 @@ public:
     virtual void page_did_focus_web_authentication_field([[maybe_unused]] HTML::CrossProcessId document_id) { }
     virtual bool page_did_request_is_user_verifying_platform_authenticator_available() { return false; }
 
-    virtual void page_did_finish_test([[maybe_unused]] Utf16String const& text) { }
     virtual void page_did_receive_reference_test_metadata(JsonValue) { }
 
     virtual void page_did_change_theme_color(Gfx::Color) { }
@@ -894,7 +895,6 @@ public:
     virtual NonnullRefPtr<Core::Promise<NonnullRefPtr<Audio::RecordStream>>> create_audio_record_stream(StringView device_id, Function<void(ReadonlyBytes, Audio::SampleSpecification const&, MonotonicTime captured_at)>);
     virtual void page_did_change_screen_wake_lock_state(ScreenWakeLockState) { }
 
-    virtual void page_did_start_using_gamepads() { }
     virtual void page_did_play_gamepad_effect([[maybe_unused]] Gamepad::GamepadHandle handle, Gamepad::GamepadEffect const&) { }
 
     virtual Optional<Gamepad::VirtualGamepad> create_virtual_gamepad() { return {}; }

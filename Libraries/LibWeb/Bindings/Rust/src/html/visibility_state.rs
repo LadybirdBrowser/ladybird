@@ -5,9 +5,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use libipc_rust::wire::{Decode, Encode};
+
 /// https://html.spec.whatwg.org/multipage/interaction.html#visibility-state
 #[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Encode, Decode)]
 pub(crate) enum VisibilityState {
     Visible,
     Hidden,

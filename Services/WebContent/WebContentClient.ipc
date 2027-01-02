@@ -266,21 +266,21 @@ endpoint WebContentClient routed by Web::PageId page_id
     [RustSender] did_request_close_notification(Web::PageId page_id, u64 notification_id) =|
     [RustSender] did_abandon_notification(Web::PageId page_id, u64 notification_id) =|
     [RustSender] did_handle_notification_click(Web::PageId page_id, u64 notification_id, bool into_focus) =|
-    [NotRouted] did_request_notifications_state_for_testing(Web::PageId page_id) => (String json)
+    [NotRouted, RustSender] did_request_notifications_state_for_testing(Web::PageId page_id) => (String json)
     [NotRouted] did_request_open_extension_popup_for_testing(Web::PageId page_id, String extension_id) => async (String answer)
-    [NotRouted] did_request_extension_popup_state_for_testing(Web::PageId page_id) => (String json)
+    [NotRouted, RustSender] did_request_extension_popup_state_for_testing(Web::PageId page_id) => (String json)
     [NotRouted] did_request_extension_popup_state_change_for_testing(Web::PageId page_id, String state) => async (String answer)
     [NotRouted] did_request_extension_change_for_testing(Web::PageId page_id, String action, String argument) => async (String answer)
-    did_request_click_notification_for_testing(Web::PageId page_id, u64 notification_id) =|
-    did_request_click_notification_by_id_for_testing(Web::PageId page_id, u64 browser_notification_id) =|
-    did_request_dismiss_notification_for_testing(Web::PageId page_id, u64 notification_id) =|
-    did_request_hold_next_notification_show_for_testing(Web::PageId page_id) =|
-    did_request_fail_held_notification_show_for_testing(Web::PageId page_id) =|
+    [RustSender] did_request_click_notification_for_testing(Web::PageId page_id, u64 notification_id) =|
+    [RustSender] did_request_click_notification_by_id_for_testing(Web::PageId page_id, u64 browser_notification_id) =|
+    [RustSender] did_request_dismiss_notification_for_testing(Web::PageId page_id, u64 notification_id) =|
+    [RustSender] did_request_hold_next_notification_show_for_testing(Web::PageId page_id) =|
+    [RustSender] did_request_fail_held_notification_show_for_testing(Web::PageId page_id) =|
     [RustSender] did_request_make_credential(Web::PageId page_id, Web::HTML::CrossProcessId document_id, Web::WebAuthentication::MakeCredentialRequest request) => async (Web::WebAuthentication::MakeCredentialResult result)
     [RustSender] did_request_get_assertion(Web::PageId page_id, Web::HTML::CrossProcessId document_id, Web::WebAuthentication::GetAssertionRequest request) => async (Web::WebAuthentication::GetAssertionResult result)
     did_focus_web_authentication_field(Web::PageId page_id, Web::HTML::CrossProcessId document_id) =|
     [NotRouted] did_request_is_user_verifying_platform_authenticator_available(Web::PageId page_id) => (bool is_available)
-    [NotRouted] did_request_virtual_authenticator_command_for_testing(Web::PageId page_id, String command, String parameters) => (String result)
+    [NotRouted, RustSender] did_request_virtual_authenticator_command_for_testing(Web::PageId page_id, String command, String parameters) => (String result)
     did_request_file_picker(Web::PageId page_id, Web::HTML::FileFilter accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files) => async (Vector<Web::HTML::SelectedFile> selected_files)
     did_show_validation_message(Web::PageId page_id, Web::HTML::CrossProcessId local_root_id, Gfx::IntPoint position, Utf16String message) =|
     did_request_select_dropdown(Web::PageId page_id, Web::HTML::CrossProcessId local_root_id, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items) => async (Optional<u32> selected_item_id)
@@ -294,10 +294,10 @@ endpoint WebContentClient routed by Web::PageId page_id
     [RustSender] did_request_clipboard_entries_for_paste(Web::PageId page_id) => async (Optional<Vector<Web::Clipboard::SystemClipboardItem>> items)
     [RustSender] did_request_clipboard_entries(Web::PageId page_id, Web::HTML::CrossProcessId reading_document_id) => async (Optional<Vector<Web::Clipboard::SystemClipboardItem>> items)
     [RustSender] did_run_clipboard_command(Web::PageId page_id) =|
-    did_request_copy_selection_for_testing(Web::PageId page_id) =|
-    did_request_cut_selection_for_testing(Web::PageId page_id) =|
-    did_request_paste_from_clipboard_for_testing(Web::PageId page_id) =|
-    did_set_disk_cache_enabled_for_navigations_for_testing(Web::PageId page_id, bool enabled) =|
+    [RustSender] did_request_copy_selection_for_testing(Web::PageId page_id) =|
+    [RustSender] did_request_cut_selection_for_testing(Web::PageId page_id) =|
+    [RustSender] did_request_paste_from_clipboard_for_testing(Web::PageId page_id) =|
+    [RustSender] did_set_disk_cache_enabled_for_navigations_for_testing(Web::PageId page_id, bool enabled) =|
     did_set_site_compatibility_data_for_testing(Web::PageId page_id, JsonValue data) =|
     [RustSender] did_request_spell_check(Web::PageId page_id, Utf16String text) => async (Vector<Web::SpellingError> errors)
     [RustSender] did_request_writing_suggestion(Web::PageId page_id, Utf16String text, u32 caret_offset) => async (Optional<Web::WritingSuggestion> suggestion)
@@ -309,14 +309,14 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_update_session_history_entry_navigation_api_state(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::SessionHistoryEntryIdentity entry_identity, Web::HTML::StorageSerializationRecord navigation_api_state) =|
     did_update_session_history_entry_scroll_restoration_mode(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::SessionHistoryEntryIdentity entry_identity, Web::HTML::ScrollRestorationMode scroll_restoration_mode) =|
     did_set_navigable_target_name(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId document_id, Utf16String navigable_target_name) =|
-    did_request_set_system_focus(Web::PageId page_id, bool has_system_focus) => ()
+    [RustSender] did_request_set_system_focus(Web::PageId page_id, bool has_system_focus) => ()
     did_change_focused_navigable(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id) =|
     did_request_key_event_for_testing(Web::PageId page_id, Web::KeyEvent event) =|
     [RustSender] did_request_spelling_menu_action_for_testing(Web::PageId page_id, Web::SpellingMenuActionForTesting action, u32 guess_index) =|
     [RustSender] did_request_page_translation_for_testing(Web::PageId page_id, String target_language) =|
     did_request_webdriver_mouse_event(Web::PageId page_id, Web::HTML::CrossProcessId local_root_id, Web::MouseEvent event) => async ()
     did_request_pinch_event_for_testing(Web::PageId page_id, Web::HTML::CrossProcessId local_root_id, Web::PinchEvent event) =|
-    did_request_set_system_visibility_state(Web::PageId page_id, Web::HTML::VisibilityState visibility_state) =|
+    [RustSender] did_request_set_system_visibility_state(Web::PageId page_id, Web::HTML::VisibilityState visibility_state) =|
     request_history_operation(Web::PageId page_id, Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters parameters) =|
     revoke_history_operation(Web::PageId page_id, Web::HTML::CrossProcessId operation_id) =|
     request_child_navigable_unload(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id) =|
@@ -333,7 +333,7 @@ endpoint WebContentClient routed by Web::PageId page_id
 
     did_change_screen_wake_lock_state(Web::PageId page_id, Web::ScreenWakeLockState wake_lock_state) =|
 
-    did_start_using_gamepads(Web::PageId page_id) =|
+    [RustSender] did_start_using_gamepads(Web::PageId page_id) =|
     gamepad_play_effect(Web::Gamepad::GamepadHandle handle, Web::Gamepad::GamepadEffect effect) =|
     [RustSender] gamepad_stop_effects(Web::Gamepad::GamepadHandle handle) =|
 

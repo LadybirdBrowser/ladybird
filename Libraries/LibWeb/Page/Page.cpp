@@ -18,6 +18,7 @@
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/FourCC.h>
 #include <LibGfx/ImageFormats/PNGWriter.h>
+#include <LibIPC/Connection.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
 #include <LibIPC/RawAttachment.h>
@@ -1859,7 +1860,6 @@ Audio::PlaybackGroupId PageClient::audio_playback_group()
 extern "C" {
 
 // For the Rust bindings of Internals, see Bindings/Rust/src/internals/internals.rs.
-size_t web_page_client_make_request_for_testing(HTML::Window& window, ReadonlyBytes action, ReadonlySpan<size_t> arguments);
 void web_page_client_request_extension_change_for_testing(HTML::Window& window, size_t action, size_t argument, GC::Cell& cell, void (*on_answer)(GC::Cell*, size_t answer));
 
 // Called by Bindings/Rust/src/page/page.rs.
@@ -1877,7 +1877,8 @@ void web_page_prepare_canvas_contexts_for_compositing(Page&);
 // Called by Bindings/Rust/src/page/page_client.rs.
 u64 web_page_client_id(PageClient const&);
 void web_page_client_allocate_cross_process_id(PageClient&, HTML::CrossProcessId&);
-void web_page_client_post_to_browser(PageClient&, ReadonlyBytes message, ReadonlySpan<IPC::RawAttachment>);
+bool web_page_client_connection_to_browser(PageClient&, IPC::FfiConnection* connection);
+bool web_page_client_test_connection(PageClient&, IPC::FfiConnection* connection);
 void web_page_client_request_from_browser(PageClient&, ReadonlyBytes request, ReadonlySpan<IPC::RawAttachment>, i32 response_message_id, IPC::ReplyScope*, void* context, void (*on_reply)(void* context, IPC::FfiRawMessage const*), void (*destroy_context)(void*));
 IPC::ReplyScope* web_page_client_create_request_scope();
 void web_page_client_delete_request_scope(IPC::ReplyScope*);
@@ -1909,18 +1910,6 @@ void web_page_client_close_select_dropdown(DOM::Node&);
 void web_page_client_withdraw_picker(DOM::Node&);
 void web_page_client_request_color_picker(DOM::Node& input, u64 request_id, u32 color);
 void web_page_client_request_date_picker(DOM::Node& input, FlatPtr input_type, FlatPtr value);
-
-// Has the page client of the window make the request of a test with the arguments, AK::Utf16Strings that the caller
-// gives up, and gives up the answer, an AK::Utf16String.
-size_t web_page_client_make_request_for_testing(HTML::Window& window, ReadonlyBytes action, ReadonlySpan<size_t> arguments)
-{
-    Vector<String> utf8_arguments;
-    utf8_arguments.ensure_capacity(arguments.size());
-    for (auto argument : arguments)
-        utf8_arguments.unchecked_append(Utf16String::adopt_raw(argument).to_utf8());
-    auto answer = window.page().client().page_did_make_request_for_testing(StringView { action }, utf8_arguments);
-    return Utf16String::from_utf8_without_validation(answer.bytes_as_string_view()).into_raw();
-}
 
 // Has the page client of the window make the request of a test that the browser answers later, with the action and the
 // argument, AK::Utf16Strings that the caller gives up. The answer, an AK::Utf16String that the callee gives up, calls
@@ -2003,10 +1992,21 @@ void web_page_client_allocate_cross_process_id(PageClient& page_client, HTML::Cr
     id = page_client.allocate_cross_process_id();
 }
 
-void web_page_client_post_to_browser(PageClient& page_client, ReadonlyBytes message, ReadonlySpan<IPC::RawAttachment> attachments)
+static bool lend_connection(IPC::ConnectionBase* connection, IPC::FfiConnection* ffi)
 {
-    auto buffer = IPC::adopt_encoded_message(message, attachments);
-    page_client.post_to_browser(buffer);
+    if (connection)
+        *ffi = connection->to_ffi_with_one_reference();
+    return connection;
+}
+
+bool web_page_client_connection_to_browser(PageClient& page_client, IPC::FfiConnection* connection)
+{
+    return lend_connection(page_client.connection_to_browser(), connection);
+}
+
+bool web_page_client_test_connection(PageClient& page_client, IPC::FfiConnection* connection)
+{
+    return lend_connection(page_client.test_connection(), connection);
 }
 
 void web_page_client_request_from_browser(PageClient& page_client, ReadonlyBytes request, ReadonlySpan<IPC::RawAttachment> attachments, i32 response_message_id, IPC::ReplyScope* scope, void* context, void (*on_reply)(void* context, IPC::FfiRawMessage const*), void (*destroy_context)(void*))

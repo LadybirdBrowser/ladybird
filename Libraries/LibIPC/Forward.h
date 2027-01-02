@@ -13,6 +13,7 @@
 namespace IPC {
 
 class Attachment;
+class ConnectionBase;
 class Decoder;
 class Encoder;
 class Message;
