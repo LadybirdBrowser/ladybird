@@ -6,6 +6,8 @@ interface Internals {
     [FIXME] readonly attribute boolean unimplementedAttributeForTesting;
 
     undefined signalTestIsDone(DOMString text);
+    // Unlike signalTestIsDone(), leaves the visibility, input and gamepads of the tab alone, so the test can go on.
+    undefined tellTestHarness(DOMString text);
     undefined setTestTimeout(double milliseconds);
     undefined forceIncompatibleVisualContextTreeRebuild();
     undefined setForceDarkEnabled(boolean enabled);

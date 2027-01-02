@@ -30,6 +30,11 @@ NonnullOwnPtr<TestWebView> TestWebView::create(Core::AnonymousBuffer theme, Web:
     return view;
 }
 
+NonnullOwnPtr<TestWebView> TestWebView::create_like(TestWebView const& view)
+{
+    return create(view.m_theme, view.m_viewport_size);
+}
+
 TestWebView::TestWebView(Core::AnonymousBuffer theme, Web::DevicePixelSize viewport_size)
     : WebView::HeadlessWebView(move(theme), viewport_size)
     , m_test_promise(TestPromise::construct())
