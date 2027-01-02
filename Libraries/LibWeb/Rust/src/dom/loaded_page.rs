@@ -44,7 +44,7 @@ use crate::stage::MainThread;
 use crate::stage::MayRunScript;
 use crate::stage::OnMainThread;
 
-#[derive(Clone, Debug, PartialEq, Eq, Snapshot)]
+#[derive(Snapshot)]
 pub struct SavedAttribute {
     #[snapshot("namespace")]
     pub namespace: Option<Utf16FlyString>,

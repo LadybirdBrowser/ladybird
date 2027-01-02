@@ -40,7 +40,6 @@ use crate::namespace;
 use crate::stage::{MainThread, OnMainThread};
 
 /// What a node is from the start, which its head in the file has.
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NodeToMake {
     Element {
         namespace: Option<Utf16FlyString>,

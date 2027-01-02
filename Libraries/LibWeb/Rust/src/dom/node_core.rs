@@ -2895,6 +2895,10 @@ impl NodeType {
     pub const DOCUMENT_FRAGMENT_NODE: Self = Self(11);
     pub const NOTATION_NODE: Self = Self(12);
 
+    pub const fn from_value(value: u16) -> Self {
+        Self(value)
+    }
+
     /// The nodeType attribute value.
     #[inline(always)]
     pub fn value(self) -> u16 {
