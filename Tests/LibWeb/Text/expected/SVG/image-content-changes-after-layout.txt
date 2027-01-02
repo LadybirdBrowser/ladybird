@@ -1,0 +1,8 @@
+svg: keeps its box, then as before
+mask: keeps its box, then as before
+g: keeps its box, then as before
+math: keeps its box, then as before
+mi: keeps its box, then as before
+mtable: is replaced, then as before
+mtr: is replaced, then as before
+mtd: is replaced, then as before

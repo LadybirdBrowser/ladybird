@@ -1,0 +1,26 @@
+<!doctype html>
+<script src="../include.js"></script>
+<svg id="subject">
+    <mask id="mask"><rect width="5" height="10" /></mask>
+    <g id="group" mask="url(#mask)"><rect width="10" height="10" /></g>
+</svg>
+<math id="formula">
+    <mi id="identifier">x</mi>
+    <mtable id="table"><mtr id="row"><mtd id="cell">y</mtd></mtr></mtable>
+</math>
+<script>
+    test(() => {
+        const layout = () => [subject, formula].map(element => internals.dumpLayoutTree(element)).join("\n");
+        const before = layout();
+        for (const element of [subject, mask, group, formula, identifier, table, row, cell]) {
+            element.style.content = "linear-gradient(red, red)";
+            const during = layout();
+            element.style.content = "";
+            const after = layout();
+            println(
+                `${element.localName}: ${during === before ? "keeps its box" : "is replaced"}, ` +
+                    `then ${after === before ? "as before" : "different"}`
+            );
+        }
+    });
+</script>

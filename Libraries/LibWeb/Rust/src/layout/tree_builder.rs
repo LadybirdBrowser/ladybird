@@ -273,6 +273,20 @@ pub(crate) fn node_kind_for_element_box_kind(
     })
 }
 
+/// Whether an element with `element_type_facts` is replaced by an image that is the only item of its `content`.
+// AD-HOC: css-content-3 lets the property apply to every element. But for interoperability, an image replaces no SVG
+//         element, and no MathML element except for those of a table.
+//         https://drafts.csswg.org/css-content-3/#content-property
+pub(crate) fn content_image_replaces_element(element_type_facts: u32) -> bool {
+    let has = |facts: u32| element_type_facts & facts != 0;
+    if has(element_adjustment_fact::IS_MATHML) {
+        return has(element_adjustment_fact::IS_MATHML_MTABLE
+            | element_adjustment_fact::IS_MATHML_MTR
+            | element_adjustment_fact::IS_MATHML_MTD);
+    }
+    !has(element_adjustment_fact::IS_SVG_ELEMENT)
+}
+
 pub(crate) fn element_layout_kind(
     has_content_replacement: bool,
     element_type_facts: u32,
@@ -2228,8 +2242,8 @@ mod tests {
     use crate::layout::node_data::NodeSlotId;
     use crate::layout::tree_builder::{
         CodePointCategoryFacts, ComputedContentType, ElementLayoutKind, FfiPseudoElement, PseudoElementDecision,
-        PseudoElementFacts, display_contents_text_needs_style_wrapper, element_layout_kind, find_first_letter_in_text,
-        pseudo_element_decision,
+        PseudoElementFacts, content_image_replaces_element, display_contents_text_needs_style_wrapper,
+        element_layout_kind, find_first_letter_in_text, pseudo_element_decision,
     };
     #[test]
     fn clearing_a_stale_node_frees_its_box_and_its_pseudo_element_boxes() {
@@ -2500,6 +2514,19 @@ mod tests {
             ),
             PseudoElementDecision::Box
         );
+    }
+
+    #[test]
+    fn elements_that_a_content_image_replaces() {
+        use crate::css::style::bridge::element_adjustment_fact::{
+            IS_MATHML, IS_MATHML_MTABLE, IS_MATHML_MTD, IS_MATHML_MTR, IS_SVG_ELEMENT,
+        };
+        assert!(content_image_replaces_element(0));
+        assert!(!content_image_replaces_element(IS_SVG_ELEMENT));
+        assert!(!content_image_replaces_element(IS_MATHML));
+        for table_part in [IS_MATHML_MTABLE, IS_MATHML_MTR, IS_MATHML_MTD] {
+            assert!(content_image_replaces_element(IS_MATHML | table_part));
+        }
     }
 
     #[test]
