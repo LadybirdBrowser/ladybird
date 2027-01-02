@@ -72,3 +72,50 @@ describe("a property lookup cache that saw a plain object", () => {
         }
     });
 });
+
+test("a forwarded write observes changes to the receiver's traps", () => {
+    const target = { x: 0 };
+    const prototype = {};
+    const handler = Object.create(prototype);
+    const proxy = new Proxy(target, handler);
+    function write(value) {
+        return Reflect.set(target, "x", value, proxy);
+    }
+    for (let i = 0; i < 100; ++i) expect(write(i)).toBeTrue();
+    expect(target.x).toBe(99);
+
+    const events = [];
+    Object.defineProperty(prototype, "getOwnPropertyDescriptor", {
+        get() {
+            events.push("getOwnPropertyDescriptor");
+            handler.defineProperty = () => {
+                events.push("defineProperty");
+                return false;
+            };
+            return undefined;
+        },
+    });
+    expect(write(100)).toBeFalse();
+    expect(events).toEqual(["getOwnPropertyDescriptor", "defineProperty"]);
+    expect(target.x).toBe(99);
+});
+
+test("forwarded writes respect the receiver and its identity", () => {
+    const target = { x: 0 };
+    const handler = { getOwnPropertyDescriptor: null, defineProperty: null };
+    const proxy = new Proxy(target, handler);
+    for (let i = 0; i < 100; ++i) proxy.x = i;
+    const other = { x: 0 };
+    expect(Reflect.set(target, "x", 1, new Proxy(other, handler))).toBeTrue();
+    expect(other.x).toBe(1);
+    expect(target.x).toBe(99);
+
+    let receiver;
+    Object.defineProperty(target, "x", {
+        set(value) {
+            receiver = this;
+        },
+    });
+    proxy.x = 2;
+    expect(receiver).toBe(proxy);
+});

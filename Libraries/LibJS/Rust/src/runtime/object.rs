@@ -57,6 +57,7 @@ use crate::runtime::private_environment::PrivateName;
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_descriptor::{DescriptorFieldCache, PropertyDescriptor, to_property_descriptor};
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
+use crate::runtime::proxy_object::ProxyObject;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::shape::{CopyFacts, CopyMove, CopyPlan, Shape};
@@ -3963,7 +3964,18 @@ impl Object {
                 return Ok(SetResult::Refused);
             }
 
-            let receiver_object = receiver.as_object();
+            let mut receiver_object = receiver.as_object();
+            // OPTIMIZATION: A proxy that forwards both [[GetOwnProperty]] and [[DefineOwnProperty]] to O
+            //               can reuse the descriptor we just read. The property is a writable data property,
+            //               so there is no setter that needs the original receiver.
+            if !own_descriptor_was_undefined
+                && receiver_object != self.as_gc()
+                && let Some(proxy) = receiver_object.downcast::<ProxyObject>()
+                && self.can_define_own_property_in_storage(property_key)
+                && proxy.forwards_property_definition_to(vm, self.as_gc())
+            {
+                receiver_object = self.as_gc();
+            }
 
             // c. Let existingDescriptor be ? Receiver.[[GetOwnProperty]](P).
             // OPTIMIZATION: If we were called with an ownDescriptor, and receiver == this, don't do [[GetOwnProperty]] again.
