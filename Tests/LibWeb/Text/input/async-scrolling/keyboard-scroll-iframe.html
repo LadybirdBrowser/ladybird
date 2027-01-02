@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+    #box {
+        width: 350px;
+        height: 250px;
+    }
+    #fill {
+        width: 200vw;
+        height: 300vh;
+    }
+    #out {
+        position: fixed;
+    }
+</style>
+<div id="box"></div>
+<div id="fill"></div>
+<script>
+    promiseTest(async () => {
+        const box = document.getElementById("box");
+        const big = '<div style="width: 900px; height: 900px"></div>';
+
+        async function frame(parent, content, scrolling = "auto") {
+            const iframe = parent.ownerDocument.createElement("iframe");
+            iframe.style = "display: block; width: 300px; height: 200px; border: 0";
+            iframe.scrolling = scrolling;
+            const loaded = new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
+            iframe.srcdoc = '<!DOCTYPE html><body style="margin: 0" tabindex="0">' + content;
+            parent.prepend(iframe);
+            await loaded;
+            return iframe.contentDocument;
+        }
+
+        async function check(label, keys, expected, options = {}) {
+            document.body.style.overflow = options.hiddenPage ? "hidden" : "";
+            box.scrollTo(0, 0);
+            box.style.overflow = "";
+            box.style.overscrollBehavior = options.wrapper ?? "";
+            box.innerHTML = options.wrapper ? big : "";
+
+            const targets = { page: document, box };
+            let parent = box;
+            if (options.nested) {
+                targets.middle = await frame(box, options.middle ?? "");
+                parent = targets.middle.body;
+                if (options.hiddenMiddle) parent.style.overflow = "hidden";
+            }
+            const inner = await frame(parent, options.content ?? "", options.scrolling);
+            targets.inner = inner;
+            inner.body.style.overflow = options.hidden ? "hidden" : "";
+            inner.documentElement.style.overscrollBehavior = options.overscroll ?? "";
+            if (options.wrapper) {
+                inner.addEventListener("keydown", () => {
+                    box.style.overflow = "auto";
+                });
+            }
+            if (options.cancel) inner.addEventListener("keydown", event => event.preventDefault());
+            const focus = inner.getElementById("scroller") ?? inner.body;
+            if (focus !== inner.body) targets.scroller = focus;
+            focus.focus({ preventScroll: true });
+
+            const scrolled = new Set();
+            const ended = [];
+            const listeners = new AbortController();
+            for (const [name, target] of Object.entries(targets)) {
+                target.addEventListener("scroll", () => scrolled.add(name), { signal: listeners.signal });
+                target.addEventListener("scrollend", () => ended.push(name), { signal: listeners.signal });
+            }
+            const position = target => {
+                const element = target.scrollingElement ?? target;
+                return [element.scrollLeft, element.scrollTop];
+            };
+
+            const results = [];
+            for (const key of keys) {
+                const backward = ["Left", "Up", "PageUp", "Shift+Space", "Home"].includes(key);
+                const offset = backward ? 100 : 0;
+                if (scrollX !== offset || scrollY !== offset) await window.scrollTo(offset, offset);
+                if (box.scrollLeft || box.scrollTop) await box.scrollTo(0, 0);
+                if (options.atEnd) {
+                    const target = targets.scroller ?? targets.middle ?? inner;
+                    const [x, y] = position(target);
+                    if (backward && (x || y)) await (target.defaultView ?? target).scrollTo(0, 0);
+                    if (!backward && !x && !y) await (target.defaultView ?? target).scrollTo(9999, 9999);
+                }
+                await animationFrame();
+                await animationFrame();
+                const before = Object.values(targets).map(position);
+                scrolled.clear();
+                ended.length = 0;
+                const released = new Promise(resolve => inner.addEventListener("keyup", resolve, { once: true }));
+                const done = Promise.all([released, ...expected.map(name => scrollendEvent(targets[name]))]);
+                if (key === "Shift+Space") internals.sendKey(focus, "Space", internals.MOD_SHIFT);
+                else internals.sendKey(focus, key, 0, options.repeat ?? 1);
+                await done;
+                await animationFrame();
+                await animationFrame();
+
+                if (
+                    scrolled.size !== expected.length ||
+                    ended.length !== expected.length ||
+                    expected.some(name => !scrolled.has(name) || !ended.includes(name))
+                )
+                    println(`${label}, ${key}: unexpected scroll or scrollend`);
+                const moved = [];
+                Object.entries(targets).forEach(([name, target], i) => {
+                    const [x, y] = position(target);
+                    if (x !== before[i][0]) moved.push(name + (x > before[i][0] ? " right" : " left"));
+                    if (y !== before[i][1]) moved.push(name + (y > before[i][1] ? " down" : " up"));
+                });
+                results.push(moved.join(" + ") || "-");
+            }
+            listeners.abort();
+            println(`${label} (${keys.join(", ")}): ${results.join(", ")}`);
+        }
+
+        const arrows = ["Right", "Down"];
+        const forward = [...arrows, "PageDown", "End"];
+        const all = [...forward, "Left", "Up", "PageUp", "Home"];
+        const edge = { content: big, atEnd: true };
+        await check("control", arrows, ["inner"], { content: big });
+        await check("nothing to scroll", all, ["page"]);
+        await check("Space stays in the iframe", ["Space", "Shift+Space"], []);
+        await check("at the edge", all, ["page"], edge);
+        await check("held key reaches the edge", ["End"], ["page", "inner"], { content: big, repeat: 2 });
+        await check("hidden overflow", forward, ["page"], { content: big, hidden: true });
+        await check("scrolling=no", arrows, ["page"], { content: big, scrolling: "no" });
+        await check("contain at the edge", arrows, [], { ...edge, overscroll: "contain" });
+        await check("contain without overflow", arrows, [], { overscroll: "contain" });
+        await check("contain only vertically", ["Right"], ["page"], { overscroll: "auto contain" });
+        await check("contain only vertically", ["Down"], [], { overscroll: "auto contain" });
+        await check("none at the edge", arrows, [], { ...edge, overscroll: "none" });
+        await check("inner scroller at the edge", arrows, ["page"], {
+            content: `<div id="scroller" tabindex="0" style="width: 150px; height: 150px; overflow: auto">${big}</div>`,
+            atEnd: true,
+        });
+        await check("canceled keydown", arrows, [], { cancel: true });
+        await check("nested", arrows, ["page"], { nested: true });
+        await check("middle at the edge", ["Down"], ["page"], { nested: true, middle: big, atEnd: true });
+        await check("middle hidden", ["Down"], ["page"], { nested: true, middle: big, hiddenMiddle: true });
+        await check("page hidden", arrows, [], { hiddenPage: true });
+        await check("outer scroller", arrows, ["box"], { wrapper: "auto" });
+        await check("outer scroller with contain", arrows, ["box"], { wrapper: "contain" });
+    });
+</script>

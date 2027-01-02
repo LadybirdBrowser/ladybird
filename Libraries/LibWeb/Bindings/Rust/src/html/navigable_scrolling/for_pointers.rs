@@ -13,15 +13,20 @@ use core::ptr::NonNull;
 
 use ak::time::MonotonicTime;
 use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixelRect};
+use libcompositing_rust::ipc_types::Web_UIEvents_KeyCode as KeyCode;
 use libcompositing_rust::node_slot_id::NodeSlotId;
 use libcompositing_rust::scrolling::scroll_snap_selection::SnapSelectionStrategyType;
 use libcompositing_rust::scrolling::{AsyncScrollNodeStableID, CompositorContextId, USER_SCROLL_SETTLE_DELAY};
 use libjs_rust::api::Gc;
-use libweb_rust::dom::cssom_view::{KeyScroll, ScrollBox};
+use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::cssom_view::{KeyScroll, ScrollBox, ScrollLayoutUpdate};
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::dom::node_ref::NodeRef;
+use libweb_rust::html::key_input::is_scroll_key;
+use libweb_rust::html::navigable::LocalNavigableRef;
 
 use super::gestures::ScrollGesturePhase;
-use super::{Deadline, ScrollingRef, exports, scrolling_of_document};
+use super::{Deadline, ScrollingRef, exports, on_main_thread, scrolling_of_document};
 
 fn with_scrolling<R>(document: &NodeCell, body: impl FnOnce(&ScrollingRef) -> R) -> Option<R> {
     let scrolling = scrolling_of_document(document)?;
@@ -204,21 +209,68 @@ pub(crate) fn adopt_offsets_of_compositor(document: &NodeCell) {
     unsafe { web_page_adopt_async_scroll_offsets(document) };
 }
 
-/// The default action of a key that scrolls `document`, the active document of a navigable, from `scroll_target`, which
-/// keeps the gesture of each box it scrolls in progress until it is released.
+fn local_documents_from(document: &NodeCell) -> impl Iterator<Item = (LocalNavigableRef, NodeRef)> {
+    let start = dom_bindings::document_node_navigable(on_main_thread(), document).and_then(|nav| nav.as_local());
+    // FIXME: Pass unused scroll keys on to a parent hosted in another process.
+    core::iter::successors(start, |nav| nav.parent()?.as_local()).map_while(|nav| Some((nav, nav.active_document()?)))
+}
+
+/// The default action of a key that scrolls from `scroll_target` in `document`, the active document of a navigable,
+/// and can pass on to its ancestors. The key keeps the gesture of each box it scrolls in progress until it's released.
 pub(crate) fn scroll_for_key(document: &NodeCell, scroll_target: Option<&NodeCell>, key: u32, scroll: KeyScroll) {
-    if let Some(scrolling) = scrolling_of_document(document) {
+    let cx = on_main_thread();
+    if !dom_bindings::is_in_an_active_document(cx, document) {
+        return;
+    }
+    let mut child: Option<LocalNavigableRef> = None;
+    for (navigable, active) in local_documents_from(document) {
+        if navigable.has_been_destroyed() || !dom_bindings::document_is_fully_active(cx, active.cell()) {
+            return;
+        }
+        let Some(scrolling) = scrolling_of_document(active.cell()) else {
+            return;
+        };
         let _call_in = scrolling.call_in();
-        scrolling.scroll_for_key(document, scroll_target, key, scroll);
+        let Some(document) = scrolling.active_document() else {
+            return;
+        };
+        scrolling.update_layout_for_scroll(&document, ScrollLayoutUpdate::KeyScroll);
+        let layout_box = |node: &NodeCell| ScrollBox::of_node(cx, active.cell(), node);
+        let Some(viewport) = layout_box(active.cell()) else {
+            return;
+        };
+        // Only the original scroll target falls back to the document's box when it has no box of its own.
+        let start = if let Some(child) = child {
+            let Some(start) = child
+                .container()
+                .filter(|container| container.document() == active)
+                .and_then(|container| layout_box(container.cell()))
+            else {
+                return;
+            };
+            start
+        } else {
+            scroll_target.and_then(layout_box).unwrap_or(viewport)
+        };
+        let can_pass_on = key != KeyCode::Key_Space as u32 && navigable.parent().is_some();
+        if scrolling.scroll_for_key(start, viewport, key, scroll, can_pass_on) {
+            return;
+        }
+        child = Some(navigable);
     }
 }
 
-/// Ends the scroll gesture that holding `key` in the navigable of `document` keeps in progress, if it does.
+/// Ends the scroll gestures that holding `key` keeps in progress in the navigable of `document` and its ancestors.
 pub(crate) fn release_scroll_key(document: &NodeCell, key: u32) {
-    if let Some(scrolling) = scrolling_of_document(document)
-        && scrolling.state.borrow().held_scroll_key == Some(key)
-    {
-        let _call_in = scrolling.call_in();
-        scrolling.release_held_scroll_key();
+    if !is_scroll_key(key) {
+        return;
+    }
+    for (_, active) in local_documents_from(document) {
+        if let Some(scrolling) = scrolling_of_document(active.cell())
+            && scrolling.state.borrow().held_scroll_key == Some(key)
+        {
+            let _call_in = scrolling.call_in();
+            scrolling.release_held_scroll_key();
+        }
     }
 }

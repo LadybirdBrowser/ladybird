@@ -1,0 +1,20 @@
+control (Right, Down): inner right, inner down
+nothing to scroll (Right, Down, PageDown, End, Left, Up, PageUp, Home): page right, page down, page down, page down, page left, page up, page up, page up
+Space stays in the iframe (Space, Shift+Space): -, -
+at the edge (Right, Down, PageDown, End, Left, Up, PageUp, Home): page right, page down, page down, page down, page left, page up, page up, page up
+held key reaches the edge (End): page down + inner down
+hidden overflow (Right, Down, PageDown, End): page right, page down, page down, page down
+scrolling=no (Right, Down): page right, page down
+contain at the edge (Right, Down): -, -
+contain without overflow (Right, Down): -, -
+contain only vertically (Right): page right
+contain only vertically (Down): -
+none at the edge (Right, Down): -, -
+inner scroller at the edge (Right, Down): page right, page down
+canceled keydown (Right, Down): -, -
+nested (Right, Down): page right, page down
+middle at the edge (Down): page down
+middle hidden (Down): page down
+page hidden (Right, Down): -, -
+outer scroller (Right, Down): box right, box down
+outer scroller with contain (Right, Down): box right, box down

@@ -24,7 +24,7 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::is_before;
 use crate::html::focus::is_inert;
-use crate::painting::chrome_geometry::{PhysicalAxes, is_chrome_mirrored, physical_resize_axes};
+use crate::painting::chrome_geometry::{PhysicalAxes, is_chrome_mirrored, physical_resize_axes, wheel_scrollable_axes};
 use crate::painting::ffi::FfiBoxModelMetrics;
 use crate::painting::host::FfiCaretPaintKind;
 use crate::painting::paint_read::{GeometryRead, PaintRead, PaintSource};
@@ -386,7 +386,7 @@ pub struct FfiAutoScrollStep {
     /// The scrollport of the scroll container, in the coordinates of the viewport, which keeps the pointer of the
     /// selection it scrolls for.
     pub scrollport: FfiCssPixelRect,
-    /// Whether the pointer is past the auto scroll edge of the scrollport, which scrolls it.
+    /// Whether the pointer is past the auto scroll edge along an axis the user can scroll.
     pub scrolls: bool,
     /// The scroll speed along each axis, in CSS pixels per second.
     pub speed: FfiCssPixelPoint,
@@ -406,7 +406,7 @@ pub(crate) fn auto_scroll_step(
     let viewport_edge_inset = CssPixels::from_integer(25);
     let zero = CssPixels::from_raw(0);
 
-    let scrollport = read_rows(host, |rows| {
+    let (scrollport, axes) = host.read_rows(ScriptForcedRead::at_script_entry(&SCRIPT_ENTRY), true, |rows| {
         if !rows.paintable_row_is_populated(slot) {
             return None;
         }
@@ -422,7 +422,7 @@ pub(crate) fn auto_scroll_step(
 
         // A scrollport smaller than a pixel has no point the mouse can be constrained to.
         let one = CssPixels::from_integer(1);
-        (scrollport.width >= one && scrollport.height >= one).then_some(scrollport)
+        (scrollport.width >= one && scrollport.height >= one).then(|| (scrollport, wheel_scrollable_axes(rows, slot)))
     })?;
 
     // The scrollport shrunk by per-side effective auto scroll edge thresholds. Sides close to a viewport edge get a
@@ -438,12 +438,14 @@ pub(crate) fn auto_scroll_step(
         effective(viewport_rect.bottom() - scrollport.bottom()),
         effective(scrollport.x - viewport_rect.x),
     );
-    let scrolls = !edge.contains_point(mouse);
 
     // The scroll speed in CSS pixels per second for each axis, based on how far the mouse is past the auto scroll edge.
     let distance_to_speed_factor = CssPixels::from_integer(100);
     let max_speed_per_second = CssPixels::from_integer(5000);
-    let axis_speed = |mouse_position: CssPixels, edge_start: CssPixels, edge_end: CssPixels| {
+    let axis_speed = |scrollable: bool, mouse_position: CssPixels, edge_start: CssPixels, edge_end: CssPixels| {
+        if !scrollable {
+            return zero;
+        }
         if mouse_position < edge_start {
             let distance = edge_start - mouse_position;
             return -(distance * distance_to_speed_factor).min(max_speed_per_second);
@@ -455,13 +457,14 @@ pub(crate) fn auto_scroll_step(
         zero
     };
 
+    let speed = CssPixelPoint::new(
+        axis_speed(axes.horizontal, mouse.x, edge.left(), edge.right()),
+        axis_speed(axes.vertical, mouse.y, edge.top(), edge.bottom()),
+    );
     Some(FfiAutoScrollStep {
         scrollport: scrollport.into(),
-        scrolls,
-        speed: FfiCssPixelPoint {
-            x: axis_speed(mouse.x, edge.x, edge.x + edge.width),
-            y: axis_speed(mouse.y, edge.y, edge.y + edge.height),
-        },
+        scrolls: !speed.is_zero(),
+        speed: speed.into(),
     })
 }
 

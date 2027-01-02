@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+    #inner {
+        width: 200px;
+        height: 200px;
+        overflow: auto;
+    }
+    #fill {
+        width: 200vw;
+        height: 300vh;
+    }
+    #out {
+        position: fixed;
+    }
+</style>
+<div id="inner" tabindex="0" hidden></div>
+<div id="fill"></div>
+<script>
+    promiseTest(async () => {
+        const root = document.documentElement;
+        const inner = document.getElementById("inner");
+        const scrolled = new Set();
+        const ended = [];
+        for (const target of [document, inner, visualViewport]) {
+            target.addEventListener("scroll", () => scrolled.add(target));
+            target.addEventListener("scrollend", () => ended.push(target));
+        }
+
+        async function settle() {
+            await animationFrame();
+            await animationFrame();
+            internals.synchronizeCompositor();
+        }
+
+        let throughUI;
+        async function press(key, ...targets) {
+            scrolled.clear();
+            ended.length = 0;
+            const released = new Promise(resolve => document.addEventListener("keyup", resolve, { once: true }));
+            const done = Promise.all([released, ...targets.map(scrollendEvent)]);
+            if (throughUI) internals.sendKeyThroughUIProcess(key);
+            else internals.sendKey(inner.hidden ? document.body : inner, key);
+            await done;
+            await settle();
+            if (throughUI) {
+                const { scrollOffset, visualViewportOffset } = internals.compositorScrollState();
+                if (
+                    scrollOffset.x !== scrollX ||
+                    scrollOffset.y !== scrollY ||
+                    visualViewportOffset.x !== visualViewport.offsetLeft ||
+                    visualViewportOffset.y !== visualViewport.offsetTop
+                )
+                    println(`Compositor and page disagree after ${key}`);
+            }
+            if (
+                scrolled.size !== targets.length ||
+                ended.length !== targets.length ||
+                targets.some(target => !scrolled.has(target) || !ended.includes(target))
+            )
+                println(`Unexpected scroll or scrollend for ${key}`);
+        }
+
+        async function check(label, { html = "", body = "", showInner = false }, axes = "") {
+            root.style.overflow = html;
+            document.body.style.overflow = body;
+            inner.hidden = !showInner;
+            if (showInner) inner.focus({ preventScroll: true });
+
+            const moves = [];
+            for (const key of throughUI ? ["Right", "Down"] : ["Right", "Down", "PageDown", "End", "Home"]) {
+                const y = key === "Home" ? 400 : 0;
+                if (scrollX || scrollY !== y) await window.scrollTo(0, y);
+                await settle();
+                if (scrollX || scrollY !== y) throw new Error(`${label}, ${key}: wrong starting offset`);
+
+                if (axes.includes(key === "Right" ? "x" : "y")) await press(key, document);
+                else await press(key);
+                const moved = [];
+                if (scrollX) moved.push("x");
+                if (scrollY !== y) moved.push("y");
+                moves.push(moved.join("+") || "-");
+            }
+            println(`${label}: ${moves.join(", ")}`);
+        }
+
+        for (throughUI of [false, true]) {
+            println(throughUI ? "UI: Right, Down" : "Main thread: Right, Down, PageDown, End, Home");
+            await check("control", {}, "xy");
+            await check("body hidden", { body: "hidden" });
+            await check("html overflow-x hidden", { html: "hidden auto" }, "y");
+            if (!throughUI) {
+                await check("html hidden", { html: "hidden" });
+                await check("html overflow-y hidden", { html: "auto hidden" }, "x");
+                await check("html clip", { html: "clip" });
+                await check("hidden page, scroller that fits", { body: "hidden", showInner: true });
+                inner.blur();
+                inner.hidden = true;
+            }
+
+            root.style.overflow = "";
+            document.body.style.overflow = "hidden";
+            if (scrollX || scrollY) await window.scrollTo(0, 0);
+            await settle();
+            const smooth = window.scrollTo({ top: 900, behavior: "smooth" });
+            await press("Down", document);
+            await smooth;
+            println(`smooth scroll destination: ${scrollY}`);
+
+            await window.scrollTo(0, 0);
+            await settle();
+            internals.pinch(0, 0, 1);
+            await settle();
+            const vv = visualViewport;
+            println(`scale: ${vv.scale}`);
+            await press("Right", vv);
+            println(`Right panned horizontally: ${vv.offsetLeft > 0}`);
+            await press("PageDown", vv);
+            println(`PageDown reached the visual viewport edge: ${vv.offsetTop === innerHeight - vv.height}`);
+            await press("PageDown");
+            await press("End");
+            println(`layout viewport at the edge: ${scrollX},${scrollY}`);
+            await press("Home", vv);
+            await press("Left", vv);
+            println(`visual viewport after Home and Left: ${vv.offsetLeft},${vv.offsetTop}`);
+            root.style.overflowX = "hidden";
+            document.body.style.overflow = "";
+            await settle();
+            await press("PageDown", vv, document);
+            println(`PageDown panned and scrolled vertically: ${vv.offsetTop > 0 && scrollY > 0}`);
+            internals.resetZoom();
+            root.style.overflowX = "";
+            await settle();
+        }
+    });
+</script>

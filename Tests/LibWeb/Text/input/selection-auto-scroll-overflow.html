@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    body {
+        margin: 0;
+        width: 200vw;
+        height: 200vh;
+    }
+    #box,
+    iframe {
+        position: absolute;
+        left: 100px;
+        top: 100px;
+        width: 300px;
+        height: 200px;
+        border: 0;
+    }
+    #out {
+        position: fixed;
+        pointer-events: none;
+    }
+</style>
+<div id="box"></div>
+<script>
+    promiseTest(async () => {
+        const text = document.createElement("div");
+        text.style = "width: 900px; height: 900px; font: 20px/30px monospace; white-space: pre";
+        text.textContent = Array(30).fill("x".repeat(70)).join("\n");
+
+        async function check(name, scroller, rect) {
+            const selection = scroller.ownerDocument.getSelection();
+            const { left, top, right, bottom } = rect;
+            const x = left + 100;
+            const y = top + 100;
+            for (const [label, overflow] of [
+                ["control", "auto"],
+                ["x hidden", "hidden auto"],
+                ["y hidden", "auto hidden"],
+            ]) {
+                scroller.style.overflow = overflow;
+                const results = [];
+                for (const [endX, endY] of [
+                    [right + 80, y],
+                    [x, bottom + 80],
+                    [right + 80, bottom + 80],
+                ]) {
+                    selection.removeAllRanges();
+                    if (scroller.scrollLeft || scroller.scrollTop) await scroller.scrollTo(0, 0);
+                    await animationFrame();
+
+                    internals.mouseDown(x, y);
+                    internals.mouseMove(x + 60, y + 10);
+                    internals.mouseMove(endX, endY);
+                    await animationFrame();
+                    await animationFrame();
+                    internals.mouseUp(endX, endY);
+
+                    if (selection.isCollapsed) println(`${name} ${label}: no selection`);
+                    if (scroller !== document.scrollingElement && (scrollX || scrollY))
+                        println(`${name} ${label}: outer page scrolled`);
+                    const axes = (scroller.scrollLeft > 0 ? "x" : "") + (scroller.scrollTop > 0 ? "y" : "");
+                    results.push(axes || "-");
+                }
+                println(`${name} ${label}: ${results.join(", ")}`);
+            }
+        }
+
+        println("Right, bottom, corner");
+        const box = document.getElementById("box");
+        box.append(text);
+        await check("box", box, box.getBoundingClientRect());
+        box.remove();
+
+        const frame = document.createElement("iframe");
+        const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+        frame.srcdoc = '<!DOCTYPE html><body style="margin: 0">' + text.outerHTML;
+        document.body.append(frame);
+        await loaded;
+        await check("iframe page", frame.contentDocument.scrollingElement, frame.getBoundingClientRect());
+        frame.remove();
+
+        document.body.prepend(text);
+        await check("page", document.scrollingElement, { left: 0, top: 0, right: innerWidth, bottom: innerHeight });
+    });
+</script>

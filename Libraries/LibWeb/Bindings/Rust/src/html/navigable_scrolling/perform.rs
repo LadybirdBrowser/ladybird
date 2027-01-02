@@ -275,7 +275,7 @@ impl NavigableScrolling {
             return self.perform_a_scroll_of_the_viewport(
                 position,
                 behavior,
-                ScrollTrigger::Programmatic,
+                None,
                 relative_displacement,
                 ScrollKind::Absolute,
                 ScrollAnimationKind::SmoothScroll,
@@ -890,7 +890,7 @@ impl NavigableScrolling {
         self.perform_a_scroll_of_the_viewport(
             add(page_position, delta),
             behavior,
-            ScrollTrigger::UserInput,
+            Some(delta),
             relative_displacement,
             scroll_kind,
             animation_kind,
@@ -904,7 +904,7 @@ impl NavigableScrolling {
         &self,
         position: CssPixelPoint,
         behavior: ScrollBehavior,
-        trigger: ScrollTrigger,
+        user_input_delta: Option<CssPixelPoint>,
         relative_displacement: Option<CssPixelPoint>,
         scroll_kind: ScrollKind,
         animation_kind: ScrollAnimationKind,
@@ -918,10 +918,13 @@ impl NavigableScrolling {
 
         // AD-HOC: User input keeps the scroll gesture in progress even when this scroll does not move the viewport,
         //         such as when a held scroll key repeats at the scroll extent.
-        if trigger == ScrollTrigger::UserInput {
+        let trigger = if user_input_delta.is_some() {
             self.extend_user_scroll_gesture_of(doc.viewport_id());
             self.extend_user_scroll_gesture_of(doc.visual_viewport_id());
-        }
+            ScrollTrigger::UserInput
+        } else {
+            ScrollTrigger::Programmatic
+        };
 
         // 2. Let vv be the VisualViewport whose associated document is doc.
         let mut vv = doc.visual_viewport();
@@ -993,9 +996,35 @@ impl NavigableScrolling {
             self.update_layout_for_scroll(&doc, ScrollLayoutUpdate::ViewportScroll);
 
             let viewport_id = doc.viewport_id();
-            let (minimum, maximum) = doc
-                .scroll_range(viewport_id, ScrollBoxLookup::Layout)
-                .unwrap_or_default();
+            let viewport = doc.scroll_box(viewport_id, ScrollBoxLookup::Layout);
+            let scroll_visual_viewport = || {
+                self.perform_a_scroll_of_a_scrolling_box(
+                    doc.visual_viewport_id(),
+                    &ScrollOfScrollingBox {
+                        position: add(doc.visual_viewport().offset(), visual_delta),
+                        behavior,
+                        trigger,
+                        associated_element: doc.document_element(),
+                        animation_kind,
+                        scroll_kind,
+                        instant_scroll_requester,
+                        ..ScrollOfScrollingBox::default()
+                    },
+                )
+            };
+
+            // Even a zero-distance layout scroll would interrupt a smooth scroll from script.
+            if let Some(input_delta) = user_input_delta
+                && viewport
+                    .is_none_or(|viewport| zero_axes_the_box_does_not_scroll(input_delta, &viewport.facts()).is_zero())
+            {
+                if visual_delta.is_zero() {
+                    return StoredPromise::create_resolved(vm, realm, Value::UNDEFINED);
+                }
+                return scroll_visual_viewport().promise;
+            }
+
+            let (minimum, maximum) = viewport.map(ScrollBox::scroll_range).unwrap_or_default();
             let viewport_scroll_offset = self.viewport_scroll_offset();
             // NOTE: Clamp to the scrolling area.
             let clamp_axis = |offset: CssPixels, delta: CssPixels, minimum: CssPixels, maximum: CssPixels| {
@@ -1041,19 +1070,7 @@ impl NavigableScrolling {
             // 15. Perform a scroll of vv’s scrolling box to its current scroll position + (visual dx, visual dy) with
             //     element as the associated element, and behavior as the scroll behavior. Let scrollPromise2 be the
             //     Promise returned from this step.
-            let visual_viewport_scroll = self.perform_a_scroll_of_a_scrolling_box(
-                doc.visual_viewport_id(),
-                &ScrollOfScrollingBox {
-                    position: add(doc.visual_viewport().offset(), visual_delta),
-                    behavior,
-                    trigger,
-                    associated_element: doc.document_element(),
-                    animation_kind,
-                    scroll_kind,
-                    instant_scroll_requester,
-                    ..ScrollOfScrollingBox::default()
-                },
-            );
+            let visual_viewport_scroll = scroll_visual_viewport();
 
             if compositor_splits_the_scroll {
                 // A layout viewport that came to rest at a snap position goes there, and the visual viewport with it.

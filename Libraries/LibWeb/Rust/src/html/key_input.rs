@@ -1291,6 +1291,10 @@ pub(super) fn focused_area_activates_on_space(focused_area: Option<NodeRef>) -> 
     })
 }
 
+pub fn is_scroll_key(key: u32) -> bool {
+    key_scroll(key, 0, None).is_some()
+}
+
 /// How the key with the modifiers scrolls a document whose focused area is `focused_area`, if it does.
 fn key_scroll(key: u32, modifiers: u32, focused_area: Option<NodeRef>) -> Option<KeyScroll> {
     let modifiers_without_keypad = modifiers & !MOD_KEYPAD;

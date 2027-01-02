@@ -1,0 +1,10 @@
+Right, bottom, corner
+box control: x, y, xy
+box x hidden: -, y, y
+box y hidden: x, -, x
+iframe page control: x, y, xy
+iframe page x hidden: -, y, y
+iframe page y hidden: x, -, x
+page control: x, y, xy
+page x hidden: -, y, y
+page y hidden: x, -, x
