@@ -853,12 +853,6 @@ u64 web_internals_audio_capture_stream_count()
     return Audio::ClientConnection::capture_stream_count_for_testing();
 }
 
-void web_internals_tab_audibility_transitions(HTML::Window& window, void* transitions, void (*append)(void*, FlatPtr))
-{
-    for (auto shown : window.associated_document().page().client().page_did_request_tab_audibility_transitions_for_testing())
-        append(transitions, (shown ? "shown"_utf16 : "hidden"_utf16).into_raw());
-}
-
 void web_internals_disconnect_media_server()
 {
     if (auto client = MediaClient::Client::acquire(); !client.is_error())
@@ -889,14 +883,6 @@ FlatPtr web_internals_heap_census()
     auto& heap = GC::Heap::the();
     heap.collect_garbage();
     return dump_string_to_utf16(heap.census().serialized()).into_raw();
-}
-
-bool web_internals_has_populated_document(HTML::Window& window, GC::Cell& iframe)
-{
-    auto navigable = HTML::content_navigable(as<HTML::HTMLIFrameElement>(static_cast<DOM::Element&>(iframe)));
-    if (!navigable)
-        return false;
-    return window.associated_document().page().client().page_did_request_has_populated_document_for_testing(navigable->id());
 }
 
 WebIDL::Promise* web_internals_flush_session_history_traversal_queue(HTML::Window& window)
@@ -1441,13 +1427,6 @@ bool web_internals_has_cookie_for_url(HTML::Window& window, URL::FFI::RustUrl co
     return partition_key.has_value() && has_cookie(HTTP::Cookie::PartitionContext { partition_key->top_level_site, partition_key->has_cross_site_ancestor });
 }
 
-static Optional<double> optional_double(double const* value)
-{
-    if (!value)
-        return {};
-    return *value;
-}
-
 WebIDL::Promise* web_internals_set_permission(HTML::Window& window, FlatPtr name, FlatPtr state)
 {
     auto snapshot = window.page().client().page_did_set_permission_for_testing(window.associated_document().id(), Utf16String::from_raw(name).to_utf8(), Utf16String::from_raw(state).to_utf8());
@@ -1521,18 +1500,6 @@ void web_internals_deliver_audio_frames_while_main_thread_is_blocked(MediaCaptur
 MediaCapture::MediaStreamTrack* web_internals_create_encoded_video_track(ReadonlyBytes media, bool answers_key_frame_requests)
 {
     return create_encoded_video_track(media, answers_key_frame_requests).ptr();
-}
-
-static Optional<bool> optional_bool(bool const* value)
-{
-    if (!value)
-        return {};
-    return *value;
-}
-
-void web_internals_trigger_now_playing_action_for_testing(HTML::Window& window, Bindings::MediaSessionAction action, double const* seek_offset, double const* seek_time, bool const* fast_seek)
-{
-    window.page().client().page_did_trigger_now_playing_action_for_testing(action, optional_double(seek_offset), optional_double(seek_time), optional_bool(fast_seek));
 }
 }
 

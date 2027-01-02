@@ -50,7 +50,7 @@ endpoint WebContentTestClient routed by Web::PageId page_id
     [NotRouted, RustSender] did_request_ui_process_session_history_for_testing(Web::PageId page_id) => (String session_history)
     [NotRouted, RustSender] did_request_site_isolation_process_tree_for_testing(Web::PageId page_id) => (String process_tree)
     [NotRouted] did_request_now_playing_state_for_testing(Web::PageId page_id) => (Optional<Web::MediaSession::MediaSessionState> state)
-    trigger_now_playing_action_for_testing(Web::PageId page_id, Web::Bindings::MediaSessionAction action, Optional<double> seek_offset, Optional<double> seek_time, Optional<bool> fast_seek) =|
+    [RustSender] trigger_now_playing_action_for_testing(Web::PageId page_id, Web::Bindings::MediaSessionAction action, Optional<double> seek_offset, Optional<double> seek_time, Optional<bool> fast_seek) =|
 
     [NotRouted, RustSender] did_request_tab_is_playing_audio_for_testing(Web::PageId page_id) => (bool is_playing_audio)
     [NotRouted, RustSender] did_request_tab_is_heard_playing_audio_for_testing(Web::PageId page_id) => (bool is_heard_playing_audio)
@@ -60,8 +60,8 @@ endpoint WebContentTestClient routed by Web::PageId page_id
     [NotRouted, RustSender] report_audio_capture_for_testing(Web::PageId page_id, Web::PageId labelled_page_id, bool capturing) => ()
     [NotRouted, RustSender] retire_picture_in_picture_window_for_testing(Web::PageId page_id) => ()
     [NotRouted, RustSender] set_blocks_pop_ups_for_testing(Web::PageId page_id, bool blocks) => ()
-    [NotRouted] did_request_tab_audibility_transitions_for_testing(Web::PageId page_id) => (Vector<bool> transitions)
-    [NotRouted] did_request_has_populated_document_for_testing(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id) => (bool has_populated_document)
+    [NotRouted, RustSender] did_request_tab_audibility_transitions_for_testing(Web::PageId page_id) => (Vector<bool> transitions)
+    [NotRouted, RustSender] did_request_has_populated_document_for_testing(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id) => (bool has_populated_document)
     [RustSender] did_request_crash_of_remote_frame_processes_for_testing(Web::PageId page_id) =|
     [RustSender] did_request_close_tab_for_testing(Web::PageId page_id, bool prompt_to_unload) =|
     [RustSender] did_request_stop_loading_for_testing(Web::PageId page_id) =|

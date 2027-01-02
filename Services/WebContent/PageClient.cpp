@@ -1836,30 +1836,10 @@ void PageClient::page_did_request_traversable_close(bool prompt_to_unload)
     client().async_request_traversable_close(m_id, prompt_to_unload);
 }
 
-bool PageClient::page_did_request_has_populated_document_for_testing(Web::HTML::CrossProcessId navigable_id)
-{
-    if (auto* test_connection = client().test_connection())
-        return test_connection->did_request_has_populated_document_for_testing(m_id, navigable_id);
-    return false;
-}
-
 Optional<Web::MediaSession::MediaSessionState> PageClient::page_did_request_now_playing_state_for_testing()
 {
     if (auto* test_connection = client().test_connection())
         return test_connection->did_request_now_playing_state_for_testing(m_id);
-    return {};
-}
-
-void PageClient::page_did_trigger_now_playing_action_for_testing(Web::Bindings::MediaSessionAction action, Optional<double> seek_offset, Optional<double> seek_time, Optional<bool> fast_seek)
-{
-    if (auto* test_connection = client().test_connection())
-        test_connection->async_trigger_now_playing_action_for_testing(m_id, action, seek_offset, seek_time, fast_seek);
-}
-
-Vector<bool> PageClient::page_did_request_tab_audibility_transitions_for_testing()
-{
-    if (auto* test_connection = client().test_connection())
-        return test_connection->did_request_tab_audibility_transitions_for_testing(m_id);
     return {};
 }
 

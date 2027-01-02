@@ -42,6 +42,7 @@ use libweb_rust::dom::bindings::{self as dom_bindings, AccessibilityReport, Medi
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::render_state_testing::{self, FrameHold, StyleRecordsDumpFacts};
 use libweb_rust::html::decoded_image::AnimatedImageFactsForTesting;
+use libweb_rust::html::navigable_container::content_navigable_id;
 use libweb_rust::html::pointer_input;
 use libweb_rust::scope_sheets::{self, FfiInjectedOrigin};
 
@@ -367,18 +368,12 @@ unsafe extern "C" {
     safe fn web_internals_audio_capture_is_pending() -> bool;
     safe fn web_internals_camera_capture_stream_count() -> u32;
     safe fn web_internals_audio_capture_stream_count() -> u64;
-    fn web_internals_tab_audibility_transitions(
-        window: *mut c_void,
-        transitions: *mut c_void,
-        append: unsafe extern "C" fn(*mut c_void, usize),
-    );
     safe fn web_internals_disconnect_media_server();
     safe fn web_internals_disconnect_audio_server();
     /// Brings the layout of the document of the node and of the documents nested in it up to date.
     fn web_internals_update_layout_of_hosted_documents(node: *mut c_void);
     fn web_internals_dump_gc_graph() -> usize;
     fn web_internals_heap_census() -> usize;
-    fn web_internals_has_populated_document(window: *mut c_void, iframe: *mut c_void) -> bool;
     fn web_internals_flush_session_history_traversal_queue(window: *mut c_void) -> *mut c_void;
     fn web_internals_document_source(document: *mut c_void) -> usize;
     fn web_internals_debugger_sources(
@@ -490,13 +485,6 @@ unsafe extern "C" {
         media: ak::Span<'_, u8>,
         answers_key_frame_requests: bool,
     ) -> *mut c_void;
-    fn web_internals_trigger_now_playing_action_for_testing(
-        window: *mut c_void,
-        action: MediaSessionAction,
-        seek_offset: Option<&f64>,
-        seek_time: Option<&f64>,
-        fast_seek: Option<&bool>,
-    );
 }
 
 /// The report that the given C++ function lends, as a script reads it, whose objects have the prototype, with the
@@ -3398,17 +3386,10 @@ impl Internals {
         Ok(web_internals_audio_capture_stream_count())
     }
 
-    pub(crate) fn tab_audibility_transitions(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Vec<Utf16String>> {
-        let mut transitions: Vec<Utf16String> = Vec::new();
-        // SAFETY: The window is live, and the transitions are lent for the call.
-        unsafe {
-            web_internals_tab_audibility_transitions(
-                self.window.as_ptr(),
-                (&raw mut transitions).cast(),
-                append_string,
-            );
-        }
-        Ok(transitions)
+    pub(crate) fn tab_audibility_transitions(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Vec<Utf16String>> {
+        let response = ask_test_client(cx, |page_id| DidRequestTabAudibilityTransitionsForTesting { page_id })?;
+        let name = |shown| text(if shown { "shown" } else { "hidden" });
+        Ok(response.transitions.into_iter().map(name).collect())
     }
 
     pub(crate) fn media_element_video_sink_is_ticking(
@@ -3597,11 +3578,17 @@ impl Internals {
 
     pub(crate) fn has_populated_document(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         iframe: CppInterface,
     ) -> WebIdlResult<bool> {
-        // SAFETY: The window and the iframe are live.
-        Ok(unsafe { web_internals_has_populated_document(self.window.as_ptr(), iframe.cell().as_ptr()) })
+        let Some(navigable_id) = content_navigable_id(cx, node_of(&iframe)) else {
+            return Ok(false);
+        };
+        Ok(ask_test_client(cx, |page_id| DidRequestHasPopulatedDocumentForTesting {
+            page_id,
+            navigable_id,
+        })?
+        .has_populated_document)
     }
 
     pub(crate) fn canvas_has_unpresented_content(
@@ -5112,21 +5099,17 @@ impl Internals {
 
     pub(crate) fn trigger_now_playing_action_for_testing(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         action: MediaSessionAction,
         details: InternalMediaSessionActionDetails,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe {
-            web_internals_trigger_now_playing_action_for_testing(
-                self.window.as_ptr(),
-                action,
-                details.seek_offset.as_ref(),
-                details.seek_time.as_ref(),
-                details.fast_seek.as_ref(),
-            );
-        }
-        Ok(())
+        tell_test_client(cx, |page_id| TriggerNowPlayingActionForTesting {
+            page_id,
+            action,
+            seek_offset: details.seek_offset,
+            seek_time: details.seek_time,
+            fast_seek: details.fast_seek,
+        })
     }
 
     pub(crate) fn trigger_media_session_action(

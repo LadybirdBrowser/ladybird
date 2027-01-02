@@ -24,6 +24,7 @@ use ak::Utf16View;
 use libgc_api::Trace;
 use liburl_rust::{BasicParseOptions, Url, basic_parse};
 use libwebcommon_rust::high_resolution_time::clocks::coarsened_shared_current_time;
+use libwebcommon_rust::html::cross_process_id::CrossProcessId;
 use libwebcommon_rust::html::url_length::is_url_too_long_to_navigate_to;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
@@ -870,6 +871,12 @@ pub fn content_window(cx: impl OnMainThread, container: &NodeCell) -> *mut c_voi
 pub fn active_window_proxy_of_content_navigable(cx: impl OnMainThread, container: &NodeCell) -> Option<*mut c_void> {
     let (_, container) = main_thread_and_node_of_call(cx, container);
     content_navigable(container).map(NavigableRef::active_window_proxy)
+}
+
+/// The ID of the content navigable of `container`, a navigable container, if it has a content navigable.
+pub fn content_navigable_id(cx: impl OnMainThread, container: &NodeCell) -> Option<CrossProcessId> {
+    let (_, container) = main_thread_and_node_of_call(cx, container);
+    content_navigable(container).map(NavigableRef::id)
 }
 
 /// The content navigable of `container`, or null.
