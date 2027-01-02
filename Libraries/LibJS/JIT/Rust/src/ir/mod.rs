@@ -978,6 +978,9 @@ define_ops! {
         CheckBounds,
         /// Exits unless the unsigned limit (input 0) is at most the unsigned count (input 1).
         CheckLoopLimit,
+        /// Like `CheckLoopLimit`, but a failure only disables guards for
+        /// indices relative to the start of the loop.
+        CheckSliceLimit,
         /// Like `CheckBounds`, with two counts, the `Repr::Int32` inputs 1 and
         /// 2, which the index must both be below.
         CheckBothBounds,

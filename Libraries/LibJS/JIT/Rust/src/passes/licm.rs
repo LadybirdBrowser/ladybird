@@ -35,6 +35,7 @@
 
 use ak::Zone;
 use ak::ZoneMap;
+use ak::ZoneSet;
 use ak::ZoneVec;
 
 use super::dominators::{Dominators, Loop};
@@ -414,21 +415,46 @@ fn shared_bounds(graph: &Graph, dominators: &Dominators, branch: BlockId, index:
     (left != right).then_some([left, right])
 }
 
-/// In `for (let i = start; i < n; ++i) ... a[i] ...`, check once on entry
-/// that the start is non-negative and the array covers the loop limit.
-fn guard_loop_limit<'z>(
-    graph: &mut Graph<'z>,
-    dominators: &Dominators,
-    header: BlockId,
+/// Checks at the entrance to a loop all resume at the loop header.
+struct LoopGuards<'a, 'w, 'd> {
     preheader: BlockId,
     state: FrameStateId,
-    block_of: &mut ZoneVec<Option<usize>>,
-    replacements: &mut edit::Replacements,
-) {
+    dominators: &'a Dominators<'d>,
+    block_of: &'a mut ZoneVec<'w, Option<usize>>,
+}
+
+impl LoopGuards<'_, '_, '_> {
+    fn available(&self, id: NodeId) -> bool {
+        self.block_of[id.index()]
+            .is_none_or(|block| self.dominators.dominates(BlockId::from_index(block), self.preheader))
+    }
+
+    fn emit<'z>(&mut self, graph: &mut Graph<'z>, op: Op<'z>, inputs: &[NodeId]) -> NodeId {
+        let repr = (!matches!(op, Op::CheckLoopLimit | Op::CheckSliceLimit)).then_some(Repr::Int32);
+        let id = graph.add(op, inputs, repr);
+        // A constant added between guards has no defining block.
+        self.block_of.resize(id.index(), None);
+        self.block_of.push(Some(self.preheader.index()));
+        graph.blocks[self.preheader.index()].body.push(id);
+        if let Some(kind) = graph.node(id).op.exit_kind() {
+            graph.nodes[id.index()].frame_state = Some(self.state);
+            if !matches!(kind, ExitKind::Hoisted | ExitKind::SliceBounds) {
+                graph.speculatively_hoisted.push(id);
+            }
+        }
+        id
+    }
+}
+
+/// In `for (let i = start; i < n; ++i) ... a[i] ...`, check once on entry
+/// that the start is non-negative and the array covers the loop limit.
+fn guard_loop_limit(graph: &mut Graph, loop_: &Loop, mut guards: LoopGuards, replacements: &mut edit::Replacements) {
+    let header = loop_.header;
+    let dominators = guards.dominators;
     let [entry, back_edge] = graph.block(header).predecessors[..] else {
         return;
     };
-    if entry != preheader {
+    if entry != guards.preheader {
         return;
     }
     let Some(Counter { index, limit, body }) = loop_counter(graph, dominators, header, back_edge) else {
@@ -459,7 +485,7 @@ fn guard_loop_limit<'z>(
     if !exits_on_overflow && !step_fits {
         return;
     }
-    let frame = graph.frame_state(state);
+    let frame = graph.frame_state(guards.state);
     if graph
         .exit_sites
         .contains(&(frame.executable, frame.pc, ExitKind::Hoisted))
@@ -467,10 +493,7 @@ fn guard_loop_limit<'z>(
         return;
     }
 
-    let available = |id: NodeId| {
-        block_of[id.index()].is_none_or(|block| dominators.dominates(BlockId::from_index(block), preheader))
-    };
-    let mut counts = ZoneVec::new_in(block_of.zone());
+    let mut counts = ZoneVec::new_in(guards.block_of.zone());
     // Walk the dominator tree from the back edge up to the start of
     // the body. Each block on this path runs on every iteration.
     let mut current = back_edge;
@@ -481,7 +504,7 @@ fn guard_loop_limit<'z>(
                 return false;
             }
             let count = data.inputs[1];
-            if (post_test || count != limit) && (!available(limit) || !available(count)) {
+            if (post_test || count != limit) && (!guards.available(limit) || !guards.available(count)) {
                 return false;
             }
             // combine_bounds can give two checks the same count.
@@ -513,27 +536,12 @@ fn guard_loop_limit<'z>(
         return;
     }
 
-    let mut emit = |graph: &mut Graph<'z>, op: Op<'z>, inputs: &[NodeId]| {
-        let repr = (op != Op::CheckLoopLimit).then_some(Repr::Int32);
-        let id = graph.add(op, inputs, repr);
-        // A constant added between guards has no defining block.
-        block_of.resize(id.index(), None);
-        block_of.push(Some(preheader.index()));
-        graph.blocks[preheader.index()].body.push(id);
-        if let Some(kind) = graph.node(id).op.exit_kind() {
-            graph.nodes[id.index()].frame_state = Some(state);
-            if kind != ExitKind::Hoisted {
-                graph.speculatively_hoisted.push(id);
-            }
-        }
-        id
-    };
     // A do-while loop runs the first iteration even if start >= limit.
     // Include it in the range we check against each array.
     let limit = if post_test {
         let one = graph.typed_constant(1, Repr::Int32);
-        let after_first = emit(graph, Op::Int32Binary { op: BinaryOp::Add }, &[start, one]);
-        emit(graph, Op::Int32Max, &[after_first, limit])
+        let after_first = guards.emit(graph, Op::Int32Binary { op: BinaryOp::Add }, &[start, one]);
+        guards.emit(graph, Op::Int32Max, &[after_first, limit])
     } else {
         limit
     };
@@ -548,11 +556,11 @@ fn guard_loop_limit<'z>(
         } else {
             count
         };
-        emit(graph, Op::CheckLoopLimit, &[limit, count]);
+        guards.emit(graph, Op::CheckLoopLimit, &[limit, count]);
     }
     // This also covers a counter merged with an OSR entry.
     if !graph.is_non_negative_int32(start) {
-        let guard = emit(graph, Op::CheckNonNegativeInt32, &[start]);
+        let guard = guards.emit(graph, Op::CheckNonNegativeInt32, &[start]);
         graph.nodes[index.index()].inputs[0] = guard;
     }
 
@@ -560,9 +568,230 @@ fn guard_loop_limit<'z>(
     // the increment runs in the body and not before a failing test.
     if step_fits
         && exits_on_overflow
-        && block_of[next.index()].is_some_and(|block| dominators.dominates(body, BlockId::from_index(block)))
+        && guards.block_of[next.index()].is_some_and(|block| dominators.dominates(body, BlockId::from_index(block)))
     {
         edit::make_wrapping(graph, next);
+    }
+
+    if guards.available(limit) {
+        guard_slices(graph, loop_, &mut guards, Counter { index, limit, body }, replacements);
+    }
+}
+
+enum SliceStart {
+    Origin,
+    Merged,
+}
+
+/// For a subscript `i - base - offset`, look for a loop that starts
+/// at `base + offset`. An OSR entry can join it at a later index.
+/// Do not speculate that an unrelated start is past the base, as in
+/// `for (let i = 0; i < n; ++i) if (i >= width) use(a[i - width])`.
+fn slice_start(graph: &Graph, guards: &LoopGuards, start: NodeId, base: NodeId, offset: i32) -> Option<SliceStart> {
+    let origin = |first| {
+        if offset == 0 {
+            return Some(first);
+        }
+        let source = graph.unrefined(*graph.node(first).inputs.first()?);
+        let (step, _) = graph.int32_step(source, first)?;
+        (step == i64::from(offset)).then_some(source)
+    };
+    if origin(start) == Some(base) {
+        return Some(SliceStart::Origin);
+    }
+    // Entries can load the same argument separately. This match
+    // only selects candidates. Check the merged values at run time.
+    let slot = |value| {
+        let check = graph.node(value);
+        if check.op != Op::CheckInt32 {
+            return None;
+        }
+        let Op::LoadSlot { slot } = graph.node(check.inputs[0]).op else {
+            return None;
+        };
+        graph.is_unwritten_slot(slot).then_some(slot)
+    };
+    let phis = &graph.block(guards.preheader).phis;
+    if graph.osr_entries.is_empty() || !phis.contains(&start) {
+        return None;
+    }
+    let mut matched = false;
+    for (i, &entry) in graph.node(start).inputs.iter().enumerate() {
+        let from = if phis.contains(&base) {
+            graph.node(base).inputs[i]
+        } else {
+            base
+        };
+        let from = graph.unrefined(from);
+        if let Some(value) = origin(graph.unrefined(entry))
+            && (value == from || slot(value).is_some_and(|id| slot(from) == Some(id)))
+        {
+            matched = true;
+        } else if !graph
+            .osr_entries
+            .iter()
+            .any(|&(_, block)| guards.block_of[entry.index()] == Some(block.index()))
+        {
+            return None;
+        }
+    }
+    matched.then_some(SliceStart::Merged)
+}
+
+/// The subtraction of the base from the loop index and the optional
+/// constant subtracted from the result.
+fn slice_index(graph: &Graph, index: NodeId, at: NodeId) -> Option<(NodeId, i32)> {
+    let sub = Op::Int32Binary { op: BinaryOp::Sub };
+    let node = graph.node(at);
+    if node.op != sub {
+        return None;
+    }
+    let lhs = node.inputs[0];
+    if lhs == index {
+        return Some((at, 0));
+    }
+    if graph.node(lhs).op != sub || graph.node(lhs).inputs[0] != index {
+        return None;
+    }
+    let offset = graph.int32_constant(node.inputs[1])?;
+    (offset > 0).then_some((lhs, offset))
+}
+
+fn guard_slices(
+    graph: &mut Graph,
+    loop_: &Loop,
+    guards: &mut LoopGuards,
+    Counter { index, limit, body }: Counter,
+    replacements: &mut edit::Replacements,
+) {
+    let frame = graph.frame_state(guards.state);
+    if graph
+        .exit_sites
+        .contains(&(frame.executable, frame.pc, ExitKind::SliceBounds))
+    {
+        return;
+    }
+    let start = graph.unrefined(graph.node(index).inputs[0]);
+    let dominators = guards.dominators;
+    let mut bases = ZoneSet::new_in(guards.block_of.zone());
+    for block in loop_.blocks.iter() {
+        let current = BlockId::from_index(block);
+        if !dominators.dominates(body, current) {
+            continue;
+        }
+        let always = dominators.runs_every_iteration(current, &loop_.back_edge_sources);
+        let mut removed = false;
+        for position in 0..graph.block(current).body.len() {
+            let check = graph.block(current).body[position];
+            let data = graph.node(check);
+            if data.op != Op::CheckBounds {
+                continue;
+            }
+            let at = data.inputs[0];
+            let count = data.inputs[1];
+            let Some((diff, offset)) = slice_index(graph, index, at) else {
+                continue;
+            };
+            let base = graph.unrefined(graph.node(diff).inputs[1]);
+            // The first subtraction must itself be below the loop test.
+            let Some(block) = guards.block_of[diff.index()] else {
+                continue;
+            };
+            if !dominators.dominates(body, BlockId::from_index(block)) || !guards.available(base) {
+                continue;
+            }
+
+            // Only a check on every path justifies checking the full span.
+            // A conditional access can still use the simpler arithmetic.
+            let cover = always && guards.available(count);
+            if !cover && offset == 0 {
+                continue;
+            }
+            let Some(alignment) = slice_start(graph, guards, start, base, offset) else {
+                continue;
+            };
+            if cover && let Some(capacity) = graph.int32_constant(count) {
+                if capacity == 0 {
+                    continue;
+                }
+                if let (Some(base), Some(limit)) = (graph.int32_constant(base), graph.int32_constant(limit))
+                    && i64::from(limit) - i64::from(base) - i64::from(offset) > i64::from(capacity.cast_unsigned())
+                {
+                    continue;
+                }
+            }
+
+            // The start is non-negative. Check the origin as an unsigned
+            // value so an overflow of base + offset cannot pass.
+            let add = || Op::Int32WrappingBinary { op: BinaryOp::Add };
+            let origin = if matches!(alignment, SliceStart::Merged) {
+                let origin = if offset == 0 {
+                    base
+                } else {
+                    let k = graph.typed_constant(u64::from(offset.cast_unsigned()), Repr::Int32);
+                    guards.emit(graph, add(), &[base, k])
+                };
+                guards.emit(graph, Op::CheckSliceLimit, &[origin, start]);
+                origin
+            } else {
+                start
+            };
+
+            // Add a loop-invariant bias so that an address calculation
+            // can form the index without overwriting the counter.
+            let zero = graph.typed_constant(0, Repr::Int32);
+            let bias = guards.emit(graph, Op::Int32WrappingBinary { op: BinaryOp::Sub }, &[zero, origin]);
+            if cover {
+                // 0 <= i - origin < span. Clamp the span to zero for
+                // an empty range. A bottom test includes the first trip.
+                let end = if body == loop_.header {
+                    limit
+                } else {
+                    guards.emit(graph, Op::Int32Max, &[limit, origin])
+                };
+                let span = guards.emit(graph, add(), &[end, bias]);
+                guards.emit(graph, Op::CheckSliceLimit, &[span, count]);
+                replacements.replace(check, at);
+                removed = true;
+            }
+            if offset > 0 {
+                bases.insert(base);
+                // i < INT32_MAX and base >= -offset. Keep checking
+                // i - base for overflow if base might be below -1.
+                if offset == 1 || graph.is_non_negative_int32(base) {
+                    edit::make_wrapping(graph, diff);
+                }
+            }
+            let node = &mut graph.nodes[at.index()];
+            node.op = add();
+            node.frame_state = None;
+            node.inputs.assign(&[index, bias]);
+        }
+        if removed {
+            graph.blocks[block]
+                .body
+                .retain(|node| replacements.resolve(*node) == *node);
+        }
+    }
+
+    // A positive offset also rules out i == base.
+    if bases.is_empty() {
+        return;
+    }
+    for block in loop_.blocks.iter() {
+        for position in 0..graph.blocks[block].body.len() {
+            let id = graph.blocks[block].body[position];
+            let data = graph.node(id);
+            if let Op::Int32Compare { comparison } = data.op
+                && let Some(equal) = comparison.equality()
+                && ((data.inputs[0] == index && bases.contains(&data.inputs[1]))
+                    || (data.inputs[1] == index && bases.contains(&data.inputs[0])))
+            {
+                let value = graph.typed_constant(u64::from(!equal), Repr::Bool);
+                guards.block_of.resize(graph.nodes.len(), None);
+                replacements.replace(id, value);
+            }
+        }
     }
 }
 
@@ -671,8 +900,10 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
                 // NB: Refinements belong to the edge into their block. Calls in cold blocks
                 //     stay there rather than run whenever the loop is entered.
                 let may_call = lowering_info(data).clobbers != Clobbers::Nothing;
-                let movable =
-                    !matches!(data.op, Op::Refine { .. }) && !(may_call && is_cold) && properties.has_no_effects();
+                // Keep a slice guard with the loop whose exit feedback it uses.
+                let movable = !matches!(data.op, Op::Refine { .. } | Op::CheckSliceLimit)
+                    && !(may_call && is_cold)
+                    && properties.has_no_effects();
                 if !movable || (kept_guard_before && !properties.reads.is_empty()) {
                     continue;
                 }
@@ -744,11 +975,13 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
         if let Some(state) = exit_state.flatten() {
             guard_loop_limit(
                 graph,
-                dominators,
-                loop_.header,
-                preheader,
-                state,
-                &mut block_of,
+                loop_,
+                LoopGuards {
+                    preheader,
+                    state,
+                    dominators,
+                    block_of: &mut block_of,
+                },
                 &mut replacements,
             );
         }

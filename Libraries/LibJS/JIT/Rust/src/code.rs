@@ -292,11 +292,14 @@ pub enum ExitKind {
     /// with this kind: the runtime records it at the start of the executable.
     /// Recompiles check shapes again after other code ran instead.
     UnstableShape,
+    /// The bounds of a slice did not cover a loop. Retry without the
+    /// slice guards, keeping the guards for the loop counter itself.
+    SliceBounds,
 }
 
 impl ExitKind {
     /// Every kind, each at the index that is its discriminant.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::NoFeedback,
         Self::NotObject,
         Self::BadShape,
@@ -316,6 +319,7 @@ impl ExitKind {
         Self::Interrupted,
         Self::LegacyArgumentsRead,
         Self::UnstableShape,
+        Self::SliceBounds,
     ];
 }
 
