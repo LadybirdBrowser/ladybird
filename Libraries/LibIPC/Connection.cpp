@@ -298,6 +298,15 @@ bool ConnectionBase::hand_response_to_rust(Message& response, Function<void(FfiR
     return false;
 }
 
+void ConnectionBase::post_message_from_rust(void* connection, ReadonlyBytes bytes, ReadonlySpan<RawAttachment> attachments)
+{
+    auto& self = *static_cast<ConnectionBase*>(connection);
+    VERIFY(self.m_owner_thread_id.is_current_thread());
+    auto message = adopt_encoded_message(bytes, attachments);
+    // NB: A message is lost once the peer is gone, as any other.
+    (void)self.post_message(message);
+}
+
 bool ConnectionBase::send_sync_request_from_rust(void* connection, ReadonlyBytes bytes, ReadonlySpan<RawAttachment> attachments, u32 response_endpoint_magic, i32 response_message_id, void* response_sink, void (*take_response)(void* response_sink, FfiRawMessage))
 {
     auto& self = *static_cast<ConnectionBase*>(connection);
@@ -328,6 +337,7 @@ FfiConnection ConnectionBase::to_ffi_with_one_reference()
     ref();
     return {
         .connection_with_one_reference = this,
+        .post_message = post_message_from_rust,
         .send_sync_request = send_sync_request_from_rust,
         .ref = ref_from_rust,
         .unref = unref_from_rust,

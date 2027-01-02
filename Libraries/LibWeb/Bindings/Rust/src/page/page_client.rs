@@ -5,14 +5,15 @@
  */
 
 use core::ffi::c_void;
+use core::mem::MaybeUninit;
 use core::ptr::NonNull;
 
 use ak::{Span, Utf16String};
 use libaudio_rust::playback_group_id::PlaybackGroupId;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{IntRect, IntSize};
-use libipc_rust::cpp_connection::{RawAttachment, RawMessage};
-use libipc_rust::wire::{AsyncMessage, Decode, EncodedMessage, EndpointMessage};
+use libipc_rust::cpp_connection::{CppConnection, FfiConnection, RawAttachment, RawMessage};
+use libipc_rust::wire::{AsyncMessage, Decode, EndpointMessage};
 use libjs_rust::api::{Root, Trace, Value, Vm};
 use libscreencapture_rust::ipc_types::{
     ScreenCapture_DisplayCaptureDenial as DisplayCaptureDenial,
@@ -81,11 +82,11 @@ type ReceiveRumbleEffects =
 unsafe extern "C" {
     fn web_page_client_id(page_client: *mut c_void) -> u64;
     fn web_page_client_allocate_cross_process_id(page_client: *mut c_void, id: &mut CrossProcessId);
-    fn web_page_client_post_to_browser(
+    fn web_page_client_connection_to_browser(
         page_client: *mut c_void,
-        message: Span<'_, u8>,
-        attachments: Span<'_, RawAttachment>,
-    );
+        connection: &mut MaybeUninit<FfiConnection>,
+    ) -> bool;
+    fn web_page_client_test_connection(page_client: *mut c_void, connection: &mut MaybeUninit<FfiConnection>) -> bool;
     fn web_page_client_request_from_browser(
         page_client: *mut c_void,
         request: Span<'_, u8>,
@@ -230,15 +231,29 @@ impl CppPageClient {
     }
 
     /// Posts the message, which is lost once the Browser is gone, and if the client is not that of a page of a tab.
-    fn post_to_browser(&self, message: impl EndpointMessage<Endpoint = web_content_client::Endpoint>) {
-        self.post_encoded_to_browser(message.encode_message().expect("the messages of a page encode"));
+    pub(crate) fn post_to_browser(&self, message: impl EndpointMessage<Endpoint = web_content_client::Endpoint>) {
+        if let Some(connection) = self.connection_to_browser() {
+            connection.post(message);
+        }
     }
 
-    fn post_encoded_to_browser(&self, (bytes, attachments): EncodedMessage) {
-        let attachments: Vec<_> = attachments.into_iter().map(RawAttachment::from_attachment).collect();
-        // SAFETY: The page client is live, and takes the attachments over. The rest is lent for the call.
+    /// The connection to the Browser, if this is the client of a page of a tab.
+    pub(crate) fn connection_to_browser(&self) -> Option<CppConnection> {
+        let mut connection = MaybeUninit::uninit();
+        // SAFETY: The page client is live, and hands over a reference to a connection of this thread if it has one.
         unsafe {
-            web_page_client_post_to_browser(self.0.as_ptr(), Span::new(&bytes), Span::new(&attachments));
+            web_page_client_connection_to_browser(self.0.as_ptr(), &mut connection)
+                .then(|| CppConnection::adopt(connection.assume_init()))
+        }
+    }
+
+    /// The connection that the Browser makes when it runs tests. What the page sent the Browser before arrives first.
+    pub(crate) fn test_connection(&self) -> Option<CppConnection> {
+        let mut connection = MaybeUninit::uninit();
+        // SAFETY: As for connection_to_browser().
+        unsafe {
+            web_page_client_test_connection(self.0.as_ptr(), &mut connection)
+                .then(|| CppConnection::adopt(connection.assume_init()))
         }
     }
 

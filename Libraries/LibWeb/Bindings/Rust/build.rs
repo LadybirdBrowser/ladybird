@@ -56,6 +56,7 @@ fn generate_ipc_modules(libraries: &Path, out_dir: &Path) {
         "Libraries/LibWebCommon/WebView/Geolocation",
         "Services/WebContent/WebContentClient",
         "Services/WebContent/WebContentServer",
+        "Services/WebContent/WebContentTestClient",
     ];
     ladybird_build_support::generate_ipc_rust_modules(definitions.map(|definition| {
         let (_, name) = definition.rsplit_once('/').unwrap();

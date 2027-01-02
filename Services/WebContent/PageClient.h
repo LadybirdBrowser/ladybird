@@ -343,11 +343,11 @@ private:
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_request_permission_snapshot(Web::HTML::EnvironmentId const& requesting_environment_id) override;
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_set_permission_for_testing(Web::HTML::CrossProcessId document_id, String const& name, String const& state) override;
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_advance_permission_clock_for_testing(u64 milliseconds) override;
-    virtual String page_did_make_request_for_testing(StringView action, ReadonlySpan<String> arguments) override;
+    virtual void set_browser_zoom_for_testing(double factor) override;
+    virtual void set_device_pixel_ratio_for_testing(double ratio) override;
     virtual void page_did_request_extension_change_for_testing(String const& action, String const& argument, GC::Ref<GC::Function<void(String)>> on_answer) override;
     virtual void page_did_focus_web_authentication_field(Web::HTML::CrossProcessId document_id) override;
     virtual bool page_did_request_is_user_verifying_platform_authenticator_available() override;
-    virtual void page_did_finish_test(Utf16String const& text) override;
     virtual void page_did_receive_reference_test_metadata(JsonValue) override;
     virtual void page_did_change_theme_color(Gfx::Color color) override;
     virtual void page_did_change_background_color(Gfx::Color color) override;
@@ -359,7 +359,6 @@ private:
     virtual NonnullRefPtr<Core::Promise<NonnullRefPtr<Audio::RecordStream>>> create_audio_record_stream(StringView device_id, Function<void(ReadonlyBytes, Audio::SampleSpecification const&, MonotonicTime captured_at)>) override;
     virtual void page_did_change_media_session_state(Optional<Web::MediaSession::MediaSessionState> const&) override;
     virtual void page_did_change_screen_wake_lock_state(Web::ScreenWakeLockState) override;
-    virtual void page_did_start_using_gamepads() override;
     virtual void page_did_play_gamepad_effect(Web::Gamepad::GamepadHandle, Web::Gamepad::GamepadEffect const&) override;
     virtual Optional<Web::Gamepad::VirtualGamepad> create_virtual_gamepad() override;
     virtual void set_virtual_gamepad_button(Web::Gamepad::GamepadHandle, i32 button, bool down) override;
@@ -398,7 +397,8 @@ private:
 
     void setup_palette();
     ConnectionFromClient& client() const;
-    virtual void post_to_browser(IPC::MessageBuffer&) override;
+    virtual IPC::ConnectionBase* connection_to_browser() override;
+    virtual IPC::ConnectionBase* test_connection() override;
     virtual void request_from_browser(IPC::MessageBuffer&, i32 response_message_id, IPC::ReplyScope*, Function<void(IPC::ReplyOr<IPC::FfiRawMessage>)>) override;
     void send_dom_mutation(Web::DOM::Node const& target, WebView::Mutation mutation);
     Optional<u64> prepare_text_fragment_generation(GC::Ptr<Web::DOM::Range>);
@@ -425,7 +425,6 @@ private:
     HashMap<u64, GC::Ref<Web::DOM::Range>> m_pending_text_fragment_generation_ranges;
     bool m_has_focus { true };
     bool m_is_closed { false };
-    bool m_did_start_using_gamepads { false };
 
     Web::CSS::PreferredColorScheme m_preferred_color_scheme { Web::CSS::PreferredColorScheme::Auto };
     bool m_screen_shows_high_dynamic_range { false };

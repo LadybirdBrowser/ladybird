@@ -170,10 +170,14 @@ ConnectionFromClient& PageClient::client() const
     return m_owner.client();
 }
 
-void PageClient::post_to_browser(IPC::MessageBuffer& message)
+IPC::ConnectionBase* PageClient::connection_to_browser()
 {
-    // NB: A message is lost once the Browser is gone, as any other.
-    (void)client().post_message(message);
+    return &client();
+}
+
+IPC::ConnectionBase* PageClient::test_connection()
+{
+    return client().test_connection();
 }
 
 void PageClient::request_from_browser(IPC::MessageBuffer& request, i32 response_message_id, IPC::ReplyScope* scope, Function<void(IPC::ReplyOr<IPC::FfiRawMessage>)> on_reply)
@@ -1305,12 +1309,6 @@ void PageClient::publish_accessibility_tree(bool whole_tree_requested)
     client().async_did_change_accessibility_tree(m_id, base_sequence, m_accessibility_tree_sequence, delta.release_value());
 }
 
-void PageClient::page_did_finish_test(Utf16String const& text)
-{
-    if (auto* test_connection = client().test_connection())
-        test_connection->async_did_finish_test(m_id, text.to_utf8());
-}
-
 void PageClient::page_did_receive_reference_test_metadata(JsonValue metadata)
 {
     if (auto* test_connection = client().test_connection())
@@ -1377,219 +1375,32 @@ bool PageClient::page_did_request_is_user_verifying_platform_authenticator_avail
     return client().did_request_is_user_verifying_platform_authenticator_available(m_id);
 }
 
-static String answer_for_testing(bool answer)
+void PageClient::set_browser_zoom_for_testing(double factor)
 {
-    return answer ? "true"_string : "false"_string;
+    // NB: The zoom level arrives from the UI process with every page it shows the tab in, and with any viewport it sent
+    //     before: wait for the one it sends back at this factor, as the UI process clamps it.
+    m_pending_browser_zoom = WebView::clamp_zoom_level(factor);
+    client().async_did_set_browser_zoom(m_id, factor);
+    auto pause_handle = Web::HTML::main_thread_event_loop().pause(Web::HTML::EventLoop::UpdateTheRendering::No);
+    Web::Platform::EventLoopPlugin::the().spin_until(GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
+        return !self.m_pending_browser_zoom.has_value() || !self.is_connection_open();
+    }));
 }
 
-static ScreenCapture::SyntheticSelection synthetic_display_capture_selection_named(StringView name)
+void PageClient::set_device_pixel_ratio_for_testing(double ratio)
 {
-    if (name == "monitor"sv)
-        return ScreenCapture::SyntheticSelection::Monitor;
-    if (name == "window"sv)
-        return ScreenCapture::SyntheticSelection::Window;
-    if (name == "cancelled-by-user"sv)
-        return ScreenCapture::SyntheticSelection::CancelledByUser;
-    if (name == "failure"sv)
-        return ScreenCapture::SyntheticSelection::Failure;
-    if (name == "window-whose-streams-fail-to-open"sv)
-        return ScreenCapture::SyntheticSelection::WindowWhoseStreamsFailToOpen;
-    if (name == "stays-pending"sv)
-        return ScreenCapture::SyntheticSelection::StaysPending;
-    VERIFY_NOT_REACHED();
-}
-
-static ScreenCapture::SourceEnd display_capture_source_end_named(StringView name)
-{
-    if (name == "gone"sv)
-        return ScreenCapture::SourceEnd::Gone;
-    if (name == "stopped-by-system"sv)
-        return ScreenCapture::SourceEnd::StoppedBySystem;
-    if (name == "failed"sv)
-        return ScreenCapture::SourceEnd::Failed;
-    VERIFY_NOT_REACHED();
-}
-
-static ScreenCapture::BrowserPickerAnswerForTesting browser_picker_answer_named(StringView name)
-{
-    if (name == "monitor"sv)
-        return ScreenCapture::BrowserPickerAnswerForTesting::Monitor;
-    if (name == "window"sv)
-        return ScreenCapture::BrowserPickerAnswerForTesting::Window;
-    if (name == "cancel"sv)
-        return ScreenCapture::BrowserPickerAnswerForTesting::Cancel;
-    if (name == "stays-open"sv)
-        return ScreenCapture::BrowserPickerAnswerForTesting::StaysOpen;
-    VERIFY_NOT_REACHED();
-}
-
-static void exit_after_losing_test_connection(StringView message)
-{
-    dbgln("WebContent client disconnected during {}. Exiting peacefully.", message);
-    Core::Process::terminate_immediately(0);
-}
-
-String PageClient::page_did_make_request_for_testing(StringView action, ReadonlySpan<String> arguments)
-{
-    if (action == "set-browser-zoom"sv) {
-        auto factor = arguments[0].to_number<double>().value();
-        // NB: The zoom level arrives from the UI process with every page it shows the tab in, and with any viewport it sent
-        //     before: wait for the one it sends back at this factor, as the UI process clamps it.
-        m_pending_browser_zoom = WebView::clamp_zoom_level(factor);
-        client().async_did_set_browser_zoom(m_id, factor);
-        auto pause_handle = Web::HTML::main_thread_event_loop().pause(Web::HTML::EventLoop::UpdateTheRendering::No);
-        Web::Platform::EventLoopPlugin::the().spin_until(GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
-            return !self.m_pending_browser_zoom.has_value() || !self.is_connection_open();
-        }));
-    } else if (action == "set-device-pixel-ratio"sv) {
-        auto ratio = arguments[0].to_number<double>().value();
-        set_viewport(m_viewport_size, ratio);
-        // NB: The UI process hands its device pixel ratio to each page it shows the tab in, and to this page with a viewport
-        //     it sent before the ratio changed here. A page that shows the tab has the UI process take the ratio, and waits
-        //     for the viewport it sends back.
-        if (!page().local_traversable()->is_top_level_traversable())
-            return {};
-        m_pending_device_pixel_ratio_for_testing = ratio;
-        client().async_did_set_device_pixel_ratio_for_testing(m_id, ratio);
-        auto pause_handle = Web::HTML::main_thread_event_loop().pause(Web::HTML::EventLoop::UpdateTheRendering::No);
-        Web::Platform::EventLoopPlugin::the().spin_until(GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
-            return !self.m_pending_device_pixel_ratio_for_testing.has_value() || !self.is_connection_open();
-        }));
-    } else if (action == "expire-cookies-with-time-offset"sv) {
-        if (auto* test_connection = client().test_connection())
-            test_connection->did_expire_cookies_with_time_offset(AK::Duration::from_seconds(arguments[0].to_number<i64>().value()));
-        // The acknowledged expiration precedes subsequent cookie reads on the main connection.
-        for (auto const& navigable : page().hosted_navigables()) {
-            if (auto document = navigable->active_document())
-                document->reset_cookie_version();
-        }
-    } else if (action == "reset-gamepad-access"sv) {
-        m_did_start_using_gamepads = false;
-        if (auto* test_connection = client().test_connection(); test_connection && test_connection->is_open())
-            test_connection->async_reset_gamepad_access_for_testing(m_id);
-    } else if (action == "copy-selection"sv) {
-        client().async_did_request_copy_selection_for_testing(m_id);
-    } else if (action == "cut-selection"sv) {
-        client().async_did_request_cut_selection_for_testing(m_id);
-    } else if (action == "paste-from-clipboard"sv) {
-        client().async_did_request_paste_from_clipboard_for_testing(m_id);
-    } else if (action == "set-disk-cache-enabled-for-navigations"sv) {
-        client().async_did_set_disk_cache_enabled_for_navigations_for_testing(m_id, arguments[0] == "true"sv);
-    } else if (action == "set-system-focus"sv) {
-        // Synchronous, so that the UI process has the new focus before input the test sends next over the test connection.
-        client().did_request_set_system_focus(m_id, arguments[0] == "true"sv);
-    } else if (action == "set-system-visibility-state"sv) {
-        client().async_did_request_set_system_visibility_state(m_id, arguments[0] == "hidden"sv ? Web::HTML::VisibilityState::Hidden : Web::HTML::VisibilityState::Visible);
-    } else if (action == "virtual-authenticator-command"sv) {
-        return client().did_request_virtual_authenticator_command_for_testing(m_id, arguments[0], arguments[1]);
-    } else if (action == "notifications-state"sv) {
-        return client().did_request_notifications_state_for_testing(m_id);
-    } else if (action == "click-notification"sv) {
-        client().async_did_request_click_notification_for_testing(m_id, arguments[0].to_number<u64>().value());
-    } else if (action == "click-notification-by-id"sv) {
-        client().async_did_request_click_notification_by_id_for_testing(m_id, arguments[0].to_number<u64>().value());
-    } else if (action == "dismiss-notification"sv) {
-        client().async_did_request_dismiss_notification_for_testing(m_id, arguments[0].to_number<u64>().value());
-    } else if (action == "hold-next-notification-show"sv) {
-        client().async_did_request_hold_next_notification_show_for_testing(m_id);
-    } else if (action == "fail-held-notification-show"sv) {
-        client().async_did_request_fail_held_notification_show_for_testing(m_id);
-    } else if (action == "extension-popup-state"sv) {
-        return client().did_request_extension_popup_state_for_testing(m_id);
-    } else if (auto* test_connection = client().test_connection(); !test_connection) {
-        return "{}"_string;
-    } else if (action == "set-test-timeout"sv) {
-        test_connection->async_did_set_test_timeout(m_id, arguments[0].to_number<double>().value());
-    } else if (action == "simulate-worker-request-server-connection-loss"sv) {
-        if (!test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::DidSimulateWorkerRequestServerConnectionLoss>(m_id))
-            exit_after_losing_test_connection("DidSimulateWorkerRequestServerConnectionLoss"sv);
-    } else if (action == "reload-stored-service-worker-registrations"sv) {
-        if (!test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::DidRequestReloadOfStoredServiceWorkerRegistrationsForTesting>(m_id))
-            exit_after_losing_test_connection("DidRequestReloadOfStoredServiceWorkerRegistrationsForTesting"sv);
-    } else if (action == "terminate-service-worker"sv) {
-        if (!test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::DidRequestServiceWorkerTerminationForTesting>(m_id, arguments[0].to_number<u64>().value(), arguments[1] == "true"sv))
-            exit_after_losing_test_connection("DidRequestServiceWorkerTerminationForTesting"sv);
-    } else if (action == "crash-remote-frame-processes"sv) {
-        test_connection->async_did_request_crash_of_remote_frame_processes_for_testing(m_id);
-    } else if (action == "close-tab"sv) {
-        test_connection->async_did_request_close_tab_for_testing(m_id, arguments[0] == "true"sv);
-    } else if (action == "stop-loading"sv) {
-        test_connection->async_did_request_stop_loading_for_testing(m_id);
-    } else if (action == "reload"sv) {
-        test_connection->async_did_request_reload_for_testing(m_id, arguments[0] == "true"sv);
-    } else if (action == "traverse-history-by-delta"sv) {
-        test_connection->async_did_request_traverse_history_by_delta_for_testing(m_id, arguments[0].to_number<i32>().value());
-    } else if (action == "set-blocks-pop-ups"sv) {
-        test_connection->set_blocks_pop_ups_for_testing(m_id, arguments[0] == "true"sv);
-    } else if (action == "echo-server-hostname"sv) {
-        return test_connection->did_request_echo_server_hostname(m_id);
-    } else if (action == "site-isolation-process-tree"sv) {
-        return test_connection->did_request_site_isolation_process_tree_for_testing(m_id);
-    } else if (action == "ui-process-session-history"sv) {
-        return test_connection->did_request_ui_process_session_history_for_testing(m_id);
-    } else if (action == "capture-session-history-snapshot"sv) {
-        return answer_for_testing(test_connection->did_request_capture_session_history_snapshot_for_testing(m_id));
-    } else if (action == "restore-session-history-snapshot"sv) {
-        return answer_for_testing(test_connection->did_request_restore_session_history_snapshot_for_testing(m_id));
-    } else if (action == "record-reported-session-history"sv) {
-        return answer_for_testing(test_connection->did_request_record_reported_session_history_for_testing(m_id));
-    } else if (action == "reported-session-history"sv) {
-        return test_connection->did_request_reported_session_history_for_testing(m_id);
-    } else if (action == "tab-is-playing-audio"sv) {
-        return answer_for_testing(test_connection->did_request_tab_is_playing_audio_for_testing(m_id));
-    } else if (action == "tab-is-heard-playing-audio"sv) {
-        return answer_for_testing(test_connection->did_request_tab_is_heard_playing_audio_for_testing(m_id));
-    } else if (action == "tab-is-using-microphone"sv) {
-        return answer_for_testing(test_connection->did_request_tab_is_using_microphone_for_testing(m_id));
-    } else if (action == "tab-is-capturing-audio"sv) {
-        return answer_for_testing(test_connection->did_request_tab_is_capturing_audio_for_testing(m_id));
-    } else if (action == "tab-is-capturing-video"sv) {
-        return answer_for_testing(test_connection->did_request_tab_is_capturing_video_for_testing(m_id));
-    } else if (action == "report-audio-capture"sv) {
-        (void)test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::ReportAudioCaptureForTesting>(m_id, Web::PageId { arguments[0].to_number<u64>().value() }, arguments[1] == "true"sv);
-    } else if (action == "retire-picture-in-picture-window"sv) {
-        (void)test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::RetirePictureInPictureWindowForTesting>(m_id);
-    } else if (action == "set-next-permission-prompt-outcome"sv) {
-        (void)test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::SetNextPermissionPromptOutcomeForTesting>(m_id, arguments[0], arguments[1], arguments[2] == "true"sv);
-    } else if (action == "set-paste-confirmation-answer"sv) {
-        (void)test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::SetPasteConfirmationAnswerForTesting>(m_id, arguments[0], arguments[1].to_number<u32>().value());
-    } else if (action == "set-system-microphone-authorization"sv) {
-        (void)test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::SetSystemMicrophoneAuthorizationForTesting>(m_id, arguments[0], arguments[1], arguments[2] == "true"sv);
-    } else if (action == "release-system-microphone-answer"sv) {
-        (void)test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::ReleaseSystemMicrophoneAnswerForTesting>(m_id);
-    } else if (action == "microphone-state"sv) {
-        return test_connection->did_request_microphone_state_for_testing(m_id);
-    } else if (action == "set-system-camera-authorization"sv) {
-        (void)test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::SetSystemCameraAuthorizationForTesting>(m_id, arguments[0], arguments[1], arguments[2] == "true"sv);
-    } else if (action == "release-system-camera-answer"sv) {
-        (void)test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::ReleaseSystemCameraAnswerForTesting>(m_id);
-    } else if (action == "camera-state"sv) {
-        return test_connection->did_request_camera_state_for_testing(m_id);
-    } else if (action == "release-held-permission-prompt"sv) {
-        (void)test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::ReleaseHeldPermissionPromptForTesting>(m_id, arguments[0].to_number<u32>().value());
-    } else if (action == "set-next-display-capture-selection"sv) {
-        (void)test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::SetNextSyntheticDisplayCaptureSelectionForTesting>(m_id, synthetic_display_capture_selection_named(arguments[0]));
-    } else if (action == "end-display-capture-sources"sv) {
-        (void)test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::EndDisplayCaptureSourcesForTesting>(m_id, display_capture_source_end_named(arguments[0]));
-    } else if (action == "set-display-capture-sources-muted"sv) {
-        (void)test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::SetDisplayCaptureSourcesMutedForTesting>(m_id, arguments[0] == "true"sv);
-    } else if (action == "resize-display-capture-sources"sv) {
-        (void)test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::ResizeDisplayCaptureSourcesForTesting>(m_id, arguments[0].to_number<u32>().value(), arguments[1].to_number<u32>().value());
-    } else if (action == "stop-display-capture"sv) {
-        (void)test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::StopDisplayCaptureForTesting>(m_id);
-    } else if (action == "display-capture-session-count"sv) {
-        auto response = test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::DidRequestDisplayCaptureSessionCountForTesting>(m_id);
-        return String::number(response ? response->count() : 0u);
-    } else if (action == "display-sharing-state"sv) {
-        auto response = test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::DidRequestDisplaySharingStateForTesting>(m_id);
-        return response ? response->take_state() : "{}"_string;
-    } else if (action == "set-next-display-capture-choice"sv) {
-        (void)test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::SetNextDisplayCaptureChoiceForTesting>(m_id, browser_picker_answer_named(arguments[0]));
-    } else if (action == "display-capture-choice-is-open"sv) {
-        auto response = test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::DidRequestDisplayCaptureChoiceIsOpenForTesting>(m_id);
-        return answer_for_testing(response && response->is_open());
-    }
-    return {};
+    set_viewport(m_viewport_size, ratio);
+    // NB: The UI process hands its device pixel ratio to each page it shows the tab in, and to this page with a viewport
+    //     it sent before the ratio changed here. A page that shows the tab has the UI process take the ratio, and waits
+    //     for the viewport it sends back.
+    if (!page().local_traversable()->is_top_level_traversable())
+        return;
+    m_pending_device_pixel_ratio_for_testing = ratio;
+    client().async_did_set_device_pixel_ratio_for_testing(m_id, ratio);
+    auto pause_handle = Web::HTML::main_thread_event_loop().pause(Web::HTML::EventLoop::UpdateTheRendering::No);
+    Web::Platform::EventLoopPlugin::the().spin_until(GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
+        return !self.m_pending_device_pixel_ratio_for_testing.has_value() || !self.is_connection_open();
+    }));
 }
 
 void PageClient::page_did_request_extension_change_for_testing(String const& action, String const& argument, GC::Ref<GC::Function<void(String)>> on_answer)
@@ -2320,14 +2131,6 @@ void PageClient::page_did_change_media_session_state(Optional<Web::MediaSession:
 void PageClient::page_did_change_screen_wake_lock_state(Web::ScreenWakeLockState wake_lock_state)
 {
     client().async_did_change_screen_wake_lock_state(m_id, wake_lock_state);
-}
-
-void PageClient::page_did_start_using_gamepads()
-{
-    if (m_did_start_using_gamepads)
-        return;
-    m_did_start_using_gamepads = true;
-    client().async_did_start_using_gamepads(m_id);
 }
 
 void PageClient::page_did_play_gamepad_effect(Web::Gamepad::GamepadHandle handle, Web::Gamepad::GamepadEffect const& effect)

@@ -13,6 +13,7 @@ use core::ffi::c_void;
 use core::fmt::Display;
 use core::ptr::NonNull;
 
+use ak::time::Duration;
 use ak::{Utf16FlyString, Utf16String};
 use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixels};
 use libcompositing_rust::display_list::commands::UniqueNodeId;
@@ -20,16 +21,20 @@ use libcompositing_rust::ipc_types::Web_InputTraceStage as InputTraceStage;
 use libcompositing_rust::scrolling::{
     AsyncScrollNodeKind, AsyncScrollNodeStableID, FirstWheelStepRouteForTesting, InputRoutingDecision,
 };
-use libipc_rust::wire::{Decode, Encode};
+use libcore_rust::process::terminate_immediately;
+use libipc_rust::cpp_connection::CppConnection;
+use libipc_rust::wire::{Decode, Encode, EndpointMessage, SyncMessage, Utf8String};
 use libjs_rust::api::{
     Array, CellRoot, DEFAULT_ATTRIBUTES, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc,
     GcRefCell, MarkedVec, Object, PropertyKey, Realm, Strict, Throw, Trace, Utf16View, Value, Vm, can_be_held_weakly,
     compile_function_now as js_compile_function_now, functions_share_code as js_functions_share_code, wrappable_of,
 };
 use libscreencapture_rust::ipc_types::{
+    ScreenCapture_BrowserPickerAnswerForTesting as BrowserPickerAnswer,
     ScreenCapture_DisplayCaptureDenial as DisplayCaptureDenial,
     ScreenCapture_DisplayCaptureOutcome as DisplayCaptureOutcome, ScreenCapture_SelectionOptions as SelectionOptions,
-    ScreenCapture_SurfaceKind as SurfaceKind,
+    ScreenCapture_SourceEnd as SourceEnd, ScreenCapture_SurfaceKind as SurfaceKind,
+    ScreenCapture_SyntheticSelection as SyntheticSelection,
 };
 use liburl_rust::url::ExcludeFragment;
 use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
@@ -90,12 +95,16 @@ use crate::html::scripts::javascript_state_of;
 use crate::html::selected_file::{FileOrContents, SelectedFile};
 use crate::html::shared_resource_request::for_each_shared_resource_request_of;
 use crate::html::timers::{GlobalTimersRef, timers_of, timers_of_window_if_any, unsafe_shared_current_time};
+use crate::html::visibility_state::VisibilityState;
 use crate::html::window_proxy::{window_in_this_process, window_proxy_core};
 use crate::infra::json::utf16_string_of_utf8;
 use crate::internals::byte_stream::stream_of_bytes;
 use crate::internals::internal_animation_timeline::InternalAnimationTimeline;
 use crate::internals::internal_gamepad::InternalGamepad;
 use crate::internals::session_history;
+use crate::ipc_types::web_content_client::messages::*;
+use crate::ipc_types::web_content_test_client::messages::*;
+use crate::ipc_types::{web_content_client, web_content_test_client};
 use crate::loader::source_highlighter::highlight_source;
 use crate::media_capture::media_stream_track::AnyMediaStreamTrack;
 use crate::media_session::active_media_session::{self, FfiMediaSessionState};
@@ -254,14 +263,6 @@ pub(crate) struct InternalMediaSessionActionDetails {
 }
 
 unsafe extern "C" {
-    /// Has the page client of the window make the request of a test with the arguments, AK::Utf16Strings that the
-    /// caller gives up, and gives up the answer, an AK::Utf16String.
-    fn web_page_client_make_request_for_testing(
-        window: NonNull<c_void>,
-        action: ak::Span<'_, u8>,
-        arguments: ak::Span<'_, usize>,
-    ) -> usize;
-
     /// Has the page client of the window make the request of a test that the browser answers later, with the action
     /// and the argument, AK::Utf16Strings that the caller gives up. The answer, an AK::Utf16String that the callee
     /// gives up, calls back with the cell, which lives until then.
@@ -361,7 +362,7 @@ unsafe extern "C" {
     fn web_internals_delete_all_cookies(window: *mut c_void) -> *mut c_void;
     safe fn web_internals_set_http_memory_cache_enabled(enabled: bool) -> bool;
     fn web_internals_compiled_script_cache_contains(window: *mut c_void, url: usize) -> bool;
-    fn web_internals_set_disk_cache_enabled_for_navigations(window: *mut c_void, enabled: bool) -> bool;
+    safe fn web_internals_set_disk_cache_enabled_for_navigations(enabled: bool) -> bool;
     safe fn web_internals_disconnect_from_request_server();
     fn web_internals_simulate_request_server_connection_loss(window: *mut c_void);
     fn web_internals_send_bad_ipc_message_for_testing(window: *mut c_void);
@@ -418,7 +419,10 @@ unsafe extern "C" {
     fn web_internals_last_frame_keyboard_scroll_state_is_current(window: *mut c_void) -> bool;
     safe fn web_internals_release_held_frame();
     fn web_internals_rendering_update_holds_tasks_of(document: *mut c_void) -> bool;
-    fn web_internals_did_finish_test(window: *mut c_void, text: usize);
+    fn web_internals_set_browser_zoom(window: *mut c_void, factor: f64);
+    fn web_internals_set_device_pixel_ratio(window: *mut c_void, ratio: f64);
+    fn web_internals_reset_cookie_versions(window: *mut c_void);
+    fn web_internals_clear_input_state(window: *mut c_void);
     fn web_internals_set_force_dark_enabled(window: *mut c_void, enabled: bool);
     fn web_internals_set_show_line_box_borders(window: *mut c_void, enabled: bool);
     fn web_internals_set_force_dark_thresholds(window: *mut c_void, foreground: i32, background: i32);
@@ -797,23 +801,75 @@ fn window(cx: &BrandedCallContext<'_>) -> NonNull<c_void> {
         .cast()
 }
 
-/// The text of a number or a boolean that a request of a test takes as an argument.
 fn text(value: impl Display) -> Utf16String {
     Utf16String::from_utf8(&value.to_string())
 }
 
-/// Has the browser carry out the request of a test, named by the action, with the arguments, and gives its answer, see
-/// PageClient::page_did_make_request_for_testing().
-fn request<const N: usize>(cx: &BrandedCallContext<'_>, action: &str, arguments: [Utf16String; N]) -> Utf16String {
-    let arguments = arguments.map(Utf16String::into_raw);
-    // SAFETY: The window is live, the callee takes the arguments, and it gives up the answer.
-    unsafe {
-        Utf16String::from_raw_owned(web_page_client_make_request_for_testing(
-            window(cx),
-            ak::Span::new(action.as_bytes()),
-            ak::Span::new(&arguments),
-        ))
-    }
+fn utf8(text: &Utf16String) -> Utf8String {
+    text.into()
+}
+
+fn utf16(text: &Utf8String) -> Utf16String {
+    Utf16String::from_wtf8(text.as_bytes()).expect("a Utf8String has valid bytes")
+}
+
+/// Posts the message of a test, made for the ID of the page, to the Browser.
+fn tell<Message>(cx: &BrandedCallContext<'_>, message: impl FnOnce(u64) -> Message)
+where
+    Message: EndpointMessage<Endpoint = web_content_client::Endpoint>,
+{
+    let client = &page(cx).client;
+    client.post_to_browser(message(client.id()));
+}
+
+/// Waits for the response of the Browser. This process has nothing left to do once the Browser is gone.
+fn response_to<Request: SyncMessage>(connection: &CppConnection, request: Request) -> Request::Response {
+    let response = connection.send_sync(request);
+    response.unwrap_or_else(|| terminate_immediately(0))
+}
+
+fn ask_browser<Request>(cx: &BrandedCallContext<'_>, request: impl FnOnce(u64) -> Request) -> Request::Response
+where
+    Request: SyncMessage<Endpoint = web_content_client::Endpoint>,
+{
+    let client = &page(cx).client;
+    let connection = client.connection_to_browser();
+    response_to(
+        &connection.expect("a window is in a page of a tab"),
+        request(client.id()),
+    )
+}
+
+/// The connection to what runs the tests in the Browser.
+fn test_client(cx: &BrandedCallContext<'_>) -> WebIdlResult<CppConnection> {
+    let connection = page(cx).client.test_connection();
+    connection.ok_or_else(|| Exception::dom("InvalidStateError", "The browser does not run tests"))
+}
+
+fn tell_test_client<Message>(cx: &BrandedCallContext<'_>, message: impl FnOnce(u64) -> Message) -> WebIdlResult<()>
+where
+    Message: EndpointMessage<Endpoint = web_content_test_client::Endpoint>,
+{
+    test_client(cx)?.post(message(page(cx).client.id()));
+    Ok(())
+}
+
+fn ask_test_client<Request>(
+    cx: &BrandedCallContext<'_>,
+    request: impl FnOnce(u64) -> Request,
+) -> WebIdlResult<Request::Response>
+where
+    Request: SyncMessage<Endpoint = web_content_test_client::Endpoint>,
+{
+    Ok(response_to(&test_client(cx)?, request(page(cx).client.id())))
+}
+
+/// The same for a request whose response says nothing but that the Browser is done.
+fn run_on_test_client<Request>(cx: &BrandedCallContext<'_>, request: impl FnOnce(u64) -> Request) -> WebIdlResult<()>
+where
+    Request: SyncMessage<Endpoint = web_content_test_client::Endpoint>,
+{
+    ask_test_client(cx, request).map(drop)
 }
 
 /// A promise in the realm of the window of the Internals object that the answer of the browser to a request of a test
@@ -2020,22 +2076,21 @@ impl Internals {
     }
 
     pub(crate) fn set_test_timeout(&self, cx: &BrandedCallContext<'_>, milliseconds: f64) -> WebIdlResult<()> {
-        request(cx, "set-test-timeout", [text(milliseconds)]);
-        Ok(())
+        tell_test_client(cx, |page_id| DidSetTestTimeout { page_id, milliseconds })
     }
 
     pub(crate) fn copy_selection(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        request(cx, "copy-selection", []);
+        tell(cx, |page_id| DidRequestCopySelectionForTesting { page_id });
         Ok(())
     }
 
     pub(crate) fn cut_selection(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        request(cx, "cut-selection", []);
+        tell(cx, |page_id| DidRequestCutSelectionForTesting { page_id });
         Ok(())
     }
 
     pub(crate) fn paste_from_clipboard(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        request(cx, "paste-from-clipboard", []);
+        tell(cx, |page_id| DidRequestPasteFromClipboardForTesting { page_id });
         Ok(())
     }
 
@@ -2044,7 +2099,11 @@ impl Internals {
         cx: &BrandedCallContext<'_>,
         seconds: i64,
     ) -> WebIdlResult<()> {
-        request(cx, "expire-cookies-with-time-offset", [text(seconds)]);
+        let offset = Duration::from_seconds(seconds);
+        ask_test_client(cx, |_| DidExpireCookiesWithTimeOffset { offset })?;
+        // NB: The documents read their cookies again, which the Browser has expired by now.
+        // SAFETY: The window is live.
+        unsafe { web_internals_reset_cookie_versions(self.window.as_ptr()) };
         Ok(())
     }
 
@@ -2052,8 +2111,7 @@ impl Internals {
         &self,
         cx: &BrandedCallContext<'_>,
     ) -> WebIdlResult<()> {
-        request(cx, "simulate-worker-request-server-connection-loss", []);
-        Ok(())
+        run_on_test_client(cx, |page_id| DidSimulateWorkerRequestServerConnectionLoss { page_id })
     }
 
     pub(crate) fn terminate_service_worker(
@@ -2061,8 +2119,11 @@ impl Internals {
         cx: &BrandedCallContext<'_>,
         worker: Ref<ServiceWorker>,
     ) -> WebIdlResult<()> {
-        request(cx, "terminate-service-worker", [text(worker.id()), text(false)]);
-        Ok(())
+        run_on_test_client(cx, |page_id| DidRequestServiceWorkerTerminationForTesting {
+            page_id,
+            service_worker_id: worker.id(),
+            kill_process: false,
+        })
     }
 
     pub(crate) fn kill_service_worker_process(
@@ -2070,63 +2131,93 @@ impl Internals {
         cx: &BrandedCallContext<'_>,
         worker: Ref<ServiceWorker>,
     ) -> WebIdlResult<()> {
-        request(cx, "terminate-service-worker", [text(worker.id()), text(true)]);
-        Ok(())
+        run_on_test_client(cx, |page_id| DidRequestServiceWorkerTerminationForTesting {
+            page_id,
+            service_worker_id: worker.id(),
+            kill_process: true,
+        })
     }
 
     pub(crate) fn reload_stored_service_worker_registrations(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        request(cx, "reload-stored-service-worker-registrations", []);
+        run_on_test_client(cx, |page_id| {
+            DidRequestReloadOfStoredServiceWorkerRegistrationsForTesting { page_id }
+        })
+    }
+
+    pub(crate) fn set_browser_zoom(&self, _: &BrandedCallContext<'_>, factor: f64) -> WebIdlResult<()> {
+        // SAFETY: The window is live.
+        unsafe { web_internals_set_browser_zoom(self.window.as_ptr(), factor) };
         Ok(())
     }
 
-    pub(crate) fn set_browser_zoom(&self, cx: &BrandedCallContext<'_>, factor: f64) -> WebIdlResult<()> {
-        request(cx, "set-browser-zoom", [text(factor)]);
-        Ok(())
-    }
-
-    pub(crate) fn set_device_pixel_ratio(&self, cx: &BrandedCallContext<'_>, ratio: f64) -> WebIdlResult<()> {
-        request(cx, "set-device-pixel-ratio", [text(ratio)]);
+    pub(crate) fn set_device_pixel_ratio(&self, _: &BrandedCallContext<'_>, ratio: f64) -> WebIdlResult<()> {
+        // SAFETY: The window is live.
+        unsafe { web_internals_set_device_pixel_ratio(self.window.as_ptr(), ratio) };
         Ok(())
     }
 
     pub(crate) fn dump_ui_process_session_history(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(request(cx, "ui-process-session-history", []))
+        Ok(utf16(
+            &ask_test_client(cx, |page_id| DidRequestUiProcessSessionHistoryForTesting { page_id })?.session_history,
+        ))
     }
 
     pub(crate) fn dump_ui_process_session_history_without_update(
         &self,
         cx: &BrandedCallContext<'_>,
     ) -> WebIdlResult<Utf16String> {
-        Ok(request(cx, "ui-process-session-history", []))
+        self.dump_ui_process_session_history(cx)
     }
 
     pub(crate) fn capture_session_history_snapshot(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-        Ok(request(cx, "capture-session-history-snapshot", []) == "true")
+        Ok(
+            ask_test_client(cx, |page_id| DidRequestCaptureSessionHistorySnapshotForTesting {
+                page_id,
+            })?
+            .captured,
+        )
     }
 
     pub(crate) fn restore_captured_session_history_snapshot(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-        Ok(request(cx, "restore-session-history-snapshot", []) == "true")
+        Ok(
+            ask_test_client(cx, |page_id| DidRequestRestoreSessionHistorySnapshotForTesting {
+                page_id,
+            })?
+            .restored,
+        )
     }
 
     pub(crate) fn record_reported_session_history(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-        Ok(request(cx, "record-reported-session-history", []) == "true")
+        Ok(
+            ask_test_client(cx, |page_id| DidRequestRecordReportedSessionHistoryForTesting {
+                page_id,
+            })?
+            .registered,
+        )
     }
 
     pub(crate) fn dump_reported_session_history(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(request(cx, "reported-session-history", []))
+        Ok(utf16(
+            &ask_test_client(cx, |page_id| DidRequestReportedSessionHistoryForTesting { page_id })?.state,
+        ))
     }
 
     pub(crate) fn get_echo_server_hostname(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(request(cx, "echo-server-hostname", []))
+        Ok(utf16(
+            &ask_test_client(cx, |page_id| DidRequestEchoServerHostname { page_id })?.hostname,
+        ))
     }
 
     pub(crate) fn dump_site_isolation_process_tree(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(request(cx, "site-isolation-process-tree", []))
+        Ok(utf16(
+            &ask_test_client(cx, |page_id| DidRequestSiteIsolationProcessTreeForTesting { page_id })?.process_tree,
+        ))
     }
 
     pub(crate) fn crash_remote_frame_processes(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        request(cx, "crash-remote-frame-processes", []);
-        Ok(())
+        tell_test_client(cx, |page_id| DidRequestCrashOfRemoteFrameProcessesForTesting {
+            page_id,
+        })
     }
 
     pub(crate) fn close_tab_through_ui_process(
@@ -2134,23 +2225,28 @@ impl Internals {
         cx: &BrandedCallContext<'_>,
         prompt_to_unload: bool,
     ) -> WebIdlResult<()> {
-        request(cx, "close-tab", [text(prompt_to_unload)]);
-        Ok(())
+        tell_test_client(cx, |page_id| DidRequestCloseTabForTesting {
+            page_id,
+            prompt_to_unload,
+        })
     }
 
     pub(crate) fn stop_loading_through_ui_process(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        request(cx, "stop-loading", []);
-        Ok(())
+        tell_test_client(cx, |page_id| DidRequestStopLoadingForTesting { page_id })
     }
 
     pub(crate) fn reload_through_ui_process(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        request(cx, "reload", [text(false)]);
-        Ok(())
+        tell_test_client(cx, |page_id| DidRequestReloadForTesting {
+            page_id,
+            bypass_cache: false,
+        })
     }
 
     pub(crate) fn reload_bypassing_cache_through_ui_process(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        request(cx, "reload", [text(true)]);
-        Ok(())
+        tell_test_client(cx, |page_id| DidRequestReloadForTesting {
+            page_id,
+            bypass_cache: true,
+        })
     }
 
     pub(crate) fn traverse_history_through_ui_process(
@@ -2158,8 +2254,10 @@ impl Internals {
         cx: &BrandedCallContext<'_>,
         delta: i32,
     ) -> WebIdlResult<()> {
-        request(cx, "traverse-history-by-delta", [text(delta)]);
-        Ok(())
+        tell_test_client(cx, |page_id| DidRequestTraverseHistoryByDeltaForTesting {
+            page_id,
+            delta,
+        })
     }
 
     pub(crate) fn set_next_permission_prompt_outcome(
@@ -2169,8 +2267,12 @@ impl Internals {
         outcome: Utf16String,
         held: bool,
     ) -> WebIdlResult<()> {
-        request(cx, "set-next-permission-prompt-outcome", [name, outcome, text(held)]);
-        Ok(())
+        run_on_test_client(cx, |page_id| SetNextPermissionPromptOutcomeForTesting {
+            page_id,
+            name: utf8(&name),
+            outcome: utf8(&outcome),
+            held,
+        })
     }
 
     pub(crate) fn set_paste_popup_answer(
@@ -2179,8 +2281,11 @@ impl Internals {
         answer: Utf16String,
         reads: u32,
     ) -> WebIdlResult<()> {
-        request(cx, "set-paste-confirmation-answer", [answer, text(reads)]);
-        Ok(())
+        run_on_test_client(cx, |page_id| SetPasteConfirmationAnswerForTesting {
+            page_id,
+            answer: utf8(&answer),
+            reads,
+        })
     }
 
     pub(crate) fn set_system_microphone_authorization(
@@ -2190,21 +2295,22 @@ impl Internals {
         answer: Utf16String,
         held: bool,
     ) -> WebIdlResult<()> {
-        request(
-            cx,
-            "set-system-microphone-authorization",
-            [authorization, answer, text(held)],
-        );
-        Ok(())
+        run_on_test_client(cx, |page_id| SetSystemMicrophoneAuthorizationForTesting {
+            page_id,
+            authorization: utf8(&authorization),
+            answer: utf8(&answer),
+            held,
+        })
     }
 
     pub(crate) fn release_system_microphone_answer(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        request(cx, "release-system-microphone-answer", []);
-        Ok(())
+        run_on_test_client(cx, |page_id| ReleaseSystemMicrophoneAnswerForTesting { page_id })
     }
 
     pub(crate) fn microphone_state(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(request(cx, "microphone-state", []))
+        Ok(utf16(
+            &ask_test_client(cx, |page_id| DidRequestMicrophoneStateForTesting { page_id })?.state,
+        ))
     }
 
     pub(crate) fn set_system_camera_authorization(
@@ -2214,26 +2320,26 @@ impl Internals {
         answer: Utf16String,
         held: bool,
     ) -> WebIdlResult<()> {
-        request(
-            cx,
-            "set-system-camera-authorization",
-            [authorization, answer, text(held)],
-        );
-        Ok(())
+        run_on_test_client(cx, |page_id| SetSystemCameraAuthorizationForTesting {
+            page_id,
+            authorization: utf8(&authorization),
+            answer: utf8(&answer),
+            held,
+        })
     }
 
     pub(crate) fn release_system_camera_answer(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        request(cx, "release-system-camera-answer", []);
-        Ok(())
+        run_on_test_client(cx, |page_id| ReleaseSystemCameraAnswerForTesting { page_id })
     }
 
     pub(crate) fn camera_state(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(request(cx, "camera-state", []))
+        Ok(utf16(
+            &ask_test_client(cx, |page_id| DidRequestCameraStateForTesting { page_id })?.state,
+        ))
     }
 
     pub(crate) fn release_held_permission_prompt(&self, cx: &BrandedCallContext<'_>, waiters: u32) -> WebIdlResult<()> {
-        request(cx, "release-held-permission-prompt", [text(waiters)]);
-        Ok(())
+        run_on_test_client(cx, |page_id| ReleaseHeldPermissionPromptForTesting { page_id, waiters })
     }
 
     pub(crate) fn set_next_display_capture_selection(
@@ -2241,13 +2347,23 @@ impl Internals {
         cx: &BrandedCallContext<'_>,
         selection: Utf16String,
     ) -> WebIdlResult<()> {
-        request(cx, "set-next-display-capture-selection", [selection]);
-        Ok(())
+        let selection = match selection.to_utf8().as_str() {
+            "monitor" => SyntheticSelection::Monitor,
+            "window" => SyntheticSelection::Window,
+            "cancelled-by-user" => SyntheticSelection::CancelledByUser,
+            "failure" => SyntheticSelection::Failure,
+            "window-whose-streams-fail-to-open" => SyntheticSelection::WindowWhoseStreamsFailToOpen,
+            "stays-pending" => SyntheticSelection::StaysPending,
+            _ => return Err(Exception::type_error("Unknown selection")),
+        };
+        run_on_test_client(cx, |page_id| SetNextSyntheticDisplayCaptureSelectionForTesting {
+            page_id,
+            selection,
+        })
     }
 
     pub(crate) fn display_capture_session_count(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
-        let count = request(cx, "display-capture-session-count", []);
-        Ok(String::from_utf16_lossy(&count.to_utf16()).parse().unwrap_or(0))
+        Ok(ask_test_client(cx, |page_id| DidRequestDisplayCaptureSessionCountForTesting { page_id })?.count)
     }
 
     pub(crate) fn end_display_capture_sources(
@@ -2255,8 +2371,13 @@ impl Internals {
         cx: &BrandedCallContext<'_>,
         end: Utf16String,
     ) -> WebIdlResult<()> {
-        request(cx, "end-display-capture-sources", [end]);
-        Ok(())
+        let end = match end.to_utf8().as_str() {
+            "gone" => SourceEnd::Gone,
+            "stopped-by-system" => SourceEnd::StoppedBySystem,
+            "failed" => SourceEnd::Failed,
+            _ => return Err(Exception::type_error("Unknown end of a source")),
+        };
+        run_on_test_client(cx, |page_id| EndDisplayCaptureSourcesForTesting { page_id, end })
     }
 
     pub(crate) fn set_display_capture_sources_muted(
@@ -2264,8 +2385,7 @@ impl Internals {
         cx: &BrandedCallContext<'_>,
         muted: bool,
     ) -> WebIdlResult<()> {
-        request(cx, "set-display-capture-sources-muted", [text(muted)]);
-        Ok(())
+        run_on_test_client(cx, |page_id| SetDisplayCaptureSourcesMutedForTesting { page_id, muted })
     }
 
     pub(crate) fn resize_display_capture_sources(
@@ -2274,17 +2394,21 @@ impl Internals {
         width: u32,
         height: u32,
     ) -> WebIdlResult<()> {
-        request(cx, "resize-display-capture-sources", [text(width), text(height)]);
-        Ok(())
+        run_on_test_client(cx, |page_id| ResizeDisplayCaptureSourcesForTesting {
+            page_id,
+            width,
+            height,
+        })
     }
 
     pub(crate) fn stop_display_capture(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        request(cx, "stop-display-capture", []);
-        Ok(())
+        run_on_test_client(cx, |page_id| StopDisplayCaptureForTesting { page_id })
     }
 
     pub(crate) fn display_sharing_state(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(request(cx, "display-sharing-state", []))
+        Ok(utf16(
+            &ask_test_client(cx, |page_id| DidRequestDisplaySharingStateForTesting { page_id })?.state,
+        ))
     }
 
     pub(crate) fn set_next_display_capture_choice(
@@ -2292,12 +2416,18 @@ impl Internals {
         cx: &BrandedCallContext<'_>,
         answer: Utf16String,
     ) -> WebIdlResult<()> {
-        request(cx, "set-next-display-capture-choice", [answer]);
-        Ok(())
+        let answer = match answer.to_utf8().as_str() {
+            "monitor" => BrowserPickerAnswer::Monitor,
+            "window" => BrowserPickerAnswer::Window,
+            "cancel" => BrowserPickerAnswer::Cancel,
+            "stays-open" => BrowserPickerAnswer::StaysOpen,
+            _ => return Err(Exception::type_error("Unknown answer")),
+        };
+        run_on_test_client(cx, |page_id| SetNextDisplayCaptureChoiceForTesting { page_id, answer })
     }
 
     pub(crate) fn display_capture_choice_is_open(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-        Ok(request(cx, "display-capture-choice-is-open", []) == "true")
+        Ok(ask_test_client(cx, |page_id| DidRequestDisplayCaptureChoiceIsOpenForTesting { page_id })?.is_open)
     }
 
     pub(crate) fn virtual_authenticator_command_for_testing(
@@ -2306,15 +2436,26 @@ impl Internals {
         command: Utf16String,
         parameters: Utf16String,
     ) -> WebIdlResult<Utf16String> {
-        Ok(request(cx, "virtual-authenticator-command", [command, parameters]))
+        Ok(utf16(
+            &ask_browser(cx, |page_id| DidRequestVirtualAuthenticatorCommandForTesting {
+                page_id,
+                command: utf8(&command),
+                parameters: utf8(&parameters),
+            })
+            .result,
+        ))
     }
 
     pub(crate) fn notifications_state_for_testing(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(request(cx, "notifications-state", []))
+        Ok(utf16(
+            &ask_browser(cx, |page_id| DidRequestNotificationsStateForTesting { page_id }).json,
+        ))
     }
 
     pub(crate) fn extension_popup_state(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(request(cx, "extension-popup-state", []))
+        Ok(utf16(
+            &ask_browser(cx, |page_id| DidRequestExtensionPopupStateForTesting { page_id }).json,
+        ))
     }
 
     pub(crate) fn click_notification_for_testing(
@@ -2322,7 +2463,10 @@ impl Internals {
         cx: &BrandedCallContext<'_>,
         notification: Ref<Notification>,
     ) -> WebIdlResult<()> {
-        request(cx, "click-notification", [text(notification.id.get())]);
+        tell(cx, |page_id| DidRequestClickNotificationForTesting {
+            page_id,
+            notification_id: notification.id.get(),
+        });
         Ok(())
     }
 
@@ -2331,7 +2475,10 @@ impl Internals {
         cx: &BrandedCallContext<'_>,
         browser_notification_id: u64,
     ) -> WebIdlResult<()> {
-        request(cx, "click-notification-by-id", [text(browser_notification_id)]);
+        tell(cx, |page_id| DidRequestClickNotificationByIdForTesting {
+            page_id,
+            browser_notification_id,
+        });
         Ok(())
     }
 
@@ -2340,38 +2487,44 @@ impl Internals {
         cx: &BrandedCallContext<'_>,
         notification: Ref<Notification>,
     ) -> WebIdlResult<()> {
-        request(cx, "dismiss-notification", [text(notification.id.get())]);
+        tell(cx, |page_id| DidRequestDismissNotificationForTesting {
+            page_id,
+            notification_id: notification.id.get(),
+        });
         Ok(())
     }
 
     pub(crate) fn hold_next_notification_show_for_testing(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        request(cx, "hold-next-notification-show", []);
+        tell(cx, |page_id| DidRequestHoldNextNotificationShowForTesting { page_id });
         Ok(())
     }
 
     pub(crate) fn fail_held_notification_show_for_testing(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        request(cx, "fail-held-notification-show", []);
+        tell(cx, |page_id| DidRequestFailHeldNotificationShowForTesting { page_id });
         Ok(())
     }
 
     pub(crate) fn tab_is_playing_audio(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-        Ok(request(cx, "tab-is-playing-audio", []) == "true")
+        Ok(ask_test_client(cx, |page_id| DidRequestTabIsPlayingAudioForTesting { page_id })?.is_playing_audio)
     }
 
     pub(crate) fn tab_is_heard_playing_audio(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-        Ok(request(cx, "tab-is-heard-playing-audio", []) == "true")
+        Ok(
+            ask_test_client(cx, |page_id| DidRequestTabIsHeardPlayingAudioForTesting { page_id })?
+                .is_heard_playing_audio,
+        )
     }
 
     pub(crate) fn tab_is_using_microphone(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-        Ok(request(cx, "tab-is-using-microphone", []) == "true")
+        Ok(ask_test_client(cx, |page_id| DidRequestTabIsUsingMicrophoneForTesting { page_id })?.is_using_microphone)
     }
 
     pub(crate) fn tab_is_capturing_video(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-        Ok(request(cx, "tab-is-capturing-video", []) == "true")
+        Ok(ask_test_client(cx, |page_id| DidRequestTabIsCapturingVideoForTesting { page_id })?.is_capturing_video)
     }
 
     pub(crate) fn tab_is_capturing_audio(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-        Ok(request(cx, "tab-is-capturing-audio", []) == "true")
+        Ok(ask_test_client(cx, |page_id| DidRequestTabIsCapturingAudioForTesting { page_id })?.is_capturing_audio)
     }
 
     pub(crate) fn report_audio_capture_of_unknown_page(
@@ -2379,23 +2532,24 @@ impl Internals {
         cx: &BrandedCallContext<'_>,
         capturing: bool,
     ) -> WebIdlResult<()> {
-        request(cx, "report-audio-capture", [text(u64::MAX), text(capturing)]);
-        Ok(())
+        self.report_audio_capture_of_page(cx, u64::MAX, capturing)
     }
 
     pub(crate) fn report_audio_capture_of_page(
         &self,
         cx: &BrandedCallContext<'_>,
-        page_id: u64,
+        labelled_page_id: u64,
         capturing: bool,
     ) -> WebIdlResult<()> {
-        request(cx, "report-audio-capture", [text(page_id), text(capturing)]);
-        Ok(())
+        run_on_test_client(cx, |page_id| ReportAudioCaptureForTesting {
+            page_id,
+            labelled_page_id,
+            capturing,
+        })
     }
 
     pub(crate) fn retire_picture_in_picture_window(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        request(cx, "retire-picture-in-picture-window", []);
-        Ok(())
+        run_on_test_client(cx, |page_id| RetirePictureInPictureWindowForTesting { page_id })
     }
 
     pub(crate) fn set_system_visibility_state(
@@ -2403,7 +2557,15 @@ impl Internals {
         cx: &BrandedCallContext<'_>,
         state: Utf16String,
     ) -> WebIdlResult<()> {
-        request(cx, "set-system-visibility-state", [state]);
+        let visibility_state = if state == "hidden" {
+            VisibilityState::Hidden
+        } else {
+            VisibilityState::Visible
+        };
+        tell(cx, |page_id| DidRequestSetSystemVisibilityState {
+            page_id,
+            visibility_state,
+        });
         Ok(())
     }
 
@@ -3024,11 +3186,14 @@ impl Internals {
 
     pub(crate) fn set_disk_cache_enabled_for_navigations(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         enabled: bool,
     ) -> WebIdlResult<bool> {
-        // SAFETY: The window is live.
-        Ok(unsafe { web_internals_set_disk_cache_enabled_for_navigations(self.window.as_ptr(), enabled) })
+        tell(cx, |page_id| DidSetDiskCacheEnabledForNavigationsForTesting {
+            page_id,
+            enabled,
+        });
+        Ok(web_internals_set_disk_cache_enabled_for_navigations(enabled))
     }
 
     pub(crate) fn disconnect_from_request_server(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
@@ -3425,7 +3590,7 @@ impl Internals {
         let Some(navigable) = document(cx).navigable() else {
             return Ok(text("(no navigable)"));
         };
-        let history = String::from_utf16_lossy(&request(cx, "ui-process-session-history", []).to_utf16());
+        let history = self.dump_ui_process_session_history(cx)?.to_utf8();
         Ok(text(session_history::dump(&history, &navigable)))
     }
 
@@ -3801,8 +3966,22 @@ impl Internals {
             gamepad.disconnect_if_connected();
         }
 
-        // SAFETY: The window is live, and the text is lent for the call.
-        unsafe { web_internals_did_finish_test(self.window.as_ptr(), text.raw_identity()) };
+        let page = PageState::of_document(&self.window.associated_document());
+        page.reset_gamepad_access_for_testing();
+        // SAFETY: The window is live.
+        unsafe { web_internals_clear_input_state(self.window.as_ptr()) };
+
+        let page_id = page.client.id();
+        page.client.post_to_browser(DidRequestSetSystemVisibilityState {
+            page_id,
+            visibility_state: VisibilityState::Visible,
+        });
+        if let Some(connection) = page.client.test_connection() {
+            connection.post(DidFinishTest {
+                page_id,
+                text: utf8(&text),
+            });
+        }
     }
 
     pub(crate) fn force_incompatible_visual_context_tree_rebuild(
@@ -4068,7 +4247,12 @@ impl Internals {
         Ok(())
     }
 
-    pub(crate) fn set_page_focus(&self, _: &BrandedCallContext<'_>, has_focus: bool) -> WebIdlResult<()> {
+    pub(crate) fn set_page_focus(&self, cx: &BrandedCallContext<'_>, has_focus: bool) -> WebIdlResult<()> {
+        // Publish before dispatching events so a handler's later focus change supersedes this one.
+        ask_browser(cx, |page_id| DidRequestSetSystemFocus {
+            page_id,
+            has_system_focus: has_focus,
+        });
         // SAFETY: The window is live.
         unsafe { web_internals_set_page_focus(self.window.as_ptr(), has_focus) };
         Ok(())
@@ -4373,8 +4557,7 @@ impl Internals {
         cx: &BrandedCallContext<'_>,
         blocks: bool,
     ) -> WebIdlResult<()> {
-        request(cx, "set-blocks-pop-ups", [text(blocks)]);
-        Ok(())
+        run_on_test_client(cx, |page_id| SetBlocksPopUpsForTesting { page_id, blocks })
     }
 
     pub(crate) fn spoof_current_url(&self, _: &BrandedCallContext<'_>, url: UsvString) -> WebIdlResult<()> {

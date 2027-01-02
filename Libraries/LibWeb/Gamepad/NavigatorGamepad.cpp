@@ -47,7 +47,6 @@ void web_rust_gamepad_handle_gamepad_disconnected(HTML::Window*, GamepadHandle);
 
 // Called by Bindings/Rust/src/gamepad/.
 void web_gamepad_check_for_connected_gamepads(HTML::Window*);
-void web_gamepad_did_start_using_gamepads(HTML::Window*);
 void web_gamepad_play_effect(HTML::Window*, GamepadHandle, u8 effect_type, u16 first_magnitude, u16 second_magnitude, u32 duration);
 double web_gamepad_normalize_axis_value(i16 logical_value, i16 logical_minimum, i16 logical_maximum);
 double web_gamepad_normalize_button_value(i16 logical_value, i16 logical_minimum, i16 logical_maximum);
@@ -109,11 +108,6 @@ void web_gamepad_check_for_connected_gamepads(HTML::Window* window)
     GamepadRegistry::the().for_each_connected_gamepad([window](GamepadDescription const& description) {
         handle_gamepad_connected(*window, description);
     });
-}
-
-void web_gamepad_did_start_using_gamepads(HTML::Window* window)
-{
-    window->page().client().page_did_start_using_gamepads();
 }
 
 void web_gamepad_play_effect(HTML::Window* window, GamepadHandle handle, u8 effect_type, u16 first_magnitude, u16 second_magnitude, u32 duration)
