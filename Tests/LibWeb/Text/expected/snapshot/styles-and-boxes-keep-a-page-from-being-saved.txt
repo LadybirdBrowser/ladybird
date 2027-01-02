@@ -1,0 +1,2 @@
+a transition that no frame has shown: an animation
+a new style without a transition: can be saved

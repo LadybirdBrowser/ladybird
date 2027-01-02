@@ -206,10 +206,12 @@ private:
     {
         if (!may_go_on())
             return;
+        // NB: A new style that no frame has shown yet can start a transition, and the page may wait for its end.
+        m_document->update_layout(DOM::UpdateLayoutReason::PageSnapshot);
         // NB: Nothing that script can't reach any more, such as a worker, keeps the page from being saved. No script is on
         //     the stack between pumps.
         web_page_snapshot_collect_garbage();
-        // NB: Script can have asked to hear of what this freed.
+        // NB: Layout can have started something, and script can have asked to hear of what this freed.
         if (!may_go_on())
             return;
         page().freeze();

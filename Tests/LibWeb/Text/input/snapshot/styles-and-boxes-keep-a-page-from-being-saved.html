@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<body>
+<script src="../include.js"></script>
+<script src="why-page-cannot-be-saved.js"></script>
+<script>
+    const elementWithStyle = style => {
+        const element = document.createElement("div");
+        element.style = style;
+        document.body.append(element);
+        return element;
+    };
+
+    // NB: A page that has asked for an animation frame can't be saved.
+    const afterNextFrame = async () => {
+        const element = elementWithStyle("opacity: 1; transition: opacity 1ms");
+        getComputedStyle(element).opacity;
+        element.style.opacity = 0;
+        await new Promise(resolve => element.addEventListener("transitionend", resolve, { once: true }));
+        element.remove();
+    };
+
+    // Each makes elements that are in the document for a while and returns what happens to them as the page is frozen.
+    const pages = {
+        "a transition that no frame has shown": () => {
+            const element = elementWithStyle("opacity: 1; transition: opacity 100s");
+            return () => (element.style.opacity = 0);
+        },
+        "a new style without a transition": () => {
+            const element = elementWithStyle("opacity: 1");
+            return () => (element.style.opacity = 0);
+        },
+    };
+
+    promiseTest(async () => {
+        for (const [name, make] of Object.entries(pages)) {
+            const change = make();
+            await afterNextFrame();
+            document.addEventListener("freeze", () => change?.(), { once: true });
+            println(`${name}: ${(await whyPageCannotBeSaved()).join(", ") || "can be saved"}`);
+            for (const element of document.querySelectorAll("div")) element.remove();
+            await afterNextFrame();
+        }
+    });
+</script>
+</body>
