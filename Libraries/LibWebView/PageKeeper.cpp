@@ -140,7 +140,7 @@ static constexpr auto time_to_come_to_rest = AK::Duration::from_seconds(2);
 // NB: A process that runs script without an end hears of nothing until then, and writing a page takes its time, too.
 static constexpr auto time_to_answer = time_to_come_to_rest + AK::Duration::from_seconds(10);
 
-void PageKeeper::save(GiveWrongKeyForTesting give_wrong_key, Function<void(Optional<String> why_not_saved)> on_done)
+void PageKeeper::save(Function<void(Optional<String> why_not_saved)> on_done)
 {
     m_page_is_from_snapshot_list = false;
     m_is_saving = true;
@@ -148,7 +148,7 @@ void PageKeeper::save(GiveWrongKeyForTesting give_wrong_key, Function<void(Optio
         m_is_saving = false;
         on_done(move(why_not_saved));
     };
-    m_view.run_after_queued_history_steps([this, give_wrong_key, on_done = move(on_done)] mutable {
+    m_view.run_after_queued_history_steps([this, on_done = move(on_done)] mutable {
         if (auto why = why_page_cannot_be_saved(); why.has_value())
             return on_done(why);
         auto file = create_file_without_a_name();
@@ -158,7 +158,7 @@ void PageKeeper::save(GiveWrongKeyForTesting give_wrong_key, Function<void(Optio
         Web::SavedPageKey key;
         fill_with_random(key);
         NonnullRefPtr page = m_view.page();
-        auto on_answer = [this, page, file = move(file.value().reader), key, give_wrong_key, document_ids = m_view.traversable().active_document_ids(), on_done = move(on_done)](IPC::ReplyOr<Optional<String>> why_not_saved) mutable {
+        auto on_answer = [this, page, file = move(file.value().reader), key, document_ids = m_view.traversable().active_document_ids(), on_done = move(on_done)](IPC::ReplyOr<Optional<String>> why_not_saved) mutable {
             if (why_not_saved.is_error()) {
                 if (why_not_saved.error() != IPC::ReplyError::TimedOut) {
                     m_is_saving = false;
@@ -171,7 +171,7 @@ void PageKeeper::save(GiveWrongKeyForTesting give_wrong_key, Function<void(Optio
                 return on_done(why_not_saved.release_value());
 
             // NB: The connection that the reply came from is on the stack, and ends with the page.
-            Core::deferred_invoke([view = m_view.make_weak_ptr(), this, page = move(page), file = move(file), key, give_wrong_key, document_ids = move(document_ids), on_done = move(on_done)] mutable {
+            Core::deferred_invoke([view = m_view.make_weak_ptr(), this, page = move(page), file = move(file), key, document_ids = move(document_ids), on_done = move(on_done)] mutable {
                 if (!view)
                     return;
                 auto why = why_saved_page_cannot_be_unloaded(document_ids);
@@ -180,8 +180,6 @@ void PageKeeper::save(GiveWrongKeyForTesting give_wrong_key, Function<void(Optio
                     return on_done(why);
                 }
 
-                if (give_wrong_key == GiveWrongKeyForTesting::Yes)
-                    ++key[0];
                 // NB: The page can have gone to another entry of its history until it was frozen.
                 auto const& entry = *m_view.traversable().active_session_history_entry();
                 auto const& document = m_view.traversable().active_document();
@@ -201,7 +199,7 @@ void PageKeeper::let_page_go_on()
 
 void PageKeeper::add_page_to_snapshot_list(Function<void(Optional<String> why_not_added)> on_done)
 {
-    save(GiveWrongKeyForTesting::No, [this, on_done = move(on_done)](Optional<String> why_not_saved) {
+    save([this, on_done = move(on_done)](Optional<String> why_not_saved) {
         if (why_not_saved.has_value())
             return on_done(why_not_saved);
         NonnullRefPtr page = exchange(m_page, nullptr).release_nonnull();

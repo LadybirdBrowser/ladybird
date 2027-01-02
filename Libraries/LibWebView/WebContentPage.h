@@ -558,7 +558,6 @@ private:
     virtual void did_request_close_tab_for_testing(bool prompt_to_unload) override;
     virtual void did_request_stop_loading_for_testing() override;
     virtual void did_request_reload_for_testing(bool bypass_cache) override;
-    virtual void did_request_unload_and_load_for_testing(bool give_wrong_key, bool stop_at_first) override;
     virtual void did_request_traverse_history_by_delta_for_testing(i32 delta) override;
     virtual void did_reset_state_for_testing(Web::HTML::SessionHistoryEntryDescriptor) override;
     virtual void reset_gamepad_access_for_testing() override;

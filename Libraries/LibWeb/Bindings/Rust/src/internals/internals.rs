@@ -2215,19 +2215,6 @@ impl Internals {
         })
     }
 
-    pub(crate) fn unload_and_load_through_ui_process(
-        &self,
-        cx: &BrandedCallContext<'_>,
-        give_wrong_key: bool,
-        stop_at_first: bool,
-    ) -> WebIdlResult<()> {
-        tell_test_client(cx, |page_id| DidRequestUnloadAndLoadForTesting {
-            page_id,
-            give_wrong_key,
-            stop_at_first,
-        })
-    }
-
     pub(crate) fn traverse_history_through_ui_process(
         &self,
         cx: &BrandedCallContext<'_>,

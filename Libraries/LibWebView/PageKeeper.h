@@ -20,11 +20,6 @@
 
 namespace WebView {
 
-enum class GiveWrongKeyForTesting : u8 {
-    No,
-    Yes,
-};
-
 // Has the page of a tab written to a file, and keeps it while the tab has no process, until the tab goes back to it.
 class WEBVIEW_API PageKeeper {
     AK_ALLOC_WITH_KMALLOC;
@@ -37,7 +32,7 @@ public:
 
     // The callback gets why the page was not saved, if so, and else has to unload the tab or let the page go on, which
     // stands still until then. It is not called if the process of the page ends before.
-    void save(GiveWrongKeyForTesting, Function<void(Optional<String> why_not_saved)> on_done);
+    void save(Function<void(Optional<String> why_not_saved)> on_done);
     void let_page_go_on();
 
     bool is_saving() const { return m_is_saving; }

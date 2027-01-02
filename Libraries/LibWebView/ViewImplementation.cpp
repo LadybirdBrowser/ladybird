@@ -6250,7 +6250,7 @@ void ViewImplementation::unload_page_to_disk()
 {
     if (is_discarded() || m_page_keeper->is_saving())
         return;
-    m_page_keeper->save(GiveWrongKeyForTesting::No, [this](Optional<String> why_not_saved) {
+    m_page_keeper->save([this](Optional<String> why_not_saved) {
         if (why_not_saved.has_value())
             show_why_page_cannot_be_saved(*why_not_saved);
         else
@@ -7946,23 +7946,6 @@ void ViewImplementation::close_tab_for_testing()
     prepare_for_immediate_close();
     if (on_close)
         on_close();
-}
-
-void ViewImplementation::unload_and_load_for_testing(GiveWrongKeyForTesting give_wrong_key, StopAtFirst stop_at_first)
-{
-    m_page_keeper->save(give_wrong_key, [this, stop_at_first](Optional<String> why_not_saved) {
-        if (!why_not_saved.has_value()) {
-            discard_document();
-            load_if_deferred();
-            if (stop_at_first == StopAtFirst::Yes) {
-                stop_loading();
-                load_if_deferred();
-            }
-            return;
-        }
-        if (on_page_not_saved_for_testing)
-            on_page_not_saved_for_testing(*why_not_saved);
-    });
 }
 
 }

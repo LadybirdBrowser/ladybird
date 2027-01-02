@@ -829,11 +829,6 @@ public:
     void force_close();
     void prepare_for_immediate_close();
     void close_tab_for_testing();
-    enum class StopAtFirst : u8 {
-        No,
-        Yes,
-    };
-    void unload_and_load_for_testing(GiveWrongKeyForTesting, StopAtFirst);
     bool needs_beforeunload_check() const;
     bool had_user_edits() const;
 
@@ -975,7 +970,6 @@ public:
     Function<void(bool)> on_crash_overlay_state_change;
     Function<void()> on_crash_report_saved;
     Function<void()> on_web_content_process_change_for_cross_site_navigation;
-    Function<void(String const& why_not_saved)> on_page_not_saved_for_testing;
 
     void did_request_page_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, Web::ContextMenuForInputEventsTarget for_input_events_target, Optional<Utf16String> misspelled_word, Optional<u64> text_fragment_generation_id);
     void activate_spelling_menu_action_for_testing(Badge<WebContentPage>, WebContentPage& requesting_page, Web::SpellingMenuActionForTesting, u32 guess_index);

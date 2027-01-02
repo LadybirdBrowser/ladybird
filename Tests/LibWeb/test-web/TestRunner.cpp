@@ -1236,12 +1236,6 @@ static void set_ui_callbacks_for_tests(TestWebView& view, TestRunContext& contex
     view.on_web_content_process_change_for_cross_site_navigation = [&view, &test_run_capture]() {
         test_run_capture.rebind_test_output_capture(view);
     };
-
-    view.on_page_not_saved_for_testing = [&view](String const& why_not_saved) {
-        // NB: Only a page that goes on runs the timer.
-        auto text = MUST(String::formatted("The page was not saved: {}", why_not_saved));
-        view.run_javascript(MUST(String::formatted("setTimeout(() => internals.signalTestIsDone({}))", JsonValue { text }.serialized())));
-    };
 }
 
 static bool test_run_was_stopped()
@@ -1287,8 +1281,6 @@ static ErrorOr<int> run_tests(Core::AnonymousBuffer const& theme, Web::DevicePix
 
     tests.remove_all_matching([&](auto const& test) {
         if (test.relative_path.starts_with("Text/input/WebExtensions/"sv) != app.run_extension_tests)
-            return true;
-        if (test.relative_path.starts_with("Text/input/snapshot/"sv) != app.run_page_snapshot_tests)
             return true;
 
         static constexpr Array support_file_patterns {
