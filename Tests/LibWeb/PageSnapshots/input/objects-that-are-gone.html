@@ -16,6 +16,8 @@
                 const observer = new MutationObserver(() => {});
                 observer.observe(paragraph, { attributes: true, characterData: true, childList: true });
                 observer.disconnect();
+
+                Promise.reject("a reason that nobody handles");
             }
             function afterLoad() {
                 const range = document.createRange();
