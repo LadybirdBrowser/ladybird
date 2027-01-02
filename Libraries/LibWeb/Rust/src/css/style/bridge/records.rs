@@ -295,15 +295,16 @@ pub unsafe extern "C" fn style_engine_declared_only_record(
             } else {
                 unsafe { ak::slice_from_raw_parts(hints.cast::<FfiDeclaredProperty>(), hint_count) }
             };
-            let hints = hints
-                .iter()
-                .map(|hint| unsafe { declaration_from_view(hint) })
-                .collect::<Vec<_>>();
+            // A hint may name a shorthand.
+            let hints = DeclarationBlockBuilder::from_specified_properties(
+                hints.iter().map(|hint| unsafe { declaration_from_view(hint) }),
+            );
             let inline_data = unsafe { inline_block.cast::<DeclarationBlock>().as_ref() }.map(DeclarationBlock::data);
             let hint_kind = decode_element_declaration_kind(hint_kind);
             let mut by_kind: [Vec<_>; ElementDeclarationKind::COUNT] = Default::default();
             by_kind[hint_kind.index()] = crate::css::style::specified_value::element_declared_properties(
                 hints
+                    .properties
                     .iter()
                     .map(crate::css::declaration_block::DeclaredProperty::borrowed),
             );

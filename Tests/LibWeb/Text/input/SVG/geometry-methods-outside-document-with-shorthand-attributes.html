@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const attributes = [
+            ["overflow", "auto"],
+            ["overflow", "var(--unset, auto)"],
+            ["text-decoration", "underline"],
+            ["white-space", "pre"],
+            ["font-variant", "small-caps"],
+            ["mask", "none"],
+        ];
+        for (const [name, value] of attributes) {
+            const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+            rect.setAttribute("width", 10);
+            rect.setAttribute("height", 10);
+            rect.setAttribute("stroke-width", 4);
+            rect.setAttribute(name, value);
+            println(`${name}="${value}": ${rect.isPointInFill({ x: 5, y: 5 })} ${rect.isPointInFill({ x: 15, y: 5 })} ${rect.isPointInStroke({ x: 11, y: 5 })} ${rect.getTotalLength()}`);
+        }
+    });
+</script>
