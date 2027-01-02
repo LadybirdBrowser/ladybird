@@ -20,6 +20,7 @@ use crate::runtime::error::InternalError;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::job_callback::JobCallback;
 use crate::runtime::promise::{FastPathCaller, Promise, PromiseState, as_promise, is_plain_promise};
+use crate::runtime::promise_combinator::PromiseCombinator;
 use crate::runtime::promise_prototype::PromisePrototype;
 use crate::runtime::promise_reaction::{PromiseReactionType, ReactionCapability};
 use crate::runtime::realm::Realm;
@@ -30,6 +31,12 @@ pub enum PromiseJob {
     Reaction {
         capability: Option<ReactionCapability>,
         handler: Option<Gc<JobCallback>>,
+        reaction_type: PromiseReactionType,
+        argument: Value,
+    },
+    Combinator {
+        state: Gc<PromiseCombinator>,
+        index: u32,
         reaction_type: PromiseReactionType,
         argument: Value,
     },
@@ -66,6 +73,13 @@ impl PromiseJob {
                 reaction_type,
                 argument,
             } => run_reaction_job(vm, capability, handler, reaction_type, argument),
+            PromiseJob::Combinator {
+                state,
+                index,
+                reaction_type,
+                argument,
+            } => state.run_job(vm, index, reaction_type, argument),
+            // a. Return ? PerformPromiseResolveThenable(promiseToResolve, thenable, then).
             PromiseJob::Fulfill { promise, value } => {
                 promise.fulfill(vm, value);
                 Ok(Value::UNDEFINED)

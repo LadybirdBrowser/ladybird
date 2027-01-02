@@ -549,7 +549,7 @@ impl Promise {
     pub fn create_resolving_functions_in_realm(&self, vm: &Vm, realm: Gc<Realm>) -> ResolvingFunctions {
         self.has_resolver.set(true);
 
-        PromiseResolvingFunction::create_pair(vm, realm, self.as_gc())
+        PromiseResolvingFunction::create_pair(vm, realm, Some(self.as_gc()))
     }
 
     /// Resolves the promise with `resolution` like the resolve function of new resolving functions would, for a promise

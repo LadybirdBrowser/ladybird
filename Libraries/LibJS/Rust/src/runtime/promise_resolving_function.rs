@@ -55,7 +55,8 @@ define_cell!(
 
 impl PromiseResolvingFunction {
     // 27.2.1.3 CreateResolvingFunctions ( promise ), https://tc39.es/ecma262/#sec-createresolvingfunctions
-    pub(super) fn create_pair(vm: &Vm, realm: Gc<Realm>, promise: Gc<Promise>) -> ResolvingFunctions {
+    /// Pass None for a pair that has already resolved its promise.
+    pub(super) fn create_pair(vm: &Vm, realm: Gc<Realm>, promise: Option<Gc<Promise>>) -> ResolvingFunctions {
         let create = |promise, resolve_function| {
             allocate_object(vm, |_| Self {
                 base: NativeFunction::new_anonymous(vm, Self::CLASS, realm, 1),
@@ -74,7 +75,7 @@ impl PromiseResolvingFunction {
         // 5. Set resolve.[[Promise]] to promise.
         // 6. Set resolve.[[AlreadyResolved]] to alreadyResolved.
 
-        let resolve_function = create(Some(promise), None);
+        let resolve_function = create(promise, None);
 
         // 7. Let stepsReject be the algorithm steps defined in Promise Reject Functions.
         // 8. Let lengthReject be the number of non-optional parameters of the function definition in Promise Reject Functions.
