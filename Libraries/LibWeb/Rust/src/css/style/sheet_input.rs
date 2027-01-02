@@ -394,6 +394,15 @@ enum MayNameLayers {
     Yes,
 }
 
+/// Whether an `@scope` rule of the sheet, or of a sheet it imports, has no `<scope-start>`.
+fn has_implicit_scope(sheet: &NativeStyleSheet) -> bool {
+    let mut has_implicit_scope = crate::css::rule::read::rule_list_has_implicit_scope(sheet.rules());
+    sheet.for_each_loaded_import(|import| {
+        has_implicit_scope = has_implicit_scope || self::has_implicit_scope(import);
+    });
+    has_implicit_scope
+}
+
 fn compile_rules_into(
     host: &DocumentHost,
     document: NodeRef,
@@ -404,7 +413,7 @@ fn compile_rules_into(
     may_name_layers: MayNameLayers,
 ) {
     // An implicit scope is named by its root's identity, which a root still waiting to arrive takes first.
-    if crate::css::rule::read::rule_list_has_implicit_scope(sheet.rules()) {
+    if has_implicit_scope(sheet) {
         take_in_pending_style_arrivals(document);
     }
     let compilation = CompilationHost {

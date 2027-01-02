@@ -1,0 +1,4 @@
+a style element that imports the scope: 1, 2, auto
+a style element with a nested import: 1, 2, auto
+a link element: 1, 2, auto
+a link element that imports the scope: 1, 2, auto
