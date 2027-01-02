@@ -391,7 +391,7 @@ struct Codegen<'a, 'c, M: PortableMacroAssembler> {
     deferred_direct_calls: ZoneVec<'a, call::DeferredDirectCall<'a>>,
     deferred_allocations: ZoneVec<'a, allocation::DeferredAllocation<'a>>,
     deferred_equality_calls: ZoneVec<'a, (NodeId, Label, ComparisonUse)>,
-    /// The `LoadElementsCapacity` nodes, with where they go without storage and where they go on.
+    /// The `LoadElementOrEmpty` nodes with their missing-element and continuation labels.
     deferred_missing_elements: ZoneVec<'a, (NodeId, Label, Label)>,
     deferred_large_conversions: ZoneVec<'a, (NodeId, Label, Label)>,
     /// `InitializeNamed` nodes whose constant the allocation of their object
@@ -2655,6 +2655,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.masm.load32(output, &Address::new(object, size));
             }
             Op::LoadElementsCapacity => self.emit_load_elements_capacity(node_id),
+            Op::LoadElementOrEmpty => self.emit_load_element_or_empty(node_id),
             Op::AppendElement => self.emit_append_element_node(node_id),
             Op::PopElement => self.emit_pop_element_node(node_id),
             Op::CallArrayPush => self.emit_call_array_push(node_id),

@@ -488,6 +488,7 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         Op::CheckTypedArrayStorage => plain,
         Op::CheckBounds | Op::CheckLoopLimit | Op::CheckSliceLimit => plain.with_immediate(0).with_anywhere(1),
         Op::CheckBothBounds | Op::CheckTypedArrayBounds => plain.with_immediate(0),
+        Op::LoadElementOrEmpty => plain,
         Op::LoadElementAt { kind } => plain.with_immediate(1).keeping_typed_array_alive(*kind),
         // The elements or the element address. Stores of integer and tagged constants store immediates.
         Op::StoreElementAt { kind } => {
@@ -645,7 +646,8 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         Op::CheckAppendableArray => plain,
         Op::LoadElementsLength => plain,
         // The object's elements.
-        Op::LoadElementsCapacity | Op::PopElement => plain.with_temps(1),
+        Op::LoadElementsCapacity => plain,
+        Op::PopElement => plain.with_temps(1),
         Op::AppendElement => plain.with_immediate(2).with_temps(1),
         Op::CallArrayPush | Op::CallStoreIndexedElement | Op::OpenArrayIteration => plain.saving_registers(),
         // The receiver, its shape or an object of its prototype chain, and the keys.

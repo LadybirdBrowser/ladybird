@@ -222,11 +222,23 @@ impl<'a> GraphBuilder<'a, '_> {
         self.branch_to_slow_path(slow_paths, BranchCondition::IndexInBounds, &[index, capacity], true)
     }
 
-    /// Ends the current block, where the object at `address` has no element
-    /// at a non-negative index, as a path that read undefined, if its
-    /// prototype chain has no indexed properties. Takes the slow path
-    /// otherwise.
-    fn read_missing_element(&mut self, slow_paths: &mut SlowPaths<'a>, address: NodeId) {
+    /// A missing element reads as undefined if its index is non-negative and the prototype chain
+    /// has no indexed properties. An in-bounds hole already passed the index check.
+    fn read_missing_element(
+        &mut self,
+        slow_paths: &mut SlowPaths<'a>,
+        address: NodeId,
+        unchecked_index: Option<NodeId>,
+    ) {
+        if let Some(index) = unchecked_index {
+            let zero = self.int32_constant(0);
+            self.branch_to_slow_path(
+                slow_paths,
+                BranchCondition::Int32(Comparison::GreaterThanEquals),
+                &[index, zero],
+                true,
+            );
+        }
         self.branch_if_elements_may_be_inherited(slow_paths, address);
         let undefined = self.constant(value::UNDEFINED);
         self.end_hot_path(slow_paths, &[undefined]);
@@ -380,35 +392,28 @@ impl<'a> GraphBuilder<'a, '_> {
                         builder.end_hot_path(slow_paths, &[element]);
                         return;
                     }
-                    // A read that checks for holes already handles the empty slots past the length.
-                    // Check only the capacity where the guard excludes shared storage, which can
-                    // still hold elements after a truncation.
-                    let (storage, bound) = if conditions[case] == BranchCondition::ElementsKind(ElementsKind::Holey) {
-                        let capacity = builder.emit(Op::LoadElementsCapacity, &[address], Some(Repr::Int32));
-                        (address, capacity)
-                    } else {
-                        builder.element_storage_and_bound(kind, address)
-                    };
-                    let (inside, outside) = builder.branch_both_ways(BranchCondition::IndexInBounds, &[index, bound]);
-                    builder.block = outside;
-                    let zero = builder.int32_constant(0);
-                    builder.branch_to_slow_path(
-                        slow_paths,
-                        BranchCondition::Int32(Comparison::GreaterThanEquals),
-                        &[index, zero],
-                        true,
-                    );
-                    builder.read_missing_element(slow_paths, address);
-                    builder.block = inside;
-                    let index = builder.refine(BranchCondition::IndexInBounds, true, &[index, bound]);
-                    let element = builder.load_element(kind, storage, index);
-                    let element = builder.tagged(element);
+                    let (element, unchecked_index) =
+                        if conditions[case] == BranchCondition::ElementsKind(ElementsKind::Holey) {
+                            // Only unshared storage is empty all the way from the length to the capacity.
+                            let element = builder.emit(Op::LoadElementOrEmpty, &[address, index], Some(Repr::Tagged));
+                            (element, Some(index))
+                        } else {
+                            let (storage, bound) = builder.element_storage_and_bound(kind, address);
+                            let in_bounds = BranchCondition::IndexInBounds;
+                            let (inside, outside) = builder.branch_both_ways(in_bounds, &[index, bound]);
+                            builder.block = outside;
+                            builder.read_missing_element(slow_paths, address, Some(index));
+                            builder.block = inside;
+                            let index = builder.refine(in_bounds, true, &[index, bound]);
+                            let element = builder.load_element(kind, storage, index);
+                            (builder.tagged(element), None)
+                        };
                     if kind == ElementsKind::Holey {
                         let empty = builder.constant(value::EMPTY);
                         let (hole, present) =
                             builder.branch_both_ways(BranchCondition::TaggedEquals { equal: true }, &[element, empty]);
                         builder.block = hole;
-                        builder.read_missing_element(slow_paths, address);
+                        builder.read_missing_element(slow_paths, address, unchecked_index);
                         builder.block = present;
                         let element =
                             builder.refine(BranchCondition::TaggedEquals { equal: true }, false, &[element, empty]);

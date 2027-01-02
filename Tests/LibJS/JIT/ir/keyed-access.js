@@ -238,15 +238,19 @@ jit.compile(readMissing);
 // CHECK-PASS: frame initialization
 // CHECK: BranchElementsKind Holey
 // CHECK-NOT: LoadElementsLength
-// CHECK: LoadElementsCapacity
-// CHECK-NEXT: BranchIndexInBounds
-// CHECK: LoadElementAt Holey
+// CHECK: LoadElementOrEmpty
 // CHECK-NEXT: BranchTaggedEquals
 // CHECK: BranchNoInheritedElements
 
 if (readMissing(sparse, 3) !== 4 || readMissing(sparse, 2) !== undefined) throw new Error("hole");
 sparse.length = 2;
 if (readMissing(sparse, 3) !== undefined || readMissing(sparse, 20) !== undefined) throw new Error("truncated array");
+const empty = [];
+if (readMissing(empty, 0) !== undefined) throw new Error("empty array");
+if (readMissing(sparse, 0x7fffffff) !== undefined) throw new Error("large index");
+if (jit.exitCount(readMissing)) throw new Error("unexpected exit reading missing elements");
+empty[-1] = 123;
+if (readMissing(empty, -1) !== 123) throw new Error("negative property key");
 Object.setPrototypeOf(sparse, { 3: 42 });
 if (readMissing(sparse, 3) !== 42) throw new Error("inherited element after truncation");
 

@@ -285,6 +285,34 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         }
     }
 
+    /// A `LoadElementOrEmpty` node. Keep the storage in the output register until the load.
+    pub(super) fn emit_load_element_or_empty(&mut self, node: NodeId) {
+        let (object, index, output) = (self.input(node, 0), self.input(node, 1), self.output(node));
+        let layout = self.runtime.layout;
+        let (missing, done) = (self.masm.new_label(), self.masm.new_label());
+        self.masm
+            .load64(output, &Address::new(object, layout.object_indexed_elements as i32));
+        self.masm.branch_test64(Condition::Zero, output, u64::MAX, missing);
+        let capacity = Address::new(output, layout.indexed_elements_capacity);
+        // The capacity fits in an int32, so the unsigned comparison also rejects negative indices.
+        self.masm
+            .branch32_memory(Condition::BelowOrEqual, &capacity, index, missing);
+        let address = M::address_with_extended_index32(output, index, Scale::Eight, 0);
+        self.masm.load64(output, &address);
+        self.masm.bind(done);
+        self.deferred_missing_elements.push((node, missing, done));
+    }
+
+    /// A load without storage or outside the capacity returns the same empty value as a hole.
+    pub(super) fn emit_deferred_missing_elements(&mut self) {
+        for (node, missing, done) in self.deferred_missing_elements.take() {
+            self.annotate(super::CodeAnnotation::Deferred(node));
+            self.masm.bind(missing);
+            self.masm.move_imm64(self.output(node), value::EMPTY);
+            self.masm.jump(done);
+        }
+    }
+
     /// A `LoadElementAt` node.
     pub(super) fn emit_load_element_at(&mut self, node: NodeId, kind: ElementsKind) {
         let ElementsKind::TypedArray(element) = kind else {
