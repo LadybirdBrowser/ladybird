@@ -5718,6 +5718,7 @@ fn put_by_id_through_property_caches() {
 
 #[test]
 fn in_of_array_elements() {
+    let validity = low_cell(&[1]);
     let object_prototype = low_cell(&[0; 8]);
     let array_prototype = low_cell(&[0; 8]);
     array_prototype[6] = compressed(low_cell(&[compressed(object_prototype)]));
@@ -5739,6 +5740,8 @@ fn in_of_array_elements() {
         ]
     });
     let (snapshot, compiled) = compile_program(&program, |snapshot| {
+        snapshot.runtime.default_array_prototype_chain_watchpoint_set =
+            Some(CellId::from_address(validity.as_ptr() as u64));
         snapshot.runtime.array_prototype = CellId::from_address(array_prototype.as_ptr() as u64);
         snapshot.runtime.object_prototype = CellId::from_address(object_prototype.as_ptr() as u64);
     });
@@ -5750,6 +5753,11 @@ fn in_of_array_elements() {
     assert_eq!(has(value::int32(1), holey.value()), value::FALSE);
     assert_eq!(has(value::int32(3), holey.value()), value::FALSE);
     assert_eq!(has(value::int32(0), empty.value()), value::FALSE);
+
+    // With an invalidated watchpoint we can still check the prototypes directly.
+    validity[0] = 0;
+    std::hint::black_box(&validity);
+    assert_eq!(has(value::int32(1), holey.value()), value::FALSE);
 
     // An indexed property on the prototype makes misses take the slow path.
     array_prototype[3] = u64::from(PACKED) | 1 << 32;

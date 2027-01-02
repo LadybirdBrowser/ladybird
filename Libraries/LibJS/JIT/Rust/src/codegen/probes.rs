@@ -36,14 +36,17 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.branch32_memory(Condition::NotEqual, &expected, temp, miss);
     }
 
-    /// Branches to `miss` unless the prototype chain validity in `validity`
-    /// is still valid. Clobbers `validity`.
+    /// Branches to `miss` unless the prototype chain validity in `validity` is still valid.
     pub(super) fn branch_unless_prototype_chain_valid(&mut self, validity: Gpr, miss: Label) {
+        self.branch_on_prototype_chain_validity(Condition::Zero, validity, miss);
+    }
+
+    pub(super) fn branch_on_prototype_chain_validity(&mut self, condition: Condition, validity: Gpr, target: Label) {
         self.masm.branch_test8_memory(
-            Condition::Zero,
+            condition,
             &Address::new(validity, self.runtime.offsets.prototype_chain_validity_valid as i32),
             u8::MAX,
-            miss,
+            target,
         );
     }
 }

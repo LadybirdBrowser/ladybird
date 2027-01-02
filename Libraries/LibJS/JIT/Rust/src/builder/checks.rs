@@ -352,10 +352,18 @@ impl<'a> GraphBuilder<'a, '_> {
         self.refine(condition, continue_when, inputs)
     }
 
-    /// A missing element is absent only when the prototype chain supplies no indexed properties.
-    pub(super) fn branch_if_elements_may_be_inherited(&mut self, slow_paths: &mut SlowPaths<'a>, address: NodeId) {
+    /// The cells used by `emit_branch_on_no_inherited_elements()`.
+    pub(super) fn embed_prototypes_for_indexed_lookup(&mut self) {
+        if let Some(set) = self.runtime.default_array_prototype_chain_watchpoint_set {
+            self.embed(set);
+        }
         self.embed(self.runtime.array_prototype);
         self.embed(self.runtime.object_prototype);
+    }
+
+    /// A missing element is absent only when the prototype chain supplies no indexed properties.
+    pub(super) fn branch_if_elements_may_be_inherited(&mut self, slow_paths: &mut SlowPaths<'a>, address: NodeId) {
+        self.embed_prototypes_for_indexed_lookup();
         self.branch_to_slow_path(slow_paths, BranchCondition::NoInheritedElements, &[address], true);
     }
 
