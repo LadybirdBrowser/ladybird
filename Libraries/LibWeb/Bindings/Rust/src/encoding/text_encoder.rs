@@ -14,6 +14,7 @@ use libjs_rust::api::{
     create_typed_array_on_buffer, is_typed_array_out_of_bounds, make_typed_array_with_buffer_witness_record,
     typed_array_byte_length,
 };
+use libsnapshot_rust::Snapshot;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
@@ -22,7 +23,7 @@ use crate::bindings::world::BrandedCallContext;
 use crate::encoding::utf8::{self, EncodeIntoProgress};
 
 /// A TextEncoder has no state: it always encodes UTF-8.
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 pub(crate) struct TextEncoder;
 
 impl Wrappable for TextEncoder {}

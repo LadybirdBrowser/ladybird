@@ -151,7 +151,7 @@ pub(crate) struct RareExtras {
     #[snapshot(made_again = "by the attributes that return them, see objects_of_attributes()")]
     pub(super) collections: CachedCollections,
     /// The collections getElementsByTagName() returned.
-    #[snapshot(made_again = "a cache, and a collection that script has refuses the page itself")]
+    #[snapshot(made_again = "by the collections that script holds")]
     pub(super) collections_by_tag_name: OnceCell<Box<CollectionsByTagName>>,
     /// The form owner of a form-associated element, and its flags.
     #[snapshot(refused = "a form control")]
@@ -192,7 +192,7 @@ pub(crate) struct RarerExtras {
     #[snapshot(in_parts)]
     pub(crate) aria_references: AriaReferencesField,
     /// The collections that the named properties of a document and of its window are.
-    #[snapshot(made_again = "a cache, and a collection that script has refuses the page itself")]
+    #[snapshot(made_again = "by the collections that script holds")]
     pub(super) collections_of_named_elements: OnceCell<Box<CollectionsOfNamedElements>>,
     /// The state of an HTML element that was shown as a popover.
     #[snapshot(in_parts)]

@@ -63,7 +63,7 @@ use super::node::node_of;
 pub(crate) use super::node::{
     append, child_element_count, first_element_child, get_element_by_id, last_element_child, prepend, replace_children,
 };
-use super::node_iterator::{NodeFilter, NodeIterator};
+use super::node_iterator::{ACCEPT_NODE, NodeFilter, NodeIterator};
 use super::tree_walker::TreeWalker;
 use crate::animations::animation::AnyAnimation;
 use crate::animations::animation_timeline::{AnyAnimationTimeline, timeline_object_of_record};
@@ -1032,7 +1032,7 @@ fn node_filter(
             NodeFilter::from_js(
                 cx.vm(),
                 Value::from_object(filter.object()),
-                "acceptNode",
+                ACCEPT_NODE,
                 to_unsigned_short,
             )
         })

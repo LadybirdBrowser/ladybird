@@ -9,6 +9,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
+use libsnapshot_rust::Snapshot;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
@@ -34,8 +35,9 @@ impl From<TrustedScriptURLOrUSVString> for TrustedTypeOrString {
 }
 
 /// https://w3c.github.io/trusted-types/dist/spec/#trused-script-url
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 pub(crate) struct TrustedScriptURL {
+    #[snapshot("data")]
     data: Utf16String,
 }
 

@@ -20,6 +20,7 @@ use super::{PageLoader, PageWriter, SavedCell, kind_of};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
+use crate::bindings::interface::Ref;
 use crate::bindings::realm_data::realm_data;
 use crate::bindings::world::StoredValue;
 use crate::html::navigator::Navigator;
@@ -28,6 +29,7 @@ use crate::html::window_or_worker_global_scope::{global_scope_objects, global_sc
 use crate::navigation_timing::performance_navigation_timing::{SavedNavigationTiming, restore_navigation_timing_entry};
 use crate::performance_timeline::performance_timeline::PerformanceTimeline;
 use crate::resource_timing::performance_resource_timing::SavedResourceTiming;
+use crate::trusted_types::trusted_type_policy_factory::TrustedTypePolicyFactory;
 
 pub(super) fn window_of(realm: Gc<Realm>) -> CppWindow {
     window_from_global_object(realm.global_object()).expect("the realm of a page has a window")
@@ -59,6 +61,8 @@ pub(crate) struct SavedWindow {
     pub(crate) languages: Option<SavedLanguages>,
     #[snapshot("PerformanceObserver.supportedEntryTypes")]
     pub(crate) supported_entry_types: StoredValue,
+    #[snapshot("trustedTypes")]
+    pub(crate) trusted_types: Option<Ref<TrustedTypePolicyFactory>>,
 }
 
 impl SavedCell for SavedWindow {
@@ -101,6 +105,7 @@ impl SavedCell for SavedWindow {
                 .performance_observer_supported_entry_types
                 .get()
                 .map_or(StoredValue::NULL, |types| Value::from_object(types).into()),
+            trusted_types: objects.and_then(|objects| objects.trusted_types.get()),
         }
     }
 
@@ -129,6 +134,11 @@ impl SavedCell for SavedWindow {
         let supported_entry_types = &realm_data(page.vm, page.realm).performance_observer_supported_entry_types;
         let value = self.supported_entry_types.raw();
         supported_entry_types.set(value.is_object().then(|| value.as_object()));
+        if self.trusted_types.is_some() {
+            global_scope_objects(page.vm, page.realm)
+                .trusted_types
+                .set(self.trusted_types);
+        }
         Ok(())
     }
 }

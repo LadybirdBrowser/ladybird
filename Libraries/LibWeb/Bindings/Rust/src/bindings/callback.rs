@@ -789,6 +789,14 @@ pub(crate) struct TypedCallbackFunction<T: 'static> {
 }
 
 impl<T> TypedCallbackFunction<T> {
+    pub(crate) fn of_loaded_page(callback: CallbackFunction, convert: fn(&Vm, Value) -> ThrowCompletionOr<T>) -> Self {
+        Self { callback, convert }
+    }
+
+    pub(crate) fn callback(&self) -> &CallbackFunction {
+        &self.callback
+    }
+
     /// The callback function value of a JS value, https://webidl.spec.whatwg.org/#js-callback-function, whose result
     /// `convert` converts to the return type.
     pub(crate) fn from_js(
@@ -829,6 +837,22 @@ pub(crate) struct TypedCallbackInterface<T: 'static> {
 }
 
 impl<T> TypedCallbackInterface<T> {
+    pub(crate) fn of_loaded_page(
+        callback: CallbackInterface,
+        operation_name: &'static str,
+        convert: fn(&Vm, Value) -> ThrowCompletionOr<T>,
+    ) -> Self {
+        Self {
+            callback,
+            operation_name,
+            convert,
+        }
+    }
+
+    pub(crate) fn callback(&self) -> &CallbackTypeData {
+        &self.callback.0.0
+    }
+
     /// The callback interface value of a JS value, https://webidl.spec.whatwg.org/#js-callback-interface, whose
     /// operation `operation_name` has a result that `convert` converts to the return type.
     pub(crate) fn from_js(

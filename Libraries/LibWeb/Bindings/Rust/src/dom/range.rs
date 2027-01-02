@@ -16,12 +16,14 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{MarkedVec, Trace, Vm};
+use libsnapshot_rust::{Loader, Refusal, SnapshotField, StandsFor, Wire, Writer};
 use libweb_rust::dom::bindings::{
     self as dom_bindings, BoundaryPointBesideNode, HookException, OnMainThread, OnMainThreadByContract,
     RangeContentsMethod, RangeException, RangeOutcome, SetBoundaryPoints,
 };
 use libweb_rust::dom::cssom_view::ClientRect;
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::dom::range::page_snapshot::{SavedRange, add_range_of_loaded_page};
 use libweb_rust::dom::range::{LiveRangeCore, RangeCell, new_live_range_core, register_live_range};
 
 use crate::bindings::dom_node::{
@@ -38,6 +40,7 @@ use crate::html::html_insertion::{
     FragmentFastPath, FragmentParserMode, InsertionOptions, fragment_parsing_algorithm_steps,
     get_trusted_type_compliant_input_for_legacy_sink,
 };
+use crate::snapshot::{PageLoader, Stage};
 use crate::trusted_types::trusted_html::TrustedHTMLOrDOMString;
 
 #[inline(always)]
@@ -119,6 +122,27 @@ pub(crate) struct Range {
 }
 
 impl Wrappable for Range {}
+
+impl SnapshotField for Range {
+    fn wire() -> Wire {
+        SavedRange::wire()
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        SavedRange::of(&self.core, writer).write(writer);
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        let core = SavedRange::read(loader)?.into_field(loader)?;
+        let page = PageLoader::of(loader);
+        let range = page.object_being_read::<Self>();
+        page.in_stage(Stage::Elements, move |page| {
+            // SAFETY: The range is live, and holds the core.
+            unsafe { add_range_of_loaded_page(on_main_thread(page.vm), range.as_non_null().cast(), &range.core) }
+        });
+        Ok(Self { core })
+    }
+}
 
 const _: () = {
     use crate::bindings::interface::Wrapped;

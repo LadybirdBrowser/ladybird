@@ -8,6 +8,8 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Trace};
+use libsnapshot_rust::Snapshot;
+use libsnapshot_rust::field::AtRest;
 use std::fmt::Write;
 
 use super::dom_rect_read_only::{DOMRectInit, DOMRectReadOnly, deserialize_rect, serialize_rect};
@@ -17,10 +19,12 @@ use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::element::CppElement;
 
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct DOMRect {
+    #[snapshot("rectangle")]
     rect: DOMRectReadOnly,
+    #[snapshot(refused = "a DOMRect of an SVGAnimatedRect", init = GcRefCell::new(ViewBoxReflection::None))]
     reflection: GcRefCell<ViewBoxReflection>,
 }
 
@@ -31,6 +35,12 @@ enum ViewBoxReflection {
     None,
     BaseValue(CppElement),
     AnimatedValue,
+}
+
+impl AtRest for ViewBoxReflection {
+    fn is_at_rest(&self) -> bool {
+        matches!(self, Self::None)
+    }
 }
 
 impl Wrappable for DOMRect {}

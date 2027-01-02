@@ -70,8 +70,8 @@ use interfaces::ObjectsOfInterfaces;
 use wrappers::{NumberedCells, ReferenceToWrapper};
 
 /// What there is once while a page is written.
-struct PageWriter<'a> {
-    vm: &'a Vm,
+pub(crate) struct PageWriter<'a> {
+    pub(crate) vm: &'a Vm,
     realm: Gc<Realm>,
     /// The realm of the window in a world of its own, in which no script has run.
     new_realm: Gc<Realm>,
@@ -89,7 +89,7 @@ struct PageWriter<'a> {
 }
 
 impl<'a> PageWriter<'a> {
-    fn of(writer: &Writer<'a>) -> &'a Self {
+    pub(crate) fn of(writer: &Writer<'a>) -> &'a Self {
         Self::of_realm_writer(RealmWriter::of(writer))
     }
 
@@ -101,11 +101,11 @@ impl<'a> PageWriter<'a> {
 }
 
 /// What there is once while a page is loaded.
-struct PageLoader<'a> {
-    vm: &'a Vm,
-    realm: Gc<Realm>,
+pub(crate) struct PageLoader<'a> {
+    pub(crate) vm: &'a Vm,
+    pub(crate) realm: Gc<Realm>,
     /// The document that the navigation has made, which has no nodes yet.
-    document: CppDocument,
+    pub(crate) document: CppDocument,
     /// As in PageWriter.
     nodes: NumberedCells,
     event_targets: NumberedCells,
@@ -124,7 +124,7 @@ type StepsOfStage = Box<dyn FnOnce(&PageLoader<'_>) -> Result<(), Refusal>>;
 /// When something of a page is put back once all of its cells have their state. Each stage may rely on the ones before
 /// it, and its steps may ask for more steps of the same stage or a later one.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Stage {
+pub(crate) enum Stage {
     /// What the steps of a node look at that run as it gets its attributes or is inserted.
     BeforeInsertion,
     /// The attributes of elements. The nodes are in no tree yet, and they are in theirs from the next stage on.
@@ -144,7 +144,7 @@ impl Stage {
 }
 
 impl<'a> PageLoader<'a> {
-    fn of(loader: &Loader<'a>) -> &'a Self {
+    pub(crate) fn of(loader: &Loader<'a>) -> &'a Self {
         Self::of_realm_loader(RealmLoader::of(loader))
     }
 
@@ -154,7 +154,7 @@ impl<'a> PageLoader<'a> {
         unsafe { &*page.cast() }
     }
 
-    fn in_stage(&self, stage: Stage, steps: impl FnOnce(&PageLoader<'_>) -> Result<(), Refusal> + 'static) {
+    pub(crate) fn in_stage(&self, stage: Stage, steps: impl FnOnce(&PageLoader<'_>) -> Result<(), Refusal> + 'static) {
         assert!(self.stage.get() <= Some(stage), "the stage is over");
         self.steps_of_stages[stage as usize].borrow_mut().push(Box::new(steps));
     }

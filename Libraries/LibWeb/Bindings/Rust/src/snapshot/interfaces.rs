@@ -30,10 +30,20 @@ use crate::dom::abort_controller::AbortController;
 use crate::dom::abort_signal::AbortSignal;
 use crate::dom::custom_event::CustomEvent;
 use crate::dom::event::{Event, EventInterface, set_interface_of_event};
+use crate::dom::html_collection::HTMLCollection;
+use crate::dom::node_list::NodeList;
+use crate::dom::range::Range;
+use crate::dom::tree_walker::TreeWalker;
 use crate::domurl::url::URL;
 use crate::domurl::url_search_params::URLSearchParams;
+use crate::encoding::text_decoder::TextDecoder;
+use crate::encoding::text_encoder::TextEncoder;
+use crate::geometry::dom_rect::DOMRect;
+use crate::geometry::dom_rect_list::DOMRectList;
+use crate::geometry::dom_rect_read_only::DOMRectReadOnly;
 use crate::html::before_unload_event::BeforeUnloadEvent;
 use crate::html::close_event::CloseEvent;
+use crate::html::dom_parser::DOMParser;
 use crate::html::error_event::ErrorEvent;
 use crate::html::hash_change_event::HashChangeEvent;
 use crate::html::message_event::MessageEvent;
@@ -42,6 +52,12 @@ use crate::html::pop_state_event::PopStateEvent;
 use crate::html::promise_rejection_event::PromiseRejectionEvent;
 use crate::html::submit_event::SubmitEvent;
 use crate::html::toggle_event::ToggleEvent;
+use crate::html::xml_serializer::XMLSerializer;
+use crate::trusted_types::trusted_html::TrustedHTML;
+use crate::trusted_types::trusted_script::TrustedScript;
+use crate::trusted_types::trusted_script_url::TrustedScriptURL;
+use crate::trusted_types::trusted_type_policy::TrustedTypePolicy;
+use crate::trusted_types::trusted_type_policy_factory::TrustedTypePolicyFactory;
 use crate::ui_events::composition_event::CompositionEvent;
 use crate::ui_events::focus_event::FocusEvent;
 use crate::ui_events::input_event::InputEvent;
@@ -50,6 +66,7 @@ use crate::ui_events::mouse_event::MouseEvent;
 use crate::ui_events::pointer_event::PointerEvent;
 use crate::ui_events::ui_event::UIEvent;
 use crate::ui_events::wheel_event::WheelEvent;
+use crate::webidl::dom_exception::DOMException;
 use crate::xhr::progress_event::ProgressEvent;
 
 static INTERFACES: &[SavedInterface] = &[
@@ -77,8 +94,25 @@ static INTERFACES: &[SavedInterface] = &[
     event::<WheelEvent>(),
     interface::<AbortController>(),
     interface::<AbortSignal>(),
+    interface::<DOMException>(),
+    interface::<DOMParser>(),
+    interface::<DOMRect>(),
+    interface::<DOMRectList>(),
+    interface::<DOMRectReadOnly>(),
+    interface::<HTMLCollection>(),
+    interface::<NodeList>(),
+    interface::<Range>(),
+    interface::<TextDecoder>(),
+    interface::<TextEncoder>(),
+    interface::<TreeWalker>(),
+    interface::<TrustedHTML>(),
+    interface::<TrustedScript>(),
+    interface::<TrustedScriptURL>(),
+    interface::<TrustedTypePolicy>(),
+    interface::<TrustedTypePolicyFactory>(),
     interface::<URL>(),
     interface::<URLSearchParams>(),
+    interface::<XMLSerializer>(),
 ];
 
 pub(super) struct SavedInterface {
@@ -166,7 +200,7 @@ fn read_object<T: Interface + SnapshotField>(
 
 impl PageLoader<'_> {
     /// For the read() of an implementation, if something of the object has to wait for a stage.
-    pub(super) fn object_being_read<T: Interface>(&self) -> Ref<T> {
+    pub(crate) fn object_being_read<T: Interface>(&self) -> Ref<T> {
         object_at(self.object_being_read.get().expect("an object of an interface is read"))
     }
 }

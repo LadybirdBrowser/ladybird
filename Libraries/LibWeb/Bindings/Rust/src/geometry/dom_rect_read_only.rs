@@ -9,6 +9,7 @@
 use core::cell::Cell;
 
 use libjs_rust::api::Trace;
+use libsnapshot_rust::Snapshot;
 
 pub(crate) use super::dictionaries::DOMRectInit;
 use super::{nan_safe_maximum, nan_safe_minimum};
@@ -24,15 +25,19 @@ pub(crate) enum AnyDOMRectReadOnly {
     DOMRect(Ref<super::dom_rect::DOMRect>),
 }
 
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 pub(crate) struct DOMRectReadOnly {
     #[gc(untraced)]
+    #[snapshot("x")]
     x: Cell<f64>,
     #[gc(untraced)]
+    #[snapshot("y")]
     y: Cell<f64>,
     #[gc(untraced)]
+    #[snapshot("width")]
     width: Cell<f64>,
     #[gc(untraced)]
+    #[snapshot("height")]
     height: Cell<f64>,
 }
 

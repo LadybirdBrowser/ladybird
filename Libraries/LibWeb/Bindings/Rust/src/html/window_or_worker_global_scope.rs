@@ -141,8 +141,8 @@ pub(crate) struct GlobalScopeObjects {
     caches: RecordedCell<Option<Ref<CacheStorage>>>,
     #[snapshot(made_again = "as one of the objects of the window")]
     indexed_db: RecordedCell<Option<Ref<IDBFactory>>>,
-    #[snapshot(refused = "the trustedTypes object of the window")]
-    trusted_types: RecordedCell<Option<Ref<TrustedTypePolicyFactory>>>,
+    #[snapshot(in_part = SavedWindow::trusted_types)]
+    pub(crate) trusted_types: RecordedCell<Option<Ref<TrustedTypePolicyFactory>>>,
     /// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator
     #[snapshot(in_parts)]
     pub(crate) navigator: RecordedCell<Option<Ref<Navigator>>>,

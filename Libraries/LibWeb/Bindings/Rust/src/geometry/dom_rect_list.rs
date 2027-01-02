@@ -7,14 +7,16 @@
 //! https://drafts.fxtf.org/geometry/#domrectlist
 
 use libjs_rust::api::{DeferGc, Trace};
+use libsnapshot_rust::Snapshot;
 
 use super::dom_rect::DOMRect;
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable};
 use crate::bindings::world::BrandedCallContext;
 
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 pub(crate) struct DOMRectList {
+    #[snapshot("rectangles")]
     rects: Vec<Ref<DOMRect>>,
 }
 

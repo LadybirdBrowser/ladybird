@@ -117,19 +117,21 @@ impl Subject {
         if let Some(node) = wrapped_cell(object).and_then(nodes::as_node) {
             return Some(Self::Node(node));
         }
-        let Some((node, attributes)) = node_shown_by(object) else {
-            let implementation = implementation_of(object)?;
-            if is_cpp_cell(implementation) {
-                return is_event_target(implementation).then_some(Self::EventTarget(implementation));
+        let implementation = implementation_of(object)?;
+        if let Some((node, attributes)) = node_shown_by(object) {
+            // NB: Script can have changed the getters of the page, but not those of the new realm.
+            let returns_it = |attribute: &&&str| {
+                let returned = object_of_attribute(page.vm, page.new_realm, node, attribute);
+                returned.and_then(implementation_of) == Some(implementation)
+            };
+            if let Some(attribute) = attributes.iter().find(returns_it) {
+                return Some(Self::AttributeOfNode(node, attribute));
             }
-            return interface_of(implementation).map(|_| Self::ObjectOfInterface(implementation));
-        };
-        // NB: Script can have changed the getters of the page, but not those of the new realm.
-        let returns_it = |attribute: &&&str| {
-            let returned = object_of_attribute(page.vm, page.new_realm, node, attribute);
-            returned.and_then(implementation_of) == implementation_of(object)
-        };
-        Some(Self::AttributeOfNode(node, attributes.iter().find(returns_it)?))
+        }
+        if is_cpp_cell(implementation) {
+            return is_event_target(implementation).then_some(Self::EventTarget(implementation));
+        }
+        interface_of(implementation).map(|_| Self::ObjectOfInterface(implementation))
     }
 
     /// What has to be in the file for the object.

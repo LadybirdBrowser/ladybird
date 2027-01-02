@@ -9,7 +9,9 @@
 //! NodeList, https://dom.spec.whatwg.org/#interface-nodelist
 
 use libjs_rust::api::{Trace, Vm};
+use libsnapshot_rust::Snapshot;
 use libweb_rust::dom::bindings::{self as dom_bindings, COLLECTION_OFFSET, Collection, CollectionCore};
+use libweb_rust::dom::collection::page_snapshot::SavedCollection;
 use libweb_rust::dom::direct_getters::{Field, FieldKind};
 use libweb_rust::dom::node_ref::NodeRef;
 
@@ -21,9 +23,10 @@ use crate::bindings::world::BrandedCallContext;
 use crate::dom::node::node_of;
 
 // https://dom.spec.whatwg.org/#interface-nodelist
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 #[repr(C)]
 pub(crate) struct NodeList {
+    #[snapshot("collection", with = SavedCollection)]
     collection: Collection,
 }
 

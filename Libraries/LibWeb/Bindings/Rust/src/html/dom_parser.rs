@@ -9,6 +9,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::Trace;
+use libsnapshot_rust::Snapshot;
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::document_loading::{XmlScriptingSupport, parse_xml_document};
 use libweb_rust::dom::node_class::NodeClassId;
@@ -55,7 +56,7 @@ impl DOMParserSupportedType {
 }
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#domparser
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 pub(crate) struct DOMParser {}
 
 impl Wrappable for DOMParser {}

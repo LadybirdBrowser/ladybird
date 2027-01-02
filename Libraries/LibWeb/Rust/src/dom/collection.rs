@@ -24,6 +24,8 @@
 //!
 //! The collections themselves are cells of the Rust bindings, which the caller keeps alive.
 
+pub mod page_snapshot;
+
 use core::cell::Cell;
 use core::cell::RefCell;
 use core::cell::UnsafeCell;
@@ -45,6 +47,7 @@ use libgc_api::Visitor;
 use libgc_api::WeakImpl;
 use libgc_api::member::store_member;
 use libgc_api::visitor::EdgeStores;
+use libsnapshot_rust::Snapshot;
 use libwebcommon_rust::infra::strings::split_on_ascii_whitespace;
 
 use super::child_index::element_children_stamp;
@@ -107,7 +110,7 @@ pub const COLLECTION_IS_STATIC: u8 = 1 << 2;
 
 /// Which nodes a collection's filter matches, of those its scope and type allow.
 #[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Snapshot)]
 pub enum CollectionFilter {
     /// All of them.
     All,

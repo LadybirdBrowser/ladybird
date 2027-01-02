@@ -11,9 +11,11 @@
 use core::ops::Deref;
 
 use ak::Utf16String;
+use libjs_rust::api::snapshot::SavedErrorData;
 use libjs_rust::api::{
     ErrorDataCell, Gc, Object, Realm, ThrowCompletionOr, Trace, Value, Vm, host_data_of, is_host_instance_of,
 };
+use libsnapshot_rust::Snapshot;
 use libweb_rust::dom::strings::units_equal_ascii;
 
 use super::quota_exceeded_error::QuotaExceededError;
@@ -25,14 +27,17 @@ use crate::bindings::{Exception, WebIdlResult};
 use crate::web_rtc::rtc_error::RTCError;
 
 // https://webidl.spec.whatwg.org/#idl-DOMException
-#[derive(Trace)]
+#[derive(Snapshot, Trace)]
 pub(crate) struct DOMException {
     // https://webidl.spec.whatwg.org/#domexception-name
     #[gc(untraced)]
+    #[snapshot("name")]
     name: Utf16String,
     // https://webidl.spec.whatwg.org/#domexception-message
     #[gc(untraced)]
+    #[snapshot("message")]
     message: Utf16String,
+    #[snapshot("[[ErrorData]]", with = SavedErrorData)]
     error_data: Gc<ErrorDataCell>,
 }
 

@@ -1,0 +1,139 @@
+<!doctype html>
+<html>
+    <head>
+        <meta charset="utf-8" />
+        <title>Small objects and collections</title>
+    </head>
+    <body>
+        <p id="first" class="one two">some text</p>
+        <div id="between"><p name="named">more <b>bold</b> text</p></div>
+        <i id="both"></i><i id="both"></i>
+        <script>
+            const HTML = "http://www.w3.org/1999/xhtml";
+            const outside = document.createElement("div");
+            outside.innerHTML = "<p></p><P></P>";
+            const collections = {
+                "getElementsByTagName(p)": document.getElementsByTagName("p"),
+                "getElementsByTagName(*)": between.getElementsByTagName("*"),
+                "getElementsByTagName(P) outside of the document": outside.getElementsByTagName("P"),
+                "getElementsByTagNameNS(*, *)": between.getElementsByTagNameNS("*", "*"),
+                "getElementsByTagNameNS(*, p)": document.getElementsByTagNameNS("*", "p"),
+                "getElementsByTagNameNS(HTML, *)": between.getElementsByTagNameNS(HTML, "*"),
+                "getElementsByTagNameNS(HTML, p)": document.getElementsByTagNameNS(HTML, "p"),
+                "getElementsByClassName(two one)": document.getElementsByClassName("two one"),
+                "getElementsByName(named)": document.getElementsByName("named"),
+                "window.both": both,
+                "querySelectorAll(p)": document.querySelectorAll("p"),
+                "querySelectorAll(none)": document.querySelectorAll("none"),
+            };
+            collections["window.both"].note = "of script";
+            const ofWrapper = between.children;
+
+            const range = document.createRange(),
+                inText = new Range(),
+                outsideRange = new Range();
+            range.selectNode(between);
+            inText.setStart(first.firstChild, 5);
+            inText.setEnd(first.firstChild, 9);
+            outsideRange.selectNodeContents(outside);
+            const isNotItalic = { acceptNode: node => (node.localName === "i" ? NodeFilter.FILTER_SKIP : 1) },
+                walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT, isNotItalic),
+                walkerOfTexts = document.createTreeWalker(between, NodeFilter.SHOW_TEXT);
+            walker.nextNode();
+
+            const thrown = (() => {
+                try {
+                    document.createElement("<");
+                } catch (error) {
+                    return error;
+                }
+            })();
+            const { message, stack } = thrown,
+                aborted = AbortSignal.abort();
+            const rectangle = new DOMRect(1, 2.5, -3, Infinity),
+                readOnly = DOMRectReadOnly.fromRect({ width: 7 }),
+                rectangles = first.getClientRects(),
+                { height } = rectangles[0];
+            const decoder = new TextDecoder("utf-8", { ignoreBOM: false, fatal: true }),
+                inStream = new TextDecoder("windows-1251"),
+                encoder = new TextEncoder(),
+                parser = new DOMParser(),
+                serializer = new XMLSerializer();
+            const decoded = decoder.decode(encoder.encode("\ufeffд"), { stream: true });
+            inStream.decode(new Uint8Array([0xe4]), { stream: true });
+            const policy = trustedTypes.createPolicy("loud", {
+                    createHTML: (text, end) => text.toUpperCase() + end,
+                    createScriptURL: () => null,
+                }),
+                byDefault = trustedTypes.createPolicy("default", {}),
+                trusted = policy.createHTML("<b>", "!"),
+                { emptyHTML } = trustedTypes;
+
+            const nodesOf = collection => [...collection].map(node => node.localName + (node.id && "#" + node.id));
+            function afterLoad() {
+                const result = {};
+                const added = document.createElement("p");
+                added.className = "TWO one two";
+                added.setAttribute("name", "named");
+                between.append(added);
+                outside.append(document.createElement("p"));
+                for (const [name, collection] of Object.entries(collections))
+                    result[name] = [collection.constructor.name, collection.length, nodesOf(collection).join()];
+                result["returned again"] = [
+                    document.getElementsByTagName("p") === collections["getElementsByTagName(p)"],
+                    between.getElementsByTagName("*") === collections["getElementsByTagName(*)"],
+                    both === collections["window.both"] && both.note,
+                    between.children === ofWrapper,
+                ];
+
+                result["ranges"] = [range, inText, outsideRange].map(range => [String(range), range.endOffset]);
+                between.before("new text");
+                first.firstChild.deleteData(0, 6);
+                between.querySelector("b").remove();
+                outside.firstChild.remove();
+                result["ranges after changes"] = [range, inText, outsideRange].map(range => [
+                    range.startContainer.nodeName,
+                    range.startOffset,
+                    range.endOffset,
+                ]);
+                const walked = [];
+                while (walker.nextNode()) walked.push(walker.currentNode.localName);
+                result["tree walkers"] = [walked.join(), walker.filter === isNotItalic, walkerOfTexts.nextNode().data];
+
+                result["exceptions"] = [
+                    thrown.name,
+                    thrown.code,
+                    thrown.message === message && thrown.stack === stack,
+                    aborted.reason.name,
+                    aborted.reason instanceof DOMException,
+                ];
+                rectangle.x++;
+                result["rectangles"] = [
+                    [rectangle.left, rectangle.top, rectangle.right, String(rectangle.bottom)],
+                    Object.keys(readOnly.toJSON()).length && readOnly.width,
+                    rectangles.length === 1 && rectangles[0] === rectangles.item(0) && rectangles[0].height === height,
+                ];
+                result["encodings"] = [
+                    decoded,
+                    decoder.decode(encoder.encode("\ufeffд")).length,
+                    decoder.decode(encoder.encode("\ufeffд")).length,
+                    decoder.fatal,
+                    inStream.encoding,
+                    inStream.decode(new Uint8Array([0xe4])),
+                ];
+                const parsed = parser.parseFromString("<a><b/></a>", "text/xml");
+                result["parser and serializer"] = serializer.serializeToString(parsed);
+                result["trusted types"] = [
+                    String(policy.createHTML("<i>", "?")),
+                    String(policy.createScriptURL("a")),
+                    policy.name,
+                    String(trusted),
+                    trustedTypes.isHTML(trusted),
+                    trustedTypes.emptyHTML === emptyHTML,
+                    trustedTypes.defaultPolicy === byDefault,
+                ];
+                return result;
+            }
+        </script>
+    </body>
+</html>

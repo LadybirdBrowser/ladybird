@@ -1043,7 +1043,7 @@ pub struct DocumentCore {
     /// The live ranges whose start node's node document is the document, see range.rs.
     /// https://dom.spec.whatwg.org/#concept-live-range
     #[gc(untraced = "the document holds its live ranges weakly")]
-    #[snapshot(refused = "a Range or a selection")]
+    #[snapshot(made_again = "by the ranges that script holds, and the range of a selection refuses the page")]
     live_ranges: WeakCoreListField,
     /// The NodeIterator objects whose root's node document is the document, see traversal.rs.
     /// https://dom.spec.whatwg.org/#nodeiterator

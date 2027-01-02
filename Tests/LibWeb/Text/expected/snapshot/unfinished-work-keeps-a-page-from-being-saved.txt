@@ -5,6 +5,8 @@ a worker: keeps the page from being saved
 a media element: keeps the page from being saved
 a view transition: keeps the page from being saved
 a rejected promise that script can still handle: keeps the page from being saved
+a selection: keeps the page from being saved
+a TextDecoder that may have got a part of a character: keeps the page from being saved
 a request for the position of the device: keeps the page from being saved
 a listener for deviceorientation events: keeps the page from being saved
 a listener for deviceorientationabsolute events: keeps the page from being saved

@@ -45,6 +45,22 @@ impl StreamingDecoder {
         self.ignore_bom
     }
 
+    /// https://encoding.spec.whatwg.org/#textdecoder-bom-seen-flag
+    pub fn bom_seen(&self) -> bool {
+        self.bom_seen
+    }
+
+    pub fn with_bom_seen(mut self, bom_seen: bool) -> Self {
+        self.bom_seen = bom_seen;
+        self
+    }
+
+    /// Whether the decoder keeps nothing of the input so far. Never true for an encoding whose ASCII characters are not
+    /// bytes, as its decoder does not say.
+    pub fn is_between_characters(&self) -> bool {
+        self.decoder.latin1_byte_compatible_up_to(&[]).is_some()
+    }
+
     /// Decode a non-final chunk by borrowing its bytes when it is entirely ASCII.
     /// On failure the decoder is unchanged and the caller must pass the chunk to `decode`.
     pub fn try_decode_chunk_as_ascii<'a>(&mut self, input: &'a [u8]) -> Option<&'a [u8]> {

@@ -53,6 +53,7 @@ mod primitives;
 pub mod weak;
 mod writer;
 
+pub use crate::runtime::error_data::SavedErrorData;
 pub use embedder::{Embedder, EmbedderWithPage, HiddenObjects, HostDefined, KindsInHostDefined};
 pub use fields::{PropertyValue, read_name, write_name};
 pub use kinds::{KindWithHead, header};
