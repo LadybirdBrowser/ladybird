@@ -252,8 +252,6 @@ public:
     [[nodiscard]] bool has_a_rendering_opportunity() const;
 
     Utf16String selected_text() const;
-    void paste(Utf16View);
-    void paste_from_clipboard(Vector<Clipboard::SystemClipboardItem>);
 
     Web::EventHandler& event_handler() { return m_event_handler; }
     Web::EventHandler const& event_handler() const { return m_event_handler; }

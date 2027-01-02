@@ -2092,27 +2092,6 @@ Utf16String LocalNavigable::selected_text() const
     return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_selected_text(document.ptr()));
 }
 
-void LocalNavigable::paste(Utf16View text)
-{
-    auto document = active_document();
-    if (!document)
-        return;
-
-    // The UI process hands off the text to paste: The system clipboard's text for chrome-initiated paste or the primary
-    // selection's text for middle-click paste. Run the paste action with that as the content to paste — so the paste
-    // clipboard event fires, and canceling suppresses the insertion (as for a paste initiated with keyboard shortcut).
-    // INTEROP: For middle-click paste, Gecko and Blink also fire the paste event — with the event's clipboard data
-    //          reading from the primary selection.
-    m_event_handler.perform_paste_action(nullptr, Utf16String::from_utf16(text));
-}
-
-void LocalNavigable::paste_from_clipboard(Vector<Clipboard::SystemClipboardItem> system_clipboard_data)
-{
-    // The UI process hands over the system clipboard's contents with its Paste command, keeping every supported
-    // clipboard representation — where a bare-text handover would keep only the text.
-    (void)m_event_handler.perform_paste_action(&system_clipboard_data);
-}
-
 // https://drafts.csswg.org/css-view-transitions-1/#snapshot-containing-block
 CSSPixelRect LocalNavigable::snapshot_containing_block()
 {

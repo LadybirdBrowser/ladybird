@@ -352,12 +352,8 @@ private:
     virtual void page_did_receive_reference_test_metadata(JsonValue) override;
     virtual void page_did_change_theme_color(Gfx::Color color) override;
     virtual void page_did_change_background_color(Gfx::Color color) override;
-    virtual void page_did_insert_clipboard_item(Web::Clipboard::SystemClipboardItem const&, StringView presentation_style, Optional<Web::HTML::CrossProcessId> writing_document_id) override;
-    virtual void page_did_request_clipboard_entries_for_paste(ClipboardRequest) override;
-    virtual void page_did_request_clipboard_entries(Web::HTML::CrossProcessId reading_document_id, ClipboardRequest) override;
     virtual void page_did_set_site_compatibility_data_for_testing(JsonValue const&) override;
     virtual void page_did_request_primary_paste() override;
-    virtual void page_did_complete_paste_action() override;
     virtual void page_did_change_input_method_context() override;
     virtual void page_did_update_primary_selection(Utf16String const&) override;
     virtual Audio::PlaybackGroupId audio_playback_group() override;

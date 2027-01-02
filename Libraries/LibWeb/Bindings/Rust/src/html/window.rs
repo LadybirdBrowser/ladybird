@@ -13,6 +13,7 @@ use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
 use core::sync::atomic::{AtomicBool, Ordering};
+use std::rc::Rc;
 
 use ak::{Utf16FlyString, Utf16String};
 use indexmap::IndexSet;
@@ -63,6 +64,7 @@ use crate::bindings::world::{on_main_thread, with_call_context};
 use crate::bindings::wrapper::main_world_wrapper;
 use crate::bindings::wrapper_world::WrapperWorld;
 use crate::bindings::{Exception, WebIdlResult};
+use crate::clipboard::clipboard::SystemClipboardItem;
 use crate::cookie_store::cookie_store::CookieStore;
 use crate::css::css::ScrollToOptions;
 use crate::css::css_style_properties::CSSStyleProperties;
@@ -145,8 +147,8 @@ pub(crate) struct Window {
     has_sticky_activation: Cell<bool>,
 
     // The system clipboard data that the paste event this window is dispatching pastes, if it pastes the clipboard.
-    #[gc(untraced)]
-    system_clipboard_data_being_pasted: Cell<*const c_void>,
+    #[gc(untraced = "it holds no GC cells")]
+    system_clipboard_data_being_pasted: RefCell<Option<Rc<[SystemClipboardItem]>>>,
 }
 
 pub(crate) type WindowRef = Gc<EmbedderCell<Window>>;
@@ -683,12 +685,15 @@ impl Window {
         self.has_sticky_activation.set(true);
     }
 
-    pub(crate) fn system_clipboard_data_being_pasted(&self) -> *const c_void {
-        self.system_clipboard_data_being_pasted.get()
+    pub(crate) fn system_clipboard_data_being_pasted(&self) -> Option<Rc<[SystemClipboardItem]>> {
+        self.system_clipboard_data_being_pasted.borrow().clone()
     }
 
-    /// Sets the data, a Vector<SystemClipboardItem> or null, and returns the previous data.
-    pub(crate) fn replace_system_clipboard_data_being_pasted(&self, data: *const c_void) -> *const c_void {
+    /// Sets the data, and returns the previous data.
+    pub(crate) fn replace_system_clipboard_data_being_pasted(
+        &self,
+        data: Option<Rc<[SystemClipboardItem]>>,
+    ) -> Option<Rc<[SystemClipboardItem]>> {
         self.system_clipboard_data_being_pasted.replace(data)
     }
 
@@ -786,7 +791,7 @@ pub extern "C" fn web_html_window_create(window: &LentCppCell<cpp_class::Window>
         last_activation_timestamp: Cell::new(f64::INFINITY),
         has_history_action_activation: Cell::new(false),
         has_sticky_activation: Cell::new(false),
-        system_clipboard_data_being_pasted: Cell::new(core::ptr::null()),
+        system_clipboard_data_being_pasted: RefCell::default(),
     });
     WINDOWS.with_borrow_mut(|windows| windows.add(vm, state));
     state

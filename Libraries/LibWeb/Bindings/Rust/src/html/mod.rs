@@ -209,6 +209,7 @@ pub(crate) mod script_fetch_options;
 pub(crate) mod script_interrupter;
 pub(crate) mod script_registry;
 pub(crate) mod scripts;
+pub(crate) mod selected_file;
 pub(crate) mod shared_resource_request;
 pub(crate) mod shared_responses;
 pub(crate) mod shared_worker;

@@ -22,6 +22,8 @@ extern "C" {
 FlatPtr web_dom_document_cookie_string(Document*);
 void web_dom_document_receive_set_cookie_string(Document*, FlatPtr set_cookie_string);
 GC::ForeignCell* web_dom_document_font_computer(Document*);
+// Called by Bindings/Rust/src/clipboard/clipboard.rs.
+bool web_clipboard_access_granted_by_embedder(Document*, bool write);
 
 FlatPtr web_dom_document_cookie_string(Document* document)
 {
@@ -36,6 +38,12 @@ void web_dom_document_receive_set_cookie_string(Document* document, FlatPtr set_
 GC::ForeignCell* web_dom_document_font_computer(Document* document)
 {
     return &document->font_computer();
+}
+
+bool web_clipboard_access_granted_by_embedder(Document* document, bool write)
+{
+    auto access = document->clipboard_access_granted_by_embedder();
+    return write ? access.write : access.read;
 }
 }
 

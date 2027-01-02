@@ -699,6 +699,15 @@ impl<T: Decode> Decode for Box<[T]> {
 #[derive(Debug)]
 pub struct File(pub OwnedDescriptor);
 
+impl File {
+    /// The rest of the file, from where it was read up to.
+    pub fn read_to_end(self) -> std::io::Result<Vec<u8>> {
+        let mut contents = Vec::new();
+        std::io::Read::read_to_end(&mut std::fs::File::from(self.0), &mut contents)?;
+        Ok(contents)
+    }
+}
+
 impl Encode for File {
     fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
         let fd = self.0.try_clone().map_err(EncodeError::Attachment)?;

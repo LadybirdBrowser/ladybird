@@ -893,14 +893,8 @@ public:
     virtual void page_did_change_theme_color(Gfx::Color) { }
     virtual void page_did_change_background_color(Gfx::Color) { }
 
-    virtual void page_did_insert_clipboard_item(Clipboard::SystemClipboardItem const&, [[maybe_unused]] StringView presentation_style, [[maybe_unused]] Optional<HTML::CrossProcessId> writing_document_id) { }
-    // NB: The data is missing if the page may not read the system clipboard.
-    using ClipboardRequest = GC::Ref<GC::Function<void(Optional<Vector<Clipboard::SystemClipboardItem>>)>>;
-    virtual void page_did_request_clipboard_entries_for_paste(ClipboardRequest) { }
-    virtual void page_did_request_clipboard_entries([[maybe_unused]] HTML::CrossProcessId reading_document_id, ClipboardRequest) { }
     virtual void page_did_set_site_compatibility_data_for_testing(JsonValue const&) { }
     virtual void page_did_request_primary_paste() { }
-    virtual void page_did_complete_paste_action() { }
     // The focused area changed, or the focused text control changed in a way that the platform input method must know.
     virtual void page_did_change_input_method_context() { }
     virtual void page_did_update_primary_selection(Utf16String const&) { }

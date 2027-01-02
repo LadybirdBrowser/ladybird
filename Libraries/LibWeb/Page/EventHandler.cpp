@@ -31,7 +31,6 @@
 #include <LibWeb/Page/PageState.h>
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/UIEvents/MouseEvent.h>
-#include <LibWebCommon/Clipboard/SystemClipboard.h>
 #include <LibWebCommon/UIEvents/MouseButton.h>
 
 namespace Web {
@@ -449,52 +448,8 @@ EventResult EventHandler::handle_pinch_event(CSSPixelPoint point, PinchEvent con
 }
 
 extern "C" {
-// Defined in Bindings/Rust/src/clipboard/clipboard_actions.rs.
-DOM::RustFFI::EventResult web_clipboard_perform_paste_action(GC::ForeignCell*, DOM::Document*, Vector<Clipboard::SystemClipboardItem>*, FlatPtr text);
 // Defined in Bindings/Rust/src/html/shared_resource_request.rs.
 void web_rust_lend_current_image_resource(HTML::HTMLImageElement&, void* context, void (*steps)(void*, URL::FFI::RustUrl const&, ReadonlyBytes mime_type));
-}
-
-// https://w3c.github.io/clipboard-apis/#paste-action
-EventResult EventHandler::perform_paste_action(Clipboard::PasteMode paste_mode)
-{
-    auto document = m_navigable->active_document();
-    if (!document || !document->is_fully_active())
-        return EventResult::Dropped;
-
-    // NB: The system clipboard lives in the UI process. So, retrieve its contents first — and run the rest of the paste
-    //     action once the contents arrive.
-    document->page().client().page_did_request_clipboard_entries_for_paste(GC::create_function(document->heap(), GC::captures(GC::Ref { *document }, paste_mode), [](auto& document, auto paste_mode, Optional<Vector<Clipboard::SystemClipboardItem>> maybe_system_clipboard_data) {
-        auto system_clipboard_data = maybe_system_clipboard_data.value_or({});
-        for (auto& item : system_clipboard_data)
-            Clipboard::apply_paste_mode(item, paste_mode);
-
-        if (auto navigable = document->navigable())
-            navigable->event_handler().perform_paste_action(&system_clipboard_data);
-    }));
-
-    return EventResult::Handled;
-}
-
-// https://w3c.github.io/clipboard-apis/#paste-action
-// This is the paste action from the point where the content to paste is in hand: the system clipboard's contents, which
-// async retrieval of them above or the UI process with its own Paste command hands over, or where that is null, the text
-// that the UI process pastes in their place through LocalNavigable::paste().
-EventResult EventHandler::perform_paste_action(Vector<Clipboard::SystemClipboardItem>* system_clipboard_data, Utf16String const& text)
-{
-    auto document = m_navigable->active_document();
-    if (!document || !document->is_fully_active())
-        return EventResult::Dropped;
-
-    auto result = from_rust(web_clipboard_perform_paste_action(&pointers(), document.ptr(), system_clipboard_data, text.raw_identity()));
-
-    // The trigger starting a paste can finish before the paste action does — so any input-method state pushed to the UI
-    // when the trigger finishes carries the state from before the paste. Notify the client here — where every paste
-    // completes — so it can push fresh state. This also covers a canceled paste event — since the page's paste handler
-    // may itself have edited the document.
-    document->page().client().page_did_complete_paste_action();
-
-    return result;
 }
 
 void EventHandler::handle_gamepad_connected(Gamepad::GamepadDescription const& description)
@@ -561,10 +516,6 @@ DOM::RustFFI::EventResult EventHandler::key_input_step(DOM::Node* node, DOM::Rus
     case Step::StopMiddleButtonScroll:
         handler.stop_middle_button_scroll();
         return DOM::RustFFI::EventResult::Handled;
-    case Step::Paste:
-        return to_rust(handler.perform_paste_action(Clipboard::PasteMode::AllMimeTypes));
-    case Step::PastePlainText:
-        return to_rust(handler.perform_paste_action(Clipboard::PasteMode::PlainTextOnly));
     case Step::DismissTextFragmentIndication:
         if (!DOM::RustFFI::rust_html_has_text_fragment_ranges(&document))
             return DOM::RustFFI::EventResult::Accepted;

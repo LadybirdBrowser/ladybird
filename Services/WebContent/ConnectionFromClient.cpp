@@ -2594,31 +2594,6 @@ void ConnectionFromClient::get_dictionary_lookup(Web::PageId page_id, Optional<W
     reply(page.has_value() ? page->page().dictionary_lookup(position) : Optional<WebView::DictionaryLookup> {});
 }
 
-static GC::Ptr<Web::HTML::LocalNavigable> focused_navigable_showing(Web::Page& page, Optional<Web::HTML::CrossProcessId> const& only_document)
-{
-    auto navigable = page.hosted_focused_navigable();
-    if (!navigable || !only_document.has_value())
-        return navigable;
-    auto document = navigable->active_document();
-    return document && document->optional_id() == only_document ? navigable : nullptr;
-}
-
-void ConnectionFromClient::paste(Web::PageId page_id, Utf16String text)
-{
-    if (auto page = this->page(page_id); page.has_value()) {
-        if (auto navigable = page->page().hosted_focused_navigable())
-            navigable->paste(text);
-    }
-}
-
-void ConnectionFromClient::paste_from_clipboard(Web::PageId page_id, Vector<Web::Clipboard::SystemClipboardItem> system_clipboard_data, Optional<Web::HTML::CrossProcessId> only_document)
-{
-    if (auto page = this->page(page_id); page.has_value()) {
-        if (auto navigable = focused_navigable_showing(page->page(), only_document))
-            navigable->paste_from_clipboard(move(system_clipboard_data));
-    }
-}
-
 void ConnectionFromClient::set_content_blocking_policy(Web::PageId page_id, bool enabled, Vector<String> disabled_sites)
 {
     if (auto page = this->page(page_id); page.has_value())

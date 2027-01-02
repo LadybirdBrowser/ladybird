@@ -222,6 +222,7 @@ mod ipc_types {
     use core::primitive::{u32 as Web_Gamepad_GamepadHandle, u64 as Web_PageId};
 
     use crate::bindings::interface::NavigatorCompatibilityMode as Web_NavigatorCompatibilityMode;
+    use crate::clipboard::system_clipboard::Item as Web_Clipboard_SystemClipboardItem;
     use crate::html::window::UserActivationConsumption as Web_HTML_UserActivationConsumption;
     use crate::internals::internals::SpellingMenuItem as Web_SpellingMenuActionForTesting;
     use crate::media_session::media_session::MediaSessionAction as Web_Bindings_MediaSessionAction;

@@ -21,6 +21,7 @@ use super::find_in_page::document_or_none;
 use super::state::PageStateRef;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::world::on_main_thread;
+use crate::clipboard::clipboard_actions::{self, ContentToPaste};
 use crate::dom::document::CppDocument;
 
 unsafe extern "C" {
@@ -53,6 +54,17 @@ pub(super) fn select_all(page: PageStateRef, only_document: Option<CrossProcessI
 pub(super) fn undo_or_redo(page: PageStateRef, only_document: Option<CrossProcessId>, action: HistoryAction) {
     if let Some(document) = focused_document(&page.page, only_document) {
         history::undo_or_redo(on_main_thread(Vm::of_this_thread()), document.cell(), action);
+    }
+}
+
+/// Runs the paste action with content from the UI process: The system clipboard's contents for chrome-initiated paste, or
+/// the primary selection's text for middle-click paste. So the paste clipboard event fires, and canceling suppresses the
+/// insertion (as for a paste initiated with keyboard shortcut).
+// INTEROP: For middle-click paste, Gecko and Blink also fire the paste event — with the event's clipboard data
+//          reading from the primary selection.
+pub(crate) fn paste(page: PageStateRef, only_document: Option<CrossProcessId>, content: ContentToPaste) {
+    if let Some(document) = focused_document(&page.page, only_document) {
+        clipboard_actions::paste(&document, content);
     }
 }
 
