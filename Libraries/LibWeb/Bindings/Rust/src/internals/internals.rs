@@ -22,6 +22,7 @@ use libcompositing_rust::scrolling::{
     AsyncScrollNodeKind, AsyncScrollNodeStableID, FirstWheelStepRouteForTesting, InputRoutingDecision,
 };
 use libcore_rust::process::terminate_immediately;
+use libhttp_rust::hsts::{ParsedHstsPolicy, parse_header};
 use libipc_rust::cpp_connection::CppConnection;
 use libipc_rust::wire::{AsyncMessage, Decode, Encode, EndpointMessage, SyncMessage, Utf8String};
 use libjs_rust::api::{
@@ -36,7 +37,7 @@ use libscreencapture_rust::ipc_types::{
     ScreenCapture_SourceEnd as SourceEnd, ScreenCapture_SurfaceKind as SurfaceKind,
     ScreenCapture_SyntheticSelection as SyntheticSelection,
 };
-use liburl_rust::url::ExcludeFragment;
+use liburl_rust::url::{ExcludeFragment, HostKind};
 use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
 use libweb_rust::dom::bindings::{self as dom_bindings, AccessibilityReport, MediaFlag};
 use libweb_rust::dom::node::NodeCell;
@@ -124,6 +125,7 @@ use crate::permissions_api::permission_status::PermissionState;
 use crate::permissions_api::permission_store::cached_origins_for_testing;
 use crate::permissions_api::permissions::{DeviceIsNamed, request_permission_to_use};
 use crate::service_worker::service_worker::ServiceWorker;
+use crate::storage_api::storage_area_mirror::StorageEndpointType;
 use crate::streams::readable_stream::ReadableStream;
 use crate::web_assembly::is_object_of_webassembly;
 use crate::web_rtc::rtc_encoded_audio_frame::{self, RTCEncodedAudioFrame};
@@ -347,7 +349,6 @@ unsafe extern "C" {
     fn web_internals_simulate_drop(window: *mut c_void, x: f64, y: f64);
     fn web_internals_set_accessibility_interested(window: *mut c_void);
     fn web_internals_set_listen_for_dom_mutations(window: *mut c_void);
-    fn web_internals_clear_storage_for_testing(window: *mut c_void, kind: usize);
     fn web_internals_delete_all_cookies(window: *mut c_void) -> *mut c_void;
     safe fn web_internals_set_http_memory_cache_enabled(enabled: bool) -> bool;
     fn web_internals_compiled_script_cache_contains(window: *mut c_void, url: usize) -> bool;
@@ -361,8 +362,6 @@ unsafe extern "C" {
     fn web_internals_set_content_blocking_enabled(window: *mut c_void, enabled: bool);
     fn web_internals_get_echo_server_port() -> u16;
     fn web_internals_get_https_echo_server_port() -> u16;
-    fn web_internals_set_hsts_policy(window: *mut c_void, domain: usize, max_age: u64, include_sub_domains: bool);
-    fn web_internals_ingest_hsts_header(window: *mut c_void, url: usize, header_value: usize);
     fn web_internals_is_known_hsts_host(window: *mut c_void, domain: usize) -> *mut c_void;
     fn web_internals_copy_context_menu_image(window: *mut c_void);
     safe fn web_internals_audio_capture_is_pending() -> bool;
@@ -786,6 +785,14 @@ fn utf8(text: &Utf16String) -> Utf8String {
 
 fn utf16(text: &Utf8String) -> Utf16String {
     Utf16String::from_wtf8(text.as_bytes()).expect("a Utf8String has valid bytes")
+}
+
+fn store_hsts_policy(cx: &BrandedCallContext<'_>, domain: Utf8String, policy: ParsedHstsPolicy) -> WebIdlResult<()> {
+    run_on_test_client(cx, |_| DidStoreHstsPolicyForTesting {
+        domain,
+        max_age: policy.max_age,
+        include_sub_domains: policy.include_sub_domains,
+    })
 }
 
 /// Posts the message of a test, made for the ID of the page, to the Browser.
@@ -3140,10 +3147,20 @@ impl Internals {
         Ok(())
     }
 
-    pub(crate) fn clear_storage_for_testing(&self, _: &BrandedCallContext<'_>, kind: Utf16String) -> WebIdlResult<()> {
-        // SAFETY: The window is live, and the kind is lent for the call.
-        unsafe { web_internals_clear_storage_for_testing(self.window.as_ptr(), kind.raw_identity()) };
-        Ok(())
+    pub(crate) fn clear_storage_for_testing(&self, cx: &BrandedCallContext<'_>, kind: Utf16String) -> WebIdlResult<()> {
+        let storage_endpoint = match kind.to_utf8().as_str() {
+            "local" => StorageEndpointType::LocalStorage,
+            "session" => StorageEndpointType::SessionStorage,
+            "media-device-id" => StorageEndpointType::MediaDeviceIdSalt,
+            _ => return Err(Exception::type_error("Unknown storage")),
+        };
+        // Synchronous, so the browser has relayed the change before the page reads again; the mirror applies it once this
+        // task yields, like any other change made elsewhere.
+        run_on_test_client(cx, |page_id| DidRequestClearStorageForTesting {
+            page_id,
+            storage_endpoint,
+            environment_id: self.window.relevant_settings_object().id().into(),
+        })
     }
 
     pub(crate) fn delete_all_cookies<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Promise<'w>> {
@@ -3254,35 +3271,46 @@ impl Internals {
 
     pub(crate) fn set_hsts_policy(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         domain: Utf16String,
         max_age: u64,
         include_sub_domains: bool,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window is live, and the domain is lent for the call.
-        unsafe {
-            web_internals_set_hsts_policy(
-                self.window.as_ptr(),
-                domain.raw_identity(),
+        // NB: Clamp to i64::MAX as the HSTS header parser does.
+        let max_age = Duration::from_seconds(i64::try_from(max_age).unwrap_or(i64::MAX));
+        store_hsts_policy(
+            cx,
+            utf8(&domain),
+            ParsedHstsPolicy {
                 max_age,
                 include_sub_domains,
-            );
-        };
-        Ok(())
+            },
+        )
     }
 
     pub(crate) fn ingest_hsts_header(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         url: UsvString,
         header_value: Utf16String,
     ) -> WebIdlResult<()> {
         let url = Utf16String::from(url);
-        // SAFETY: The window is live, and the strings are lent for the call.
-        unsafe {
-            web_internals_ingest_hsts_header(self.window.as_ptr(), url.raw_identity(), header_value.raw_identity());
+        let Some(url) = basic_parse(url.as_units(), BasicParseOptions::new()) else {
+            return Ok(());
         };
-        Ok(())
+
+        // https://www.rfc-editor.org/rfc/rfc6797#section-8.1
+        // If the substring matching the host production from the Request-URI (of the message to which the host responded)
+        // syntactically matches the IP-literal or IPv4address productions from Section 3.2.2 of [RFC3986], then the UA
+        // MUST NOT note this host as a Known HSTS Host.
+        let Some(host) = url.serialized_host().filter(|_| url.host_kind() == HostKind::Domain) else {
+            return Ok(());
+        };
+
+        let Some(policy) = parse_header(header_value.to_utf8().as_bytes()) else {
+            return Ok(());
+        };
+        store_hsts_policy(cx, host.into(), policy)
     }
 
     pub(crate) fn is_known_hsts_host<'w>(

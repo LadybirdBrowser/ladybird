@@ -240,6 +240,7 @@ mod ipc_types {
     };
     use crate::permissions_api::permission_status::PermissionState as Web_Permissions_EffectiveState;
     use crate::pointer_lock::PointerLockResponse as Web_PointerLockResponse;
+    use crate::storage_api::storage_area_mirror::StorageEndpointType as Web_StorageAPI_StorageEndpointType;
     use crate::web_authentication::ceremony::{
         AuthenticatorAttachment as Web_WebAuthentication_AuthenticatorAttachment,
         GetAssertionRequest as Web_WebAuthentication_GetAssertionRequest,
@@ -249,6 +250,7 @@ mod ipc_types {
     };
     use libcompositing_rust::ipc_types::Gfx_ShareableBitmap;
     use libgfx_rust::{Color as Gfx_Color, IntRect as Web_DevicePixelRect, IntSize as Gfx_IntSize};
+    use libipc_rust::wire::Utf8String as Web_HTML_EnvironmentId;
     use libscreencapture_rust::ipc_types::{
         ScreenCapture_BrowserPickerAnswerForTesting, ScreenCapture_DisplayCaptureOutcome,
         ScreenCapture_SelectionOptions, ScreenCapture_SourceEnd, ScreenCapture_SyntheticSelection,

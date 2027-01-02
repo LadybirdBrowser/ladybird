@@ -23,7 +23,6 @@
 #include <LibGC/Heap.h>
 #include <LibGfx/Cursor.h>
 #include <LibHTTP/Cache/Utilities.h>
-#include <LibHTTP/HSTS/ParsedHSTSPolicy.h>
 #include <LibMediaCodecs/Limits.h>
 #include <LibThreading/Thread.h>
 #include <LibURL/Parser.h>
@@ -646,17 +645,6 @@ void web_internals_set_listen_for_dom_mutations(HTML::Window& window)
     window.page().set_listen_for_dom_mutations(true);
 }
 
-void web_internals_clear_storage_for_testing(HTML::Window& window, FlatPtr raw_type)
-{
-    auto type = Utf16String::from_raw(raw_type);
-    auto storage_endpoint = StorageAPI::StorageEndpointType::LocalStorage;
-    if (type == "session"_utf16)
-        storage_endpoint = StorageAPI::StorageEndpointType::SessionStorage;
-    else if (type == "media-device-id"_utf16)
-        storage_endpoint = StorageAPI::StorageEndpointType::MediaDeviceIdSalt;
-    window.page().client().page_did_request_clear_storage_for_testing(storage_endpoint, window.associated_document().relevant_settings_object());
-}
-
 WebIDL::Promise* web_internals_delete_all_cookies(HTML::Window& window)
 {
     auto promise = WebIDL::create_promise_for(window);
@@ -783,36 +771,6 @@ u16 web_internals_get_echo_server_port()
 u16 web_internals_get_https_echo_server_port()
 {
     return s_https_echo_server_port;
-}
-
-void web_internals_set_hsts_policy(HTML::Window& window, FlatPtr domain, u64 max_age, bool include_sub_domains)
-{
-    // NB: Clamp to i64::max so AK::Duration::from_seconds cannot overflow, mirroring the HSTS header parser.
-    auto clamped_seconds = AK::min<u64>(max_age, NumericLimits<i64>::max());
-    window.page().client().page_did_store_hsts_policy_for_testing(Utf16String::from_raw(domain).to_utf8(), HTTP::HSTS::ParsedHSTSPolicy {
-                                                                                                               AK::Duration::from_seconds(static_cast<i64>(clamped_seconds)),
-                                                                                                               include_sub_domains,
-                                                                                                           });
-}
-
-void web_internals_ingest_hsts_header(HTML::Window& window, FlatPtr url, FlatPtr header_value)
-{
-    auto parsed_url = URL::Parser::basic_parse(Utf16String::from_raw(url));
-    if (!parsed_url.has_value())
-        return;
-
-    // https://www.rfc-editor.org/rfc/rfc6797#section-8.1
-    // If the substring matching the host production from the Request-URI (of the message to which the host responded)
-    // syntactically matches the IP-literal or IPv4address productions from Section 3.2.2 of [RFC3986], then the UA
-    // MUST NOT note this host as a Known HSTS Host.
-    if (!parsed_url->host().has_value() || !parsed_url->host()->is_domain())
-        return;
-
-    auto parsed_policy = HTTP::HSTS::parse_header(Utf16String::from_raw(header_value).to_utf8());
-    if (!parsed_policy.has_value())
-        return;
-
-    window.page().client().page_did_store_hsts_policy_for_testing(parsed_url->host()->get<String>(), parsed_policy.value());
 }
 
 WebIDL::Promise* web_internals_is_known_hsts_host(HTML::Window& window, FlatPtr domain)

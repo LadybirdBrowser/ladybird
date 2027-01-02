@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
 use ak::{Utf16String, Utf16StringUnits};
+use libipc_rust::wire::{Decode, Encode};
 
 use crate::storage_api::storage_key::StorageKey;
 
@@ -22,7 +23,7 @@ pub(crate) struct QuotaExceeded;
 /// https://storage.spec.whatwg.org/#storage-identifier
 ///
 /// The storage identifiers of the registered endpoints, as StorageAPI::StorageEndpointType numbers them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 #[repr(u8)]
 pub(crate) enum StorageEndpointType {
     Caches = 0,
@@ -30,6 +31,7 @@ pub(crate) enum StorageEndpointType {
     LocalStorage = 2,
     ServiceWorkerRegistrations = 3,
     SessionStorage = 4,
+    MediaDeviceIdSalt = 5,
 }
 
 /// Bytes a string contributes toward a storage bottle's quota: its UTF-8 length, with a lone surrogate counted as the
