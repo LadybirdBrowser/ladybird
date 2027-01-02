@@ -30,7 +30,6 @@ mod call_stub;
 mod entry;
 pub mod lowering_info;
 pub use arrays::MAX_INPUT_VALUES;
-pub use call::DIRECT_CALL_MAX_INPUTS;
 pub use call::DIRECT_CALL_TEMPS;
 
 /// Where a node finds an input that may be an immediate.

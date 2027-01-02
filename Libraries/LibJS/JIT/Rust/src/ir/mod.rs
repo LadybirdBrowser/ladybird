@@ -753,10 +753,8 @@ define_ops! {
         /// where its slow paths materialize them.
         ///
         /// The node's inputs are the callee, the `this` value and the arguments,
-        /// in registers or as constants (see `codegen::DIRECT_CALL_MAX_INPUTS`), or with
-        /// `stores_operands`, all of the instruction's operands (callee, `this`,
-        /// arguments) anywhere, which its code stores to their frame slots before
-        /// it reads them from there.
+        /// wherever the register allocator left them. With `stores_operands`,
+        /// the node stores them to their frame slots and reads them from there.
         /// The node's value is the call's result. Without inputs (for operands
         /// holding an arguments object the code never created), the node reads
         /// its operands from the frame and writes the result there, like a

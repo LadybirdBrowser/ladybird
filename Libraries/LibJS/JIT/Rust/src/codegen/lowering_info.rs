@@ -401,13 +401,13 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
             if node.inputs.is_empty() {
                 info
             } else {
-                // Native calls copy arguments to the frame one at a time, from wherever the allocator left them.
-                let (constraint, temps) = match node.op {
-                    Op::CallNative { .. } => (InputConstraint::Anywhere, 2),
-                    _ => (InputConstraint::RegisterOrConstant, DIRECT_CALL_TEMPS),
+                // Copy arguments to the frame one at a time, from wherever the allocator left them.
+                let temps = match node.op {
+                    Op::CallNative { .. } => 2,
+                    _ => DIRECT_CALL_TEMPS,
                 };
                 LoweringInfo {
-                    inputs: InputConstraints::all(constraint, node.inputs.len()),
+                    inputs: InputConstraints::all(InputConstraint::Anywhere, node.inputs.len()),
                     output: if node.repr.is_some() {
                         OutputConstraint::Return
                     } else {
