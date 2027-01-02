@@ -590,7 +590,7 @@ impl Location {
         match self {
             Location::Named { .. } => Locations::NAMED_SLOTS,
             Location::DirectGetter { immutable: true, .. } => Locations::NONE,
-            Location::DirectGetter { .. } => Locations::HOST_FIELDS,
+            Location::DirectGetter { .. } => Locations::RUNTIME_FIELDS,
             Location::GlobalBinding { .. } => Locations::GLOBAL_BINDINGS,
             Location::Binding { .. } => Locations::BINDINGS.union(Locations::GLOBAL_BINDINGS),
             Location::ElementCount {

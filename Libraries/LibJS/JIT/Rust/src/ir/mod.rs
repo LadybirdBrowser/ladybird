@@ -952,7 +952,7 @@ define_ops! {
         /// is checked, as an object value. Exits if the proxy is revoked.
         LoadProxyHandler,
         /// The target of the proxy at the `Repr::Pointer` input 0, whose shape
-        /// is checked, as an object value, which never changes.
+        /// is checked, as an object value. Exits if the proxy is revoked.
         LoadProxyTarget,
         /// The `[[DateValue]]` of the Date object at the `Repr::Pointer` input
         /// 0, the address of what a `CheckDate` or a branch on

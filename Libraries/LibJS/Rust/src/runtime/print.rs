@@ -573,10 +573,13 @@ fn print_proxy_object(
     seen_objects: &mut SeenObjects<'_>,
 ) -> io::Result<()> {
     print_type(print_context, "Proxy")?;
+    let Some((target, handler)) = proxy_object.target_and_handler() else {
+        return js_out(print_context, " (revoked)");
+    };
     js_out(print_context, "\n  target: ")?;
-    print_value(print_context, Value::from_object(proxy_object.target()), seen_objects)?;
+    print_value(print_context, Value::from_object(target), seen_objects)?;
     js_out(print_context, "\n  handler: ")?;
-    print_value(print_context, Value::from_object(proxy_object.handler()), seen_objects)
+    print_value(print_context, Value::from_object(handler), seen_objects)
 }
 
 fn print_string_property(

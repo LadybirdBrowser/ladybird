@@ -3411,11 +3411,9 @@ pub struct RuntimeLayout {
     /// The class (pointer) of `ProxyObject`s, which has no subclasses.
     pub proxy_object_class: u64,
     /// `ProxyObject::target` and `ProxyObject::handler` (compressed cell
-    /// pointers), which never change.
+    /// pointers), both null once revoked.
     pub proxy_target: u32,
     pub proxy_handler: u32,
-    /// `ProxyObject::is_revoked` (bool).
-    pub proxy_is_revoked: u32,
     /// The class (pointer) of `Date`s, which has no subclasses.
     pub date_class: u64,
     /// `Date::date_value` (f64): `[[DateValue]]`.

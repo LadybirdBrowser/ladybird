@@ -68,7 +68,8 @@ use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::promise::{FastPathCaller, as_promise, try_promise_resolve};
 use crate::runtime::promise_prototype::{try_catch, try_finally, try_then};
 use crate::runtime::property_key::PropertyKey;
-use crate::runtime::proxy_constructor::{ProxyConstructor, proxy_create};
+use crate::runtime::proxy_constructor::ProxyConstructor;
+use crate::runtime::proxy_object::ProxyObject;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::regexp_constructor::RegExpConstructor;
@@ -1212,7 +1213,9 @@ extern "C" fn new_proxy(vm: &Vm, _constructor: u64, target: u64, handler: u64) -
     if !target.is_object() || !handler.is_object() {
         return ValueResult::DECLINED;
     }
-    ValueResult(Value::from_object(proxy_create(vm, target, handler).must().upcast::<Object>()).0)
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    let proxy = ProxyObject::create(vm, realm, target.as_object(), handler.as_object());
+    ValueResult(Value::from_object(proxy).0)
 }
 
 /// `new Date()` and `new Date(number)` of the Date constructor `constructor`, which runs in its realm and is its own

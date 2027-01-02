@@ -514,6 +514,25 @@ class StateTests(unittest.TestCase):
             "proxy[0][0] === target && proxy[0][1] === '0' && error instanceof TypeError",
         )
 
+    def test_revoked_proxies(self):
+        self.check_after_load(
+            """
+            const object = Proxy.revocable({}, {});
+            const callable = Proxy.revocable(Math.max, {});
+            const constructor = Proxy.revocable(Object, {});
+            const handler = { apply: () => 42, construct: () => ({ value: 1 }) };
+            const outer = new Proxy(callable.proxy, handler);
+            const outerConstructor = new Proxy(constructor.proxy, handler);
+            object.revoke();
+            callable.revoke();
+            constructor.revoke();
+            """,
+            "typeof object.proxy === 'object' && object.revoke() === undefined",
+            "typeof callable.proxy === 'function' && outer() === 42",
+            "(() => { try { new outer(); } catch (error) { return error instanceof TypeError; } })()",
+            "new outerConstructor().value === 1",
+        )
+
     def test_many_proxies_in_each_other(self):
         self.check(
             "var proxy = { own: 1 }; for (let i = 0; i < 10_000; ++i) proxy = new Proxy(proxy, {});",

@@ -58,3 +58,56 @@ describe("normal behavior", () => {
         expect(revocable.revoke()).toBeUndefined();
     });
 });
+
+test("revoked proxies release both slots and revokers release the proxy", () => {
+    const proxies = [];
+    const revokers = [];
+    const refs = [];
+    for (let i = 0; i < 50; ++i) {
+        const target = {};
+        const handler = {};
+        const { proxy, revoke } = Proxy.revocable(target, handler);
+        const other = Proxy.revocable({}, {});
+        revoke();
+        other.revoke();
+        proxies.push(proxy);
+        revokers.push(other.revoke);
+        refs.push([new WeakRef(target), new WeakRef(handler), new WeakRef(other.proxy)]);
+    }
+
+    clearKeptObjects();
+    gc();
+    // NB: Conservative stack scanning can keep some objects alive.
+    expect(refs.some(group => group.every(ref => ref.deref() === undefined))).toBeTrue();
+    expect(() => proxies[0].x).toThrow(TypeError);
+    expect(revokers[0]()).toBeUndefined();
+});
+
+test("revocation preserves callability and constructibility", () => {
+    for (const target of [function () {}, () => 0]) {
+        const { proxy, revoke } = Proxy.revocable(target, {});
+        revoke();
+        const outer = new Proxy(proxy, {
+            apply: () => 42,
+            construct: () => ({ value: 1 }),
+        });
+        expect(outer()).toBe(42);
+        if (target.prototype) expect(new outer().value).toBe(1);
+        else expect(() => new outer()).toThrow(TypeError);
+        expect(() => proxy()).toThrow(TypeError);
+    }
+});
+
+test("revocation during a trap lookup does not cancel the original operation", () => {
+    const { proxy, revoke } = Proxy.revocable(
+        { x: 42 },
+        {
+            get get() {
+                revoke();
+                gc();
+            },
+        }
+    );
+    expect(proxy.x).toBe(42);
+    expect(() => proxy.x).toThrow(TypeError);
+});

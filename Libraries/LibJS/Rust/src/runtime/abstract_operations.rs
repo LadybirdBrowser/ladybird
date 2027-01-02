@@ -463,11 +463,9 @@ pub fn get_function_realm(vm: &Vm, function: Gc<FunctionObject>) -> ThrowComplet
 
     // 3. If obj is a Proxy exotic object, then
     if let Some(proxy) = function.upcast::<Object>().downcast::<ProxyObject>() {
-        // a. a. Perform ? ValidateNonRevokedProxy(obj).
-        proxy.validate_non_revoked_proxy(vm)?;
-
-        // b. Let proxyTarget be obj.[[ProxyTarget]].
-        let proxy_target = proxy.target();
+        // a. Perform ? ValidateNonRevokedProxy(func).
+        // b. Let proxyTarget be func.[[ProxyTarget]].
+        let (proxy_target, _) = proxy.validate_non_revoked_proxy(vm)?;
 
         // c. Assert: proxyTarget is a function object.
         assert!(proxy_target.is_function());
