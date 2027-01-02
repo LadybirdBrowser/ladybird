@@ -8,6 +8,7 @@
 //! https://w3c.github.io/webrtc-encoded-transform/
 
 pub(crate) mod agent;
+mod encoded_streams;
 mod frame_source_log;
 mod helper_connection;
 pub(crate) mod key_frame_request_event;

@@ -33,7 +33,7 @@ STORAGE_IDENTIFIERS = (
 )
 
 # The serializable interfaces whose objects no storage record holds, so they have no storage identifier.
-IPC_ONLY_INTERFACES = ("Memory", "RTCEncodedAudioFrame", "VideoFrame")
+IPC_ONLY_INTERFACES = ("Memory", "RTCEncodedAudioFrame", "RTCEncodedVideoFrame", "VideoFrame")
 
 
 def write_rust_serializable_dispatch(out: TextIO, interfaces: List[Interface], values: Dict[str, int]) -> None:

@@ -19,6 +19,7 @@ extern "C" {
 MediaCapture::MediaStreamTrack* web_rust_rtc_rtp_receiver_track(RTCRtpReceiver const*);
 bool web_rust_rtc_rtp_receiver_has_transform(RTCRtpReceiver const*);
 RTCRtpScriptTransform* web_rust_rtc_rtp_receiver_script_transform(RTCRtpReceiver const*);
+EncodedStreams* web_rust_rtc_rtp_receiver_encoded_streams(RTCRtpReceiver const*);
 MediaCapture::EncodedVideoSource* web_rust_rtc_rtp_receiver_encoded_video_source(RTCRtpReceiver const*);
 void web_rust_rtc_rtp_receiver_set_encoded_video_source(RTCRtpReceiver*, MediaCapture::EncodedVideoSource*);
 IncomingAudioReceiver* web_rust_rtc_rtp_receiver_incoming_audio(RTCRtpReceiver const*);
@@ -44,6 +45,15 @@ bool RTCRtpReceiver::has_transform() const
 GC::Ptr<RTCRtpScriptTransform> RTCRtpReceiver::script_transform() const
 {
     return web_rust_rtc_rtp_receiver_script_transform(this);
+}
+
+Optional<FrameTransform> RTCRtpReceiver::frame_transform() const
+{
+    if (GC::Ptr script_transform = this->script_transform())
+        return FrameTransform { *script_transform };
+    if (auto* streams = web_rust_rtc_rtp_receiver_encoded_streams(this))
+        return FrameTransform { NonnullRefPtr { *streams } };
+    return {};
 }
 
 RefPtr<MediaCapture::EncodedVideoSource> RTCRtpReceiver::encoded_video_source() const
@@ -85,7 +95,7 @@ void web_rtc_rtp_receiver_release_incoming_audio(IncomingAudioReceiver* incoming
 void web_rtc_rtp_receiver_transform_changed(RTCRtpReceiver* receiver)
 {
     if (auto incoming_audio = receiver->incoming_audio())
-        incoming_audio->set_route_for_transform(receiver->has_transform(), receiver->script_transform());
+        incoming_audio->set_route_for_transform(receiver->has_transform(), receiver->frame_transform());
 }
 
 }

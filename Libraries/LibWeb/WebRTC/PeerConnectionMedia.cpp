@@ -122,7 +122,7 @@ void PeerConnectionMedia::close()
     m_sender_video_codecs.clear();
     stop_routing_all_incoming_audio();
     m_received_video.clear();
-    m_script_transforms_writing_to_receiver.clear();
+    m_transforms_writing_to_receiver.clear();
 }
 
 GC::Ptr<RTCRtpSender> PeerConnectionMedia::find_sender(u64 sender_id) const
@@ -189,13 +189,13 @@ void PeerConnectionMedia::on_sender_track_ready(u64 sender_id, u32 ssrc)
 void PeerConnectionMedia::on_sender_transform_changed(RTCRtpSender& sender)
 {
     update_route_of_outgoing_audio(sender);
-    auto script_transform = sender.script_transform();
-    if (!script_transform)
+    auto transform = sender.frame_transform();
+    if (!transform.has_value())
         return;
     auto sender_id = sender.sender_id();
-    if (script_transform->has_frame_written_callback())
+    if (transform->has_frame_written_callback())
         return;
-    script_transform->set_on_frame_written([self = GC::Weak { *this }, sender_id](EncodedFrame frame) {
+    transform->set_on_frame_written([self = GC::Weak { *this }, sender_id](EncodedFrame frame) {
         if (self)
             self->on_outgoing_encrypted_video_frame(sender_id, move(frame));
     });
@@ -363,8 +363,8 @@ void PeerConnectionMedia::send_outgoing_video_frame(u64 sender_id, MediaCapture:
 
     // https://w3c.github.io/webrtc-encoded-transform/#stream-processing
     // The frame goes through the sender's transform, if it has one, and what the transform writes is what is sent.
-    if (auto script_transform = sender->script_transform()) {
-        script_transform->enqueue_encoded_frame(move(encoded_frame));
+    if (auto transform = sender->frame_transform(); transform.has_value()) {
+        transform->enqueue_encoded_frame(move(encoded_frame));
         return;
     }
     // FIXME: An SFrame transform should encrypt the frame, rather than keep it from being sent.
@@ -477,7 +477,7 @@ void PeerConnectionMedia::start_outgoing_audio_for_sender(GC::Ref<RTCRtpSender> 
 void PeerConnectionMedia::update_route_of_outgoing_audio(RTCRtpSender& sender)
 {
     if (auto pipeline = m_outgoing_audio_pipelines.get(sender.sender_id()); pipeline.has_value())
-        pipeline.value()->sender->set_route_for_transform(sender.has_transform(), sender.script_transform());
+        pipeline.value()->sender->set_route_for_transform(sender.has_transform(), sender.frame_transform());
 }
 
 void PeerConnectionMedia::start_receiving(u64 receiver_id, GC::Ref<RTCRtpReceiver> receiver)
@@ -506,7 +506,7 @@ GC::Ptr<RTCRtpReceiver> PeerConnectionMedia::stop_receiving(u64 receiver_id)
 {
     m_received_video.remove(receiver_id);
     m_receivers_with_undeliverable_video.remove(receiver_id);
-    m_script_transforms_writing_to_receiver.remove(receiver_id);
+    m_transforms_writing_to_receiver.remove(receiver_id);
     stop_routing_incoming_audio(m_pc_id, receiver_id);
 
     auto receiver = m_receivers_by_id.take(receiver_id);
@@ -535,9 +535,9 @@ void PeerConnectionMedia::on_encoded_video_frame_received(u64 receiver_id, u32 s
         return;
 
     auto codec_id = video_codec_from_name(codec);
-    auto script_transform = (*receiver)->script_transform();
+    auto transform = (*receiver)->frame_transform();
     // FIXME: Pass video through SFrame transforms too.
-    if (!codec_id.has_value() || (!script_transform && (*receiver)->has_transform())) {
+    if (!codec_id.has_value() || (!transform.has_value() && (*receiver)->has_transform())) {
         if (m_receivers_with_undeliverable_video.set(receiver_id) == HashSetResult::InsertedNewEntry)
             dbgln("PeerConnectionMedia: Unable to deliver {} video of receiver {}{}", codec, receiver_id, codec_id.has_value() ? ", which has an SFrame transform"sv : ""sv);
         return;
@@ -557,21 +557,21 @@ void PeerConnectionMedia::on_encoded_video_frame_received(u64 receiver_id, u32 s
             .receiver_id = receiver_id,
         },
     };
-    if (!script_transform) {
+    if (!transform.has_value()) {
         deliver_received_video_frame(receiver_id, move(frame));
         return;
     }
 
-    deliver_received_video_written_by(*script_transform, receiver_id);
-    script_transform->enqueue_encoded_frame(move(frame));
+    deliver_received_video_written_by(*transform, receiver_id);
+    transform->enqueue_encoded_frame(move(frame));
 }
 
-void PeerConnectionMedia::deliver_received_video_written_by(RTCRtpScriptTransform& script_transform, u64 receiver_id)
+void PeerConnectionMedia::deliver_received_video_written_by(FrameTransform& transform, u64 receiver_id)
 {
-    if (auto writing = m_script_transforms_writing_to_receiver.get(receiver_id); script_transform.has_frame_written_callback() && writing.has_value() && writing->ptr().ptr() == &script_transform)
+    if (transform.has_frame_written_callback() && m_transforms_writing_to_receiver.get(receiver_id) == transform.transform_id())
         return;
-    m_script_transforms_writing_to_receiver.set(receiver_id, script_transform);
-    script_transform.set_on_frame_written([self = GC::Weak { *this }, receiver_id](EncodedFrame frame) {
+    m_transforms_writing_to_receiver.set(receiver_id, transform.transform_id());
+    transform.set_on_frame_written([self = GC::Weak { *this }, receiver_id](EncodedFrame frame) {
         if (self && frame.video.has_value() && frame.video->receiver_id == receiver_id)
             self->deliver_received_video_frame(receiver_id, move(frame));
     });

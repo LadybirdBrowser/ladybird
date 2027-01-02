@@ -18,6 +18,17 @@ partial interface RTCRtpSender {
     [FIXME] readonly attribute RTCDTMFSender? dtmf;
 };
 
+// Chromium's nonstandard createEncodedStreams() predates RTCRtpScriptTransform.
+// LiveKit and Jitsi Meet use it for end-to-end encryption when they identify us as Chromium.
+partial interface RTCRtpSender {
+    RTCInsertableStreams createEncodedStreams();
+};
+
+dictionary RTCInsertableStreams {
+    ReadableStream readable;
+    WritableStream writable;
+};
+
 dictionary RTCRtpParameters {
     required sequence<RTCRtpHeaderExtensionParameters> headerExtensions;
     required RTCRtcpParameters rtcp;

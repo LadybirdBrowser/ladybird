@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+// Scramble outgoing frames and restore them on receipt, handling audio in the window and video in a worker.
+asyncTest(async done => {
+    internals.setAutoplayPolicy("allow-audio-and-video");
+
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 36;
+    const canvasContext = canvas.getContext("2d");
+    const fill = color => {
+        canvasContext.fillStyle = color;
+        canvasContext.fillRect(0, 0, canvas.width, canvas.height);
+    };
+    const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    const shows = (video, [red, green, blue]) => new Promise((resolve, reject) => {
+        const deadline = performance.now() + 15000;
+        const check = () => {
+            if (video.videoWidth > 0) {
+                probe.drawImage(video, 0, 0, 1, 1);
+                const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
+                if (Math.abs(r - red) < 60 && Math.abs(g - green) < 60 && Math.abs(b - blue) < 60)
+                    return resolve();
+            }
+            if (performance.now() > deadline)
+                return reject(new Error(`the video never showed rgb(${red}, ${green}, ${blue})`));
+            setTimeout(check, 20);
+        };
+        check();
+    });
+    const within = (promise, what) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error(what)), 15000))]);
+
+    // Leave the frame type intact.
+    const scramble = frame => {
+        const data = new Uint8Array(frame.data);
+        for (let i = 10; i < data.length; ++i)
+            data[i] ^= 0x5a;
+        frame.data = data.buffer;
+        return frame;
+    };
+    const workerSource = `
+        const counts = {};
+        onmessage = ({ data: { side, readable, writable } }) => {
+            counts[side] = 0;
+            readable.pipeThrough(new TransformStream({
+                transform(frame, controller) {
+                    const data = new Uint8Array(frame.data);
+                    for (let i = 10; i < data.length; ++i)
+                        data[i] ^= 0x5a;
+                    frame.data = data.buffer;
+                    controller.enqueue(frame);
+                    if (++counts[side] === 3)
+                        postMessage({ side, isVideoFrame: frame instanceof RTCEncodedVideoFrame, type: frame.type });
+                },
+            })).pipeTo(writable);
+        };
+    `;
+
+    const connections = [];
+    let worker = null;
+    let video = null;
+    let redraw = null;
+    let oscillator = null;
+    try {
+        // Use numeric host candidates so this loopback test does not depend on mDNS multicast.
+        await internals.setPermission("microphone", "granted");
+        internals.grantTransientActivation();
+        const audioContext = new AudioContext();
+        oscillator = audioContext.createOscillator();
+        const destination = audioContext.createMediaStreamDestination();
+        oscillator.connect(destination);
+        oscillator.start();
+
+        const a = new RTCPeerConnection({ encodedInsertableStreams: true });
+        const b = new RTCPeerConnection({ encodedInsertableStreams: true });
+        connections.push(a, b);
+        a.onicecandidate = event => event.candidate && b.addIceCandidate(event.candidate).catch(() => {});
+        b.onicecandidate = event => event.candidate && a.addIceCandidate(event.candidate).catch(() => {});
+
+        worker = new Worker(URL.createObjectURL(new Blob([workerSource], { type: "text/javascript" })));
+        const reports = {};
+        const videoReported = new Promise(resolve => worker.onmessage = event => {
+            reports[event.data.side] = event.data;
+            if (reports.sent && reports.received)
+                resolve();
+        });
+        const toWorker = (side, endpoint) => {
+            const { readable, writable } = endpoint.createEncodedStreams();
+            worker.postMessage({ side, readable, writable }, [readable, writable]);
+        };
+
+        const audioCounts = { sent: 0, received: 0 };
+        const inWindow = (side, endpoint) => {
+            const { readable, writable } = endpoint.createEncodedStreams();
+            readable.pipeThrough(new TransformStream({
+                transform(frame, controller) {
+                    ++audioCounts[side];
+                    controller.enqueue(scramble(frame));
+                },
+            })).pipeTo(writable);
+        };
+
+        const tracks = {};
+        const bothTracks = new Promise(resolve => b.ontrack = event => {
+            if (event.track.kind === "video")
+                toWorker("received", event.receiver);
+            else
+                inWindow("received", event.receiver);
+            tracks[event.track.kind] = event.track;
+            if (tracks.audio && tracks.video)
+                resolve();
+        });
+        const audioSender = a.addTrack(destination.stream.getAudioTracks()[0], destination.stream);
+        inWindow("sent", audioSender);
+        const videoStream = canvas.captureStream();
+        const videoSender = a.addTrack(videoStream.getVideoTracks()[0], videoStream);
+        toWorker("sent", videoSender);
+
+        try {
+            videoSender.createEncodedStreams();
+            println("FAIL: a second createEncodedStreams() didn't throw");
+        } catch (error) {
+            println(`a second createEncodedStreams(): ${error.name}`);
+        }
+
+        fill("rgb(255, 0, 0)");
+        await a.setLocalDescription(await a.createOffer());
+        await b.setRemoteDescription(a.localDescription);
+        await b.setLocalDescription(await b.createAnswer());
+        await a.setRemoteDescription(b.localDescription);
+        await within(bothTracks, "no audio and video track events");
+
+        video = document.createElement("video");
+        document.body.append(video);
+        video.srcObject = new MediaStream([tracks.video]);
+        await within(video.play(), "the video didn't start playing");
+        await shows(video, [255, 0, 0]);
+        println("the other end shows the canvas");
+        redraw = setInterval(() => fill("rgb(0, 0, 255)"), 50);
+        await within(videoReported, "the worker didn't see three video frames each way");
+        println(`video frames in the worker are RTCEncodedVideoFrames: ${reports.sent.isVideoFrame && reports.received.isVideoFrame}`);
+        await shows(video, [0, 0, 255]);
+        println("the other end shows what was drawn since");
+
+        const deadline = performance.now() + 5000;
+        while ((audioCounts.sent < 5 || audioCounts.received < 5) && performance.now() < deadline)
+            await new Promise(resolve => setTimeout(resolve, 50));
+        println(`audio frames passed through the window both ways: ${audioCounts.sent >= 5 && audioCounts.received >= 5}`);
+    } catch (error) {
+        println(`FAIL: ${error.name}: ${error.message}`);
+    } finally {
+        clearInterval(redraw);
+        oscillator?.stop();
+        if (video)
+            video.srcObject = null;
+        worker?.terminate();
+        for (const connection of connections)
+            connection.close();
+        done();
+    }
+});
+</script>

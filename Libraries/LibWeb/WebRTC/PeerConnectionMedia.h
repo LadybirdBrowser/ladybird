@@ -82,10 +82,10 @@ private:
     };
     HashMap<u64, ReceivedVideo> m_received_video;
     HashTable<u64> m_receivers_with_undeliverable_video;
-    // The transform whose written frames go to each receiver ID. A receiver can be given another source under another
-    // ID while its transform keeps going, and the transform's frames then go to that one.
-    HashMap<u64, GC::Weak<RTCRtpScriptTransform>> m_script_transforms_writing_to_receiver;
-    void deliver_received_video_written_by(RTCRtpScriptTransform&, u64 receiver_id);
+    // Map receiver IDs to transform IDs. A transform can outlive a source change and must then
+    // deliver frames to the new receiver ID.
+    HashMap<u64, u64> m_transforms_writing_to_receiver;
+    void deliver_received_video_written_by(FrameTransform&, u64 receiver_id);
     void deliver_received_video_frame(u64 receiver_id, EncodedFrame);
 
     struct OutgoingAudioPipeline {

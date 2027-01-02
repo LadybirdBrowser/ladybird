@@ -13,6 +13,7 @@ use libjs_rust::api::{
 
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::realm_data::is_of_another_world;
+use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredValue;
 use crate::bindings::{Exception, WebIdlResult};
@@ -77,6 +78,74 @@ impl RTCEncodedFrameMetadata {
             source.sender_capture_time_offset.as_ref(),
         );
         override_present_field(&mut self.mime_type, source.mime_type.as_ref());
+    }
+}
+
+pub(crate) fn write_optional<'a, 'memory, T: Copy>(
+    serialized: &mut SerializationWriter<'a, 'memory>,
+    value: Option<T>,
+    write: impl FnOnce(&mut SerializationWriter<'a, 'memory>, T),
+) {
+    serialized.write_bool(value.is_some());
+    if let Some(value) = value {
+        write(serialized, value);
+    }
+}
+
+pub(crate) fn read_optional<'a, 'vm, 'memory, T>(
+    serialized: &mut SerializationReader<'a, 'vm, 'memory>,
+    read: impl FnOnce(&mut SerializationReader<'a, 'vm, 'memory>) -> WebIdlResult<T>,
+) -> WebIdlResult<Option<T>> {
+    if serialized.read_bool()? {
+        Ok(Some(read(serialized)?))
+    } else {
+        Ok(None)
+    }
+}
+
+impl RTCEncodedFrameMetadata {
+    pub(crate) fn serialize(&self, serialized: &mut SerializationWriter) {
+        write_optional(serialized, self.synchronization_source, SerializationWriter::write_u32);
+        write_optional(serialized, self.payload_type, SerializationWriter::write_u8);
+        serialized.write_bool(self.contributing_sources.is_some());
+        if let Some(sources) = &self.contributing_sources {
+            serialized.write_u64(sources.len() as u64);
+            for source in sources {
+                serialized.write_u32(*source);
+            }
+        }
+        write_optional(serialized, self.rtp_timestamp, SerializationWriter::write_u32);
+        write_optional(serialized, self.receive_time, SerializationWriter::write_f64);
+        write_optional(serialized, self.capture_time, SerializationWriter::write_f64);
+        write_optional(
+            serialized,
+            self.sender_capture_time_offset,
+            SerializationWriter::write_f64,
+        );
+        serialized.write_bool(self.mime_type.is_some());
+        if let Some(mime_type) = &self.mime_type {
+            serialized.write_utf16_string(mime_type);
+        }
+    }
+
+    pub(crate) fn deserialize(serialized: &mut SerializationReader) -> WebIdlResult<Self> {
+        Ok(Self {
+            synchronization_source: read_optional(serialized, SerializationReader::read_u32)?,
+            payload_type: read_optional(serialized, SerializationReader::read_u8)?,
+            contributing_sources: read_optional(serialized, |serialized| {
+                let count = serialized.read_u64()?;
+                let mut sources = Vec::new();
+                for _ in 0..count {
+                    sources.push(serialized.read_u32()?);
+                }
+                Ok(sources)
+            })?,
+            rtp_timestamp: read_optional(serialized, SerializationReader::read_u32)?,
+            receive_time: read_optional(serialized, SerializationReader::read_f64)?,
+            capture_time: read_optional(serialized, SerializationReader::read_f64)?,
+            sender_capture_time_offset: read_optional(serialized, SerializationReader::read_f64)?,
+            mime_type: read_optional(serialized, SerializationReader::read_utf16_string)?,
+        })
     }
 }
 
@@ -224,6 +293,115 @@ impl RTCEncodedVideoFrame {
 
     pub(crate) fn get_metadata(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<RTCEncodedVideoFrameMetadata> {
         Ok(self.metadata.clone())
+    }
+}
+
+fn write_u64_list(serialized: &mut SerializationWriter, list: &[u64]) {
+    serialized.write_u64(list.len() as u64);
+    for value in list {
+        serialized.write_u64(*value);
+    }
+}
+
+fn read_u64_list(serialized: &mut SerializationReader) -> WebIdlResult<Vec<u64>> {
+    let count = serialized.read_u64()?;
+    let mut list = Vec::new();
+    for _ in 0..count {
+        list.push(serialized.read_u64()?);
+    }
+    Ok(list)
+}
+
+impl Serializable for RTCEncodedVideoFrame {
+    // https://w3c.github.io/webrtc-encoded-transform/#RTCEncodedVideoFrame-serialization
+    fn serialization_steps(
+        &self,
+        _: &BrandedCallContext<'_>,
+        serialized: &mut SerializationWriter,
+        for_storage: bool,
+    ) -> WebIdlResult<()> {
+        // 1. If forStorage is true, then throw a DataCloneError.
+        if for_storage {
+            return Err(Exception::dom("DataCloneError", "RTCEncodedVideoFrame is not storable"));
+        }
+
+        // 2. Set serialized.[[type]] to the value of value.type.
+        // NB: Keep the key frame flag with the other fields a transform cannot change.
+        //     Routing IDs remain valid because frames are only posted within this process.
+        let video = &self.video;
+        serialized.write_u8(video.codec);
+        serialized.write_bool(video.is_key_frame);
+        serialized.write_u64(video.frame_id);
+        serialized.write_u64(video.sender_pipeline);
+        serialized.write_u64(video.receiver_id);
+
+        // 3. Set serialized.[[metadata]] to an internal representation of value's metadata.
+        let metadata = &self.metadata;
+        metadata.parent.serialize(serialized);
+        write_optional(serialized, metadata.frame_id, SerializationWriter::write_u64);
+        serialized.write_bool(metadata.dependencies.is_some());
+        if let Some(dependencies) = &metadata.dependencies {
+            write_u64_list(serialized, dependencies);
+        }
+        write_optional(serialized, metadata.width, SerializationWriter::write_u16);
+        write_optional(serialized, metadata.height, SerializationWriter::write_u16);
+        write_optional(serialized, metadata.spatial_index, SerializationWriter::write_u32);
+        write_optional(serialized, metadata.temporal_index, SerializationWriter::write_u32);
+        write_optional(serialized, metadata.timestamp, SerializationWriter::write_i64);
+
+        // 4. Set serialized.[[data]] to the sub-serialization of value.[[data]].
+        serialized.write_value(Value::from_object(self.data.get().buffer().upcast::<Object>()))
+    }
+
+    // https://w3c.github.io/webrtc-encoded-transform/#RTCEncodedVideoFrame-serialization
+    fn deserialization_steps(_: &BrandedCallContext<'_>, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
+        // 1. Set value.[[type]] to serialized.[[type]].
+        let video = RTCEncodedVideoFrameVideo {
+            codec: serialized.read_u8()?,
+            is_key_frame: serialized.read_bool()?,
+            frame_id: serialized.read_u64()?,
+            sender_pipeline: serialized.read_u64()?,
+            receiver_id: serialized.read_u64()?,
+        };
+
+        // 2. Set value.[[metadata]] to the platform object representation of serialized.[[metadata]].
+        let parent = RTCEncodedFrameMetadata::deserialize(serialized)?;
+        let frame_id = read_optional(serialized, SerializationReader::read_u64)?;
+        let dependencies = read_optional(serialized, read_u64_list)?;
+        let width = read_optional(serialized, SerializationReader::read_u16)?;
+        let height = read_optional(serialized, SerializationReader::read_u16)?;
+        let spatial_index = read_optional(serialized, SerializationReader::read_u32)?;
+        let temporal_index = read_optional(serialized, SerializationReader::read_u32)?;
+        let timestamp = read_optional(serialized, SerializationReader::read_i64)?;
+        let metadata = RTCEncodedVideoFrameMetadata {
+            parent,
+            dependencies,
+            frame_id,
+            height,
+            spatial_index,
+            temporal_index,
+            timestamp,
+            width,
+        };
+
+        // 3. Set value.[[data]] to the sub-deserialization of serialized.[[data]].
+        let data = serialized.read_value()?;
+        let data = data
+            .is_object()
+            .then(|| data.as_object())
+            .and_then(|object| object.downcast::<ArrayBuffer>())
+            .ok_or_else(|| {
+                Exception::dom(
+                    "DataCloneError",
+                    "RTCEncodedVideoFrame.[[data]] did not deserialize to an ArrayBuffer",
+                )
+            })?;
+
+        Ok(Self {
+            data: RecordedCell::new(FrameData::new(data)),
+            metadata,
+            video,
+        })
     }
 }
 

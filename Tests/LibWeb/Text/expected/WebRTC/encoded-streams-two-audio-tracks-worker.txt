@@ -1,0 +1,3 @@
+frames through the streams both ways: true
+track 1 plays its own 440 Hz: true
+track 2 plays its own 1320 Hz: true
