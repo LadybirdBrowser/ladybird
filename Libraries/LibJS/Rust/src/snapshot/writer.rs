@@ -24,10 +24,12 @@ use super::frames::empty_registers_that_paused_functions_never_read_again;
 use super::kinds::{header, is_class_of_embedder, kinds_with_heads, place_among_heads, rule_of_cell};
 use super::paused_code::PausePoints;
 use crate::gc::class::class_of;
+use crate::gc::class_id::ClassId;
 use crate::gc::defer_gc::{DeferGc, Deferred};
 use crate::interpreter::vm::Vm;
 use crate::jit::tier_up::wait_for_compile_jobs;
 use crate::layout::cell::{CellHeader, Gc};
+use crate::layout::object::Object;
 use crate::layout::realm::Realm;
 use crate::utf16::Utf16View;
 
@@ -82,6 +84,30 @@ impl<'a> RealmWriter<'a> {
         self.names.borrow_mut().number_of(name.clone(), || name.clone())
     }
 
+    /// Whether the cell is an EmbedderCell, which is no object. The host objects of an embedder are objects.
+    pub fn is_embedder_cell(cell: Gc<CellHeader>) -> bool {
+        class_of(cell).id == ClassId::EmbedderCell
+    }
+
+    /// Whether the cell is an object that the realm did not have from the start. Native functions that nobody has changed
+    /// and that capture nothing don't count, as they can be made again at any time.
+    pub fn is_object_of_script(&self, cell: Gc<CellHeader>) -> bool {
+        let Some(object) = cell.downcast::<Object>() else {
+            return false;
+        };
+        let captures_nothing = matches!(
+            class_of(cell).id,
+            ClassId::RawNativeFunction | ClassId::DirectGetterFunction | ClassId::NativeJavaScriptBackedFunction
+        );
+        let is_native_function_as_made = captures_nothing && object.shape() == self.realm.native_function_shape();
+        object.shape().realm() == self.realm && !is_native_function_as_made && !self.is_builtin(cell)
+    }
+
+    /// Whether the realm has the cell from the start, also if a script took it away from its place.
+    fn is_builtin(&self, cell: Gc<CellHeader>) -> bool {
+        self.builtins.borrow_mut().find(cell).is_some()
+    }
+
     fn write_names(&self, file: &mut ByteWriter) {
         let names = &self.names.borrow().entries;
         file.unsigned(names.len() as u64);
@@ -105,7 +131,7 @@ impl<'a> RealmWriter<'a> {
         if let Some(embedder) = embedder.filter(|embedder| (embedder.has_no_class)(cell)) {
             return (embedder.rule_of)(self, cell);
         }
-        if self.builtins.borrow_mut().find(cell).is_some() {
+        if self.is_builtin(cell) {
             return Rule::Written(&BUILTIN);
         }
         match embedder.filter(|_| is_class_of_embedder(class_of(cell).id)) {
@@ -127,6 +153,12 @@ unsafe impl Cells for RealmWriter<'_> {
             self.cells_with_heads[place].borrow_mut().push(cell);
         }
         rule
+    }
+
+    fn refuse_what_was_not_met(&self, writer: &mut Writer<'_>) {
+        if let Some(embedder) = self.embedder {
+            (embedder.embedder.refuse_what_was_not_met)(self, writer);
+        }
     }
 }
 

@@ -35,6 +35,8 @@ pub struct Embedder {
     /// What becomes of a cell without a class, of an EmbedderCell, or of a host object that no realm has from the start.
     /// This is asked once about each, in the order in which the cells of a kind are in the file.
     pub rule_of: fn(&RealmWriter<'_>, Gc<CellHeader>) -> Rule,
+    /// Refuses the page for what is alive and has no record. This is asked once all else has one.
+    pub refuse_what_was_not_met: fn(&RealmWriter<'_>, &mut Writer<'_>),
     /// Does what has to wait until every cell has its state. Nothing after this refuses the file.
     pub finish_loading: fn(&RealmLoader<'_>) -> Result<(), Refusal>,
 }
