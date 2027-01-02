@@ -138,8 +138,7 @@ TEST_CASE(renderer_cookie_access)
         VERIFY(stub.did_request_cookie(page_id, environment_id, victim_url, HTTP::Cookie::Source::NonHttp).cookie().cookie.is_empty());
         VERIFY(stub.did_request_cookie(page_id, environment_id, victim_url, unknown_source).cookie().cookie.is_empty());
         VERIFY(stub.did_request_all_cookies_cookiestore(page_id, environment_id, victim_url).cookies().is_empty());
-        stub.did_set_cookie(page_id, environment_id, victim_url, HTTP::Cookie::ParsedCookie { .name = "visible"_string, .value = "attacker"_string }, HTTP::Cookie::Source::NonHttp);
-        stub.did_set_cookie(page_id, environment_id, victim_url, HTTP::Cookie::ParsedCookie { .name = "visible"_string, .value = "changed"_string }, unknown_source);
+        stub.did_set_cookie(page_id, environment_id, victim_url, HTTP::Cookie::ParsedCookie { .name = "visible"_string, .value = "attacker"_string });
         VERIFY(victim_cookie_value(cookie_jar, "visible"sv) == "secret"sv);
     }
 
@@ -188,8 +187,8 @@ TEST_CASE(renderer_cookie_access)
     expect_rejected("reading all cookies for WebDriver"sv, [&](auto& stub, auto) {
         VERIFY(stub.did_request_all_cookies_webdriver(victim_url, {}).cookies().is_empty());
     });
-    expect_rejected("storing a cookie with the HTTP source"sv, [&](auto& stub, auto page_id) {
-        stub.did_set_cookie(page_id, {}, victim_url, HTTP::Cookie::ParsedCookie { .name = "session"_string, .value = "attacker"_string, .http_only_attribute_present = true }, HTTP::Cookie::Source::Http);
+    expect_rejected("storing a cookie for WebDriver"sv, [&](auto& stub, auto) {
+        stub.did_set_cookie_webdriver(victim_url, HTTP::Cookie::ParsedCookie { .name = "session"_string, .value = "attacker"_string, .http_only_attribute_present = true });
     });
     expect_rejected("reading a named cookie for WebDriver"sv, [&](auto& stub, auto) {
         VERIFY(!stub.did_request_named_cookie(victim_url, "session"_string).cookie().has_value());

@@ -13,7 +13,10 @@ use libaudio_rust::playback_group_id::PlaybackGroupId;
 use libcore_rust::process::terminate_immediately;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{IntRect, IntSize};
+use libhttp_rust::cookie::ParsedCookie;
+use libhttp_rust::ipc_types::HTTP_Cookie_Cookie;
 use libipc_rust::cpp_connection::{CppConnection, FfiConnection, RawAttachment, RawMessage};
+use libipc_rust::url::Url as WireUrl;
 use libipc_rust::wire::{AsyncMessage, Decode, EndpointMessage, SyncMessage};
 use libjs_rust::api::{Root, Trace, Value, Vm};
 use libscreencapture_rust::ipc_types::{
@@ -44,7 +47,9 @@ use crate::html::navigable::CppBrowsingContext;
 use crate::html::window::UserActivationConsumption;
 use crate::internals::internals::SpellingMenuItem;
 use crate::ipc_types::web_content_client::messages::*;
-use crate::ipc_types::{Web_NotificationsAPI_NotificationData as NotificationData, web_content_client};
+use crate::ipc_types::{
+    Web_NotificationsAPI_NotificationData as NotificationData, web_content_client, web_worker_client,
+};
 use crate::permissions::permissions::PermissionName;
 use crate::permissions_api::permission_status::PermissionState;
 use crate::permissions_api::permissions::DeviceIsNamed;
@@ -63,6 +68,10 @@ unsafe extern "C" {
         connection: &mut MaybeUninit<FfiConnection>,
     ) -> bool;
     fn web_page_client_test_connection(page_client: *mut c_void, connection: &mut MaybeUninit<FfiConnection>) -> bool;
+    fn web_page_client_worker_connection_to_browser(
+        page_client: *mut c_void,
+        connection: &mut MaybeUninit<FfiConnection>,
+    ) -> bool;
     fn web_page_client_request_from_browser(
         page_client: *mut c_void,
         request: Span<'_, u8>,
@@ -219,21 +228,77 @@ impl CppPageClient {
 
     /// The connection to the Browser, if this is the client of a page of a tab.
     pub(crate) fn connection_to_browser(&self) -> Option<CppConnection> {
-        let mut connection = MaybeUninit::uninit();
-        // SAFETY: The page client is live, and hands over a reference to a connection of this thread if it has one.
-        unsafe {
-            web_page_client_connection_to_browser(self.0.as_ptr(), &mut connection)
-                .then(|| CppConnection::adopt(connection.assume_init()))
-        }
+        self.connection(web_page_client_connection_to_browser)
+    }
+
+    /// The connection to the Browser, if this is the client of the page of a worker.
+    fn worker_connection_to_browser(&self) -> Option<CppConnection> {
+        self.connection(web_page_client_worker_connection_to_browser)
     }
 
     /// The connection that the Browser makes when it runs tests. What the page sent the Browser before arrives first.
     pub(crate) fn test_connection(&self) -> Option<CppConnection> {
+        self.connection(web_page_client_test_connection)
+    }
+
+    fn connection(
+        &self,
+        connection_of: unsafe extern "C" fn(*mut c_void, &mut MaybeUninit<FfiConnection>) -> bool,
+    ) -> Option<CppConnection> {
         let mut connection = MaybeUninit::uninit();
-        // SAFETY: As for connection_to_browser().
+        // SAFETY: The page client is live, and hands over a reference to a connection of this thread if it has one.
         unsafe {
-            web_page_client_test_connection(self.0.as_ptr(), &mut connection)
-                .then(|| CppConnection::adopt(connection.assume_init()))
+            connection_of(self.0.as_ptr(), &mut connection).then(|| CppConnection::adopt(connection.assume_init()))
+        }
+    }
+
+    /// The cookies that scripts of the environment may read for the URL.
+    // NB: The request fails once a worker is terminated or loses its connection, which then gets no cookies.
+    pub(crate) fn cookies_for_script(
+        &self,
+        environment: &CppEnvironmentSettingsObject,
+        url: &Url,
+    ) -> Vec<HTTP_Cookie_Cookie> {
+        let environment_id = environment.id().into();
+        let url = WireUrl::from_serialization(url.as_str());
+        let cookies = if let Some(connection) = self.worker_connection_to_browser() {
+            let request = web_worker_client::messages::DidRequestAllCookiesCookiestore { environment_id, url };
+            connection.send_sync(request).map(|response| response.cookies)
+        } else {
+            let request = DidRequestAllCookiesCookiestore {
+                page_id: self.id(),
+                environment_id,
+                url,
+            };
+            self.ask_browser(request).map(|response| response.cookies)
+        };
+        cookies.unwrap_or_default()
+    }
+
+    /// Has the Browser store a cookie that a script of the environment sets.
+    // NB: The Browser stores the cookie before it replies, so a request made after this observes it.
+    pub(crate) fn set_cookie_from_script(
+        &self,
+        environment: &CppEnvironmentSettingsObject,
+        url: &Url,
+        cookie: ParsedCookie,
+    ) {
+        let environment_id = environment.id().into();
+        let url = WireUrl::from_serialization(url.as_str());
+        let cookie = cookie.into();
+        if let Some(connection) = self.worker_connection_to_browser() {
+            connection.send_sync(web_worker_client::messages::DidSetCookie {
+                environment_id,
+                url,
+                cookie,
+            });
+        } else {
+            self.ask_browser(DidSetCookie {
+                page_id: self.id(),
+                environment_id,
+                url,
+                cookie,
+            });
         }
     }
 

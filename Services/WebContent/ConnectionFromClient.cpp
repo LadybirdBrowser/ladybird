@@ -41,7 +41,6 @@
 #include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Compositor/RenderClock.h>
-#include <LibWeb/CookieStore/CookieStore.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Node.h>
@@ -2993,25 +2992,6 @@ void ConnectionFromClient::set_document_cookie_version_index(Web::PageId page_id
 {
     if (auto page = this->page(page_id); page.has_value())
         page->page().client().page_did_receive_document_cookie_version_index(document_id, document_index);
-}
-
-void ConnectionFromClient::cookies_changed(Web::PageId page_id, Web::HTML::CrossProcessId document_id, Vector<HTTP::Cookie::Cookie> cookies)
-{
-    if (auto page = this->page(page_id); page.has_value()) {
-        // Cookie notifications can arrive after a process switch has made this page's traversable remote.
-        if (!page->page().has_local_traversable())
-            return;
-
-        auto window = page->page().local_traversable()->active_window();
-        if (!window)
-            return;
-
-        // Another document may have become active since the UI process chose the cookies for this one.
-        if (window->associated_document().optional_id() != document_id)
-            return;
-
-        Web::CookieStore::process_cookie_changes(*window, cookies);
-    }
 }
 
 void ConnectionFromClient::broadcast_channel_message(Web::HTML::BroadcastChannelMessage message)

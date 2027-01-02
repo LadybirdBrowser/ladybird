@@ -32,7 +32,6 @@
 #include <LibGC/RootHashMap.h>
 #include <LibGC/RootVector.h>
 #include <LibHTTP/Cookie/Cookie.h>
-#include <LibHTTP/Cookie/ParsedCookie.h>
 #include <LibURL/Origin.h>
 #include <LibURL/Parser.h>
 #include <LibURL/RustIntegration.h>
@@ -942,15 +941,6 @@ Utf16String Document::cookie_string()
     }
 
     return Utf16String::from_utf8(cookie);
-}
-
-void Document::receive_set_cookie_string(Utf16View set_cookie_string)
-{
-    auto set_cookie_string_utf8 = MUST(set_cookie_string.to_utf8());
-    if (auto cookie = HTTP::Cookie::parse_cookie(url(), set_cookie_string_utf8); cookie.has_value()) {
-        page().client().page_did_set_cookie(relevant_settings_object().id(), url(), cookie.value(), HTTP::Cookie::Source::NonHttp);
-        reset_cookie_version();
-    }
 }
 
 bool Document::is_cookie_averse() const

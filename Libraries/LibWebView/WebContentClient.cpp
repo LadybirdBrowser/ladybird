@@ -1572,6 +1572,17 @@ Messages::WebContentClient::DidRequestNamedCookieResponse WebContentClient::did_
     return m_session->cookie_jar->get_named_cookie(url, name);
 }
 
+void WebContentClient::did_set_cookie_webdriver(URL::URL url, HTTP::Cookie::ParsedCookie cookie)
+{
+    if (auto access = http_cookie_access_for(url); access != HTTPCookieAccess::Allowed) {
+        if (access == HTTPCookieAccess::Refused)
+            did_misbehave("did_set_cookie_webdriver"sv, "not running a WebDriver cookie command"sv);
+        return;
+    }
+
+    m_session->cookie_jar->set_cookie(url, cookie, HTTP::Cookie::Source::Http, {}, HTTP::Cookie::SameSiteContext::same_site());
+}
+
 Messages::WebContentClient::DidRequestCookieResponse WebContentClient::did_request_cookie(Web::PageId page_id, Optional<Web::HTML::EnvironmentId> environment_id, URL::URL url, HTTP::Cookie::Source source)
 {
     if (auto access = source == HTTP::Cookie::Source::Http ? http_cookie_access_for(url) : HTTPCookieAccess::Allowed; access != HTTPCookieAccess::Allowed) {

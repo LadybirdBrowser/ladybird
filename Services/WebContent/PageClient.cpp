@@ -1522,11 +1522,6 @@ Vector<HTTP::Cookie::Cookie> PageClient::page_did_request_all_cookies_webdriver(
     return client().did_request_all_cookies_webdriver(url, partition_context);
 }
 
-Vector<HTTP::Cookie::Cookie> PageClient::page_did_request_all_cookies_cookiestore(Web::HTML::EnvironmentId const& environment_id, URL::URL const& url)
-{
-    return client().did_request_all_cookies_cookiestore(m_id, environment_id, url);
-}
-
 Optional<HTTP::Cookie::Cookie> PageClient::page_did_request_named_cookie(URL::URL const& url, String const& name)
 {
     return client().did_request_named_cookie(url, name);
@@ -1542,13 +1537,9 @@ HTTP::Cookie::VersionedCookie PageClient::page_did_request_cookie(Optional<Web::
     return response->take_cookie();
 }
 
-void PageClient::page_did_set_cookie(Optional<Web::HTML::EnvironmentId> const& environment_id, URL::URL const& url, HTTP::Cookie::ParsedCookie const& cookie, HTTP::Cookie::Source source)
+void PageClient::page_did_set_cookie_webdriver(URL::URL const& url, HTTP::Cookie::ParsedCookie const& cookie)
 {
-    auto response = client().send_sync_but_allow_failure<Messages::WebContentClient::DidSetCookie>(m_id, environment_id, url, cookie, source);
-    if (!response) {
-        dbgln("WebContent client disconnected during DidSetCookie. Exiting peacefully.");
-        Core::Process::terminate_immediately(0);
-    }
+    client().did_set_cookie_webdriver(url, cookie);
 }
 
 void PageClient::page_did_update_cookie(HTTP::Cookie::Cookie const& cookie)

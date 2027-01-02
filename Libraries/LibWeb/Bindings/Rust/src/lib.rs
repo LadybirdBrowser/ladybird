@@ -224,6 +224,7 @@ mod ipc_types {
     include!(concat!(env!("OUT_DIR"), "/WebContentClient.rs"));
     include!(concat!(env!("OUT_DIR"), "/WebContentServer.rs"));
     include!(concat!(env!("OUT_DIR"), "/WebContentTestClient.rs"));
+    include!(concat!(env!("OUT_DIR"), "/WebWorkerClient.rs"));
 
     use core::primitive::{i64 as Web_UniqueNodeID, u32 as Web_Gamepad_GamepadHandle, u64 as Web_PageId};
 
@@ -252,6 +253,8 @@ mod ipc_types {
     };
     use libcompositing_rust::ipc_types::Gfx_ShareableBitmap;
     use libgfx_rust::{Color as Gfx_Color, IntRect as Web_DevicePixelRect, IntSize as Gfx_IntSize};
+    use libhttp_rust::ipc_types::{HTTP_Cookie_Cookie, HTTP_Cookie_ParsedCookie};
+    use libipc_rust::url::Url as URL_URL;
     use libipc_rust::wire::Utf8String as Web_HTML_EnvironmentId;
     use libscreencapture_rust::ipc_types::{
         ScreenCapture_BrowserPickerAnswerForTesting, ScreenCapture_DisplayCaptureOutcome,

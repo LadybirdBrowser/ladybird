@@ -155,8 +155,6 @@ public:
 
     // The cookie-string for the document's URL for a "non-HTTP" API.
     Utf16String cookie_string();
-    // Receives a set-cookie-string for the document's URL via a "non-HTTP" API.
-    void receive_set_cookie_string(Utf16View);
     bool is_cookie_averse() const;
 
     void set_cookie_version_index(Core::SharedVersionIndex cookie_version_index) { m_cookie_version_index = cookie_version_index; }

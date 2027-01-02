@@ -666,6 +666,8 @@ public:
     // and that of the tests, which the Browser only makes when it runs them.
     virtual IPC::ConnectionBase* connection_to_browser() { return nullptr; }
     virtual IPC::ConnectionBase* test_connection() { return nullptr; }
+    // The same if this is the client of the page of a worker.
+    virtual IPC::ConnectionBase* worker_connection_to_browser() { return nullptr; }
     // Sends a request that Rust encoded, whose callback gets the response, or an error once the page or the Browser is
     // gone. The request ends with the scope if there is one, and with the page if not.
     virtual void request_from_browser(IPC::MessageBuffer&, [[maybe_unused]] i32 response_message_id, IPC::ReplyScope*, Function<void(IPC::ReplyOr<IPC::FfiRawMessage>)>) { }
@@ -791,11 +793,10 @@ public:
     virtual void page_did_request_document_cookie_version_index(HTML::EnvironmentSettingsObject const&, [[maybe_unused]] UniqueNodeID document_id, [[maybe_unused]] String const& domain) { }
     virtual void page_did_receive_document_cookie_version_index([[maybe_unused]] UniqueNodeID document_id, [[maybe_unused]] Core::SharedVersionIndex document_index) { }
     virtual Vector<HTTP::Cookie::Cookie> page_did_request_all_cookies_webdriver(URL::URL const&, Optional<HTTP::Cookie::PartitionContext> const& = {}) { return {}; }
-    // NB: The environment is that of the script asking. Only WebDriver, which uses HTTP cookie sources, asks without one.
-    virtual Vector<HTTP::Cookie::Cookie> page_did_request_all_cookies_cookiestore(HTML::EnvironmentId const&, URL::URL const&) { return {}; }
     virtual Optional<HTTP::Cookie::Cookie> page_did_request_named_cookie(URL::URL const&, String const&) { return {}; }
+    // NB: The environment is that of the script asking. Only WebDriver, which uses HTTP cookie sources, asks without one.
     virtual HTTP::Cookie::VersionedCookie page_did_request_cookie(Optional<HTML::EnvironmentId> const&, URL::URL const&, HTTP::Cookie::Source) { return {}; }
-    virtual void page_did_set_cookie(Optional<HTML::EnvironmentId> const&, URL::URL const&, HTTP::Cookie::ParsedCookie const&, HTTP::Cookie::Source) { }
+    virtual void page_did_set_cookie_webdriver(URL::URL const&, HTTP::Cookie::ParsedCookie const&) { }
     virtual void page_did_update_cookie(HTTP::Cookie::Cookie const&) { }
     virtual void page_did_delete_all_cookies(URL::URL const&, GC::Ref<GC::Function<void(bool)>> callback) { callback->function()(false); }
     virtual void page_did_lose_request_server_connection([[maybe_unused]] Optional<Utf16String> const& top_level_site) { }
