@@ -56,6 +56,7 @@ use crate::runtime::function_prototype::{self, with_list_from_array_like};
 use crate::runtime::iterator::get_iterator_values;
 use crate::runtime::math_object;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
+use crate::runtime::promise::{FastPathCaller, PromiseResolution};
 use crate::runtime::promise_resolving_function::PromiseResolvingFunction;
 use crate::runtime::property_attributes::DEFAULT_ATTRIBUTES;
 use crate::runtime::property_key::PropertyKey;
@@ -1536,6 +1537,22 @@ pub extern "C" fn libjs_jit_store_indexed_element(object: &Object, index: u32, v
     ));
     assert!(index < object.indexed_array_like_size());
     object.indexed_put(index, Value::from_bits(value), DEFAULT_ATTRIBUTES);
+}
+
+/// Continue a resumed async function in place when the value is fulfilled and no other job is waiting.
+#[jit_abi]
+pub extern "C" fn libjs_jit_try_await(vm: &Vm, value: u64) -> u64 {
+    if !vm.running_execution_context_ref().is_resumed_async_function.get() || vm.interrupt_requested() {
+        return Value::EMPTY.0;
+    }
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    let caller = FastPathCaller::JitHelper;
+    match PromiseResolution::try_resolve(vm, realm, Value::from_bits(value), caller)
+        .and_then(|promise| promise.try_resume(vm, caller))
+    {
+        Some((value, true)) => value.0,
+        _ => Value::EMPTY.0,
+    }
 }
 
 /// Code unit order of two strings whose tags the JIT has checked.

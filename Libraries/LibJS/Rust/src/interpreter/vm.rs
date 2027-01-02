@@ -85,7 +85,7 @@ use crate::runtime::module_loading::{ImportedModulePayload, ImportedModuleReferr
 use crate::runtime::module_request::ModuleRequest;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::promise::{Promise, PromiseState, RejectionOperation};
+use crate::runtime::promise::{FastPathCaller, Promise, PromiseState, RejectionOperation};
 use crate::runtime::promise_jobs::PromiseJob;
 use crate::runtime::property_descriptor::DescriptorFieldCache;
 use crate::runtime::property_key::PropertyKey;
@@ -192,7 +192,8 @@ pub type HostEnqueuePromiseJob = fn(&Vm, PromiseJob, Option<Gc<Realm>>);
 pub type HostMakeJobCallback = fn(&Vm, Gc<FunctionObject>) -> Gc<JobCallback>;
 
 /// Whether the host's promise job queue is empty, which the synchronous await fast path checks.
-pub type HostPromiseJobQueueIsEmpty = fn(&Vm) -> bool;
+/// A JIT helper may only ask hosts that can answer without running code or allocating.
+pub type HostPromiseJobQueueIsEmpty = fn(&Vm, FastPathCaller) -> bool;
 
 /// HostSystemUTCEpochNanoseconds ( global ), which hosts may override.
 pub type HostSystemUTCEpochNanoseconds = fn(&Vm, &Object) -> SignedBigInteger;
@@ -297,7 +298,7 @@ pub(crate) fn default_host_enqueue_promise_job(vm: &Vm, job: PromiseJob, realm: 
     vm.enqueue_promise_job(job, realm);
 }
 
-pub(crate) fn default_host_promise_job_queue_is_empty(vm: &Vm) -> bool {
+pub(crate) fn default_host_promise_job_queue_is_empty(vm: &Vm, _: FastPathCaller) -> bool {
     vm.job_queues().promise_jobs.borrow().is_empty()
 }
 

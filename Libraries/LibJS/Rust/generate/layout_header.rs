@@ -349,6 +349,7 @@ pub fn generate() -> LayoutHeader {
         caller_is_construct,
         frame_initialized,
         suspend_kind,
+        is_resumed_async_function,
         yield_continuation,
         this_value,
         executable,

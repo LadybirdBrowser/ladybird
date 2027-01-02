@@ -2423,8 +2423,8 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             (offsets.execution_context_caller_is_derived_construct, 1, Field::Bits(0)),
             (offsets.execution_context_returns_promise_to_caller, 1, Field::Bits(0)),
             (offsets.execution_context_frame_initialized, 1, Field::Bits(0)),
-            // OPTIMIZATION: The kind only matters once the frame is suspended. Clearing it and the byte of padding
-            //               after it lets one store clear their whole word.
+            // OPTIMIZATION: Clear suspend_kind and is_resumed_async_function together so a single
+            //               store can clear their whole word.
             (offsets.execution_context_suspend_kind, 2, Field::Bits(0)),
             (offsets.execution_context_new_target, 8, Field::Value(value::UNDEFINED)),
             (

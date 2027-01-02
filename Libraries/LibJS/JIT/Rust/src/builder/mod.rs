@@ -1634,11 +1634,15 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
 
     /// Writes a slot's value back to frame memory if it is out of sync.
     fn sync_slot(&mut self, slot: usize) {
+        self.emit_slot_store(slot);
+        self.frame.slots[slot].in_sync = true;
+    }
+
+    fn emit_slot_store(&mut self, slot: usize) {
         let SlotState { node, in_sync } = self.frame.slots[slot];
         if !in_sync {
             let operand = self.function.layout.operand_for_tracked_index(slot);
             self.emit(Op::StoreSlot { slot: operand.raw() }, &[node], None);
-            self.frame.slots[slot].in_sync = true;
         }
     }
 
@@ -2144,17 +2148,36 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let value = self.read(value)?;
         self.check_not_returning_virtual_arguments(value)?;
         let continuation = self.function.instructions[self.function.instruction_index].next_pc();
+        let resume = if kind == SuspendKind::Await {
+            let awaited = self.emit(Op::TryAwait, &[value], Some(Repr::Tagged));
+            let empty = self.constant(value::EMPTY);
+            let (suspend, resume) =
+                self.branch_both_ways(BranchCondition::TaggedEquals { equal: true }, &[awaited, empty]);
+            self.block = suspend;
+            Some((resume, awaited))
+        } else {
+            None
+        };
         let live = self.live_in(self.function.instruction_index + 1);
         for slot in live.iter() {
-            self.sync_slot(slot);
+            // NB: Only the path that suspends writes the frame.
+            self.emit_slot_store(slot);
         }
         self.release_slot_set(live);
-        // NB: Like the interpreter's Yield and Await, an empty value yields
-        //     `undefined`.
+
+        // NB: Like the interpreter's Yield and Await, an empty value yields undefined.
         let value = self.empty_to_undefined(value);
         self.emit(Op::Suspend { continuation, kind }, &[], None);
         self.set_control(Op::Return, &[value]);
-        Ok(Flow::Ended)
+
+        let Some((resume, awaited)) = resume else {
+            return Ok(Flow::Ended);
+        };
+        self.block = resume;
+        let completion = self.constant(value::int32(libjs_abi::CompletionType::Normal as i32));
+        self.write(Operand::from_raw(ACCUMULATOR_REGISTER), completion)?;
+        self.write(Operand::from_raw(libjs_abi::register::RETURN_VALUE), awaited)?;
+        Ok(Flow::Continue)
     }
 
     /// Builds an instruction as its handling table entry says.

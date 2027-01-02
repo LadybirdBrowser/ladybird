@@ -2241,8 +2241,9 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                     InputValue::Constant(bits) => self.masm.compare64_imm_set(condition, output, lhs, bits as i64),
                 }
             }
-            Op::PrimitiveToString | Op::CallIntrinsic { .. } | Op::ToObject | Op::ArrayCreate => {
+            Op::TryAwait | Op::PrimitiveToString | Op::CallIntrinsic { .. } | Op::ToObject | Op::ArrayCreate => {
                 let function = match node.op {
+                    Op::TryAwait => self.runtime.try_await,
                     Op::PrimitiveToString => self.runtime.primitive_to_string,
                     Op::CallIntrinsic { intrinsic } => (self.runtime.helper_calls.0)(intrinsic),
                     Op::ToObject => self.runtime.to_object,

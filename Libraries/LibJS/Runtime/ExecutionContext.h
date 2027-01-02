@@ -61,6 +61,7 @@ struct JS_API ExecutionContext {
     bool caller_is_construct { false };
     bool frame_initialized { false };
     u8 suspend_kind { 0 }; // libjs_abi::SuspendKind
+    bool is_resumed_async_function { false };
 
     static constexpr u32 no_yield_continuation = NumericLimits<u32>::max();
     u32 yield_continuation { no_yield_continuation };
@@ -142,6 +143,7 @@ JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT(yield_continuation, YIELD_CONTINUATION)
 JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT(caller_is_construct, CALLER_IS_CONSTRUCT)
 JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT(frame_initialized, FRAME_INITIALIZED)
 JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT(suspend_kind, SUSPEND_KIND)
+JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT(is_resumed_async_function, IS_RESUMED_ASYNC_FUNCTION)
 JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT(this_value, THIS_VALUE)
 JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT(executable, EXECUTABLE)
 JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT(caller_frame, CALLER_FRAME)

@@ -661,7 +661,7 @@ pub unsafe extern "C" fn web_html_initialize_agent(
     vm.set_host_enqueue_promise_job(host_enqueue_promise_job);
     // NB: The microtask checkpoint does.
     vm.set_embedder_clears_kept_objects();
-    vm.set_host_promise_job_queue_is_empty(host_promise_job_queue_is_empty);
+    vm.set_host_promise_job_queue_is_empty(|vm, _| host_promise_job_queue_is_empty(vm));
     vm.set_host_make_job_callback(host_make_job_callback);
     vm.set_host_call_job_callback(host_call_job_callback);
     vm.set_host_promise_rejection_tracker(host_promise_rejection_tracker);

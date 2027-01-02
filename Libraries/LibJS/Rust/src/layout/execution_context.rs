@@ -98,13 +98,14 @@ pub struct ExecutionContext {
     /// Tells frames apart for the debugger and the JIT. Frames have none (0) until something asks (see
     /// Vm::frame_id_of()).
     pub frame_id: Cell<u64>,
-    // OPTIMIZATION: New frames start with a zero word here: the program counter, the two flags, and the suspend kind with
-    //               the padding after it, which mean nothing yet.
+    // OPTIMIZATION: New frames start with a zero word here: the program counter, the flags and the suspend kind.
     pub program_counter: Cell<u32>,
     pub caller_is_construct: Cell<bool>,
     pub frame_initialized: Cell<bool>,
     /// Only valid while `is_suspended()` is true.
     pub suspend_kind: Cell<SuspendKind>,
+    /// An async function's first suspension returned its promise to the caller.
+    pub is_resumed_async_function: Cell<bool>,
     /// Only valid in frames of code that can yield or await.
     pub yield_continuation: Cell<u32>,
     /// The empty value means the frame has no this value.
@@ -151,5 +152,7 @@ impl ExecutionContext {
 const _: () = assert!(align_of::<ExecutionContext>() == size_of::<Value>());
 const _: () = assert!(
     offset_of!(ExecutionContext, program_counter).is_multiple_of(8)
-        && offset_of!(ExecutionContext, suspend_kind) + 2 == offset_of!(ExecutionContext, yield_continuation)
+        && offset_of!(ExecutionContext, suspend_kind) + 1 == offset_of!(ExecutionContext, is_resumed_async_function)
+        && offset_of!(ExecutionContext, is_resumed_async_function) + 1
+            == offset_of!(ExecutionContext, yield_continuation)
 );

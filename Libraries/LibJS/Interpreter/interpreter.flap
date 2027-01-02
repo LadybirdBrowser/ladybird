@@ -3864,6 +3864,7 @@ inline fn enter_ecmascript_function_call(
     frame.runs_jit_code = false;
     frame.caller_is_derived_construct = false;
     frame.returns_promise_to_caller = false;
+    frame.is_resumed_async_function = false;
     # NB: Only frames of code that can yield or await have yield fields, and the runtime makes the others of those.
     if metadata has SHARED_FUNCTION_INSTANCE_DATA_ASM_CALL_METADATA_CAN_INLINE_ASYNC_CALL {
         frame.caller_is_construct = true;

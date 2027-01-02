@@ -355,6 +355,11 @@ impl Op<'_> {
                 ..P::PURE
             }),
             Op::IsCallable => OpInfo::pure(I::TAGGED).never_empty(),
+            Op::TryAwait => OpInfo::pure(I::TAGGED).with_properties(P {
+                reads: Locations::ALL,
+                writes: Locations::ALL,
+                ..P::CALL
+            }),
             Op::PrimitiveToString => OpInfo::pure(I::TAGGED).with_properties(P::ALLOCATING_CALL),
             Op::CallIntrinsic { intrinsic } => OpInfo::helper_call(*intrinsic),
             // NB: The helper asks whether @@species is unchanged. The first

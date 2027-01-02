@@ -20,6 +20,7 @@ use crate::layout::host_class::{JSCompletion, JSVM, JSValue};
 use crate::layout::value::Value;
 use crate::layout::vm::{VM_ALIGN, VM_SIZE};
 use crate::runtime::job_callback::call_job_callback;
+use crate::runtime::promise::FastPathCaller;
 use crate::runtime::promise_jobs::PromiseJob;
 
 // LibJS/Embedding/Layout.h tells an embedder to reserve this much storage for the VM.
@@ -178,7 +179,7 @@ pub unsafe extern "C" fn js_vm_default_host_enqueue_promise_job(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn js_vm_default_host_promise_job_queue_is_empty(vm: *mut JSVM) -> bool {
     // SAFETY: The caller passes a live VM.
-    default_host_promise_job_queue_is_empty(unsafe { vm_from_abi(vm) })
+    default_host_promise_job_queue_is_empty(unsafe { vm_from_abi(vm) }, FastPathCaller::Builtin)
 }
 
 /// The runtime's own HostCallJobCallback ( jobCallback, V, argumentsList ): the completion of calling the callback with
