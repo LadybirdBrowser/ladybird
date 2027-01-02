@@ -47,6 +47,12 @@ unsafe extern "C" {
         is_key_frame: bool,
         payload: ak::Span<'_, u8>,
     );
+    fn web_rtc_peer_connection_media_decoded_video_frames(
+        media: *mut c_void,
+        ssrc: u32,
+        frames: *mut u64,
+        key_frames: *mut u64,
+    );
 }
 
 /// A WebRTC::PeerConnectionMedia, which this keeps alive.
@@ -139,5 +145,15 @@ impl CppPeerConnectionMedia {
                 ak::Span::new(&message.payload),
             );
         }
+    }
+
+    /// The frames, and the key frames among them, that the track of the receiver of the SSRC got.
+    pub(super) fn decoded_video_frames(&self, ssrc: u32) -> (u64, u64) {
+        let (mut frames, mut key_frames) = (0, 0);
+        // SAFETY: See above.
+        unsafe {
+            web_rtc_peer_connection_media_decoded_video_frames(self.0.as_ptr(), ssrc, &mut frames, &mut key_frames)
+        };
+        (frames, key_frames)
     }
 }

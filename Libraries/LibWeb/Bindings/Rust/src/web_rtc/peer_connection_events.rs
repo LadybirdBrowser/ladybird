@@ -140,12 +140,42 @@ impl RTCPeerConnection {
         with_temporary_execution_context(self.realm(), || match answer {
             Err(exception) => promise.reject_with_exception(vm, exception),
             Ok(answer) => {
-                if !resolve_promise_with_stats_report(vm, promise, answer.reports.as_bytes()) {
+                let reports = self.with_decoded_video_frame_counts(answer.reports.as_bytes());
+                if !resolve_promise_with_stats_report(vm, promise, &reports) {
                     promise
                         .reject_with_exception(vm, Exception::dom("OperationError", "Invalid RTC statistics report"));
                 }
             }
         });
+    }
+
+    // https://w3c.github.io/webrtc-stats/#dom-rtcinboundrtpstreamstats-framesdecoded
+    // The helper doesn't decode video, so the frames that a receiver's track got are reported as decoded.
+    fn with_decoded_video_frame_counts(&self, reports: &[u8]) -> Vec<u8> {
+        let Ok(serde_json::Value::Object(mut entries)) = serde_json::from_slice(reports) else {
+            return reports.to_vec();
+        };
+        for entry in entries.values_mut() {
+            let Some(entry) = entry.as_object_mut() else {
+                continue;
+            };
+            let is_inbound_video = entry.get("type").and_then(|t| t.as_str()) == Some("inbound-rtp")
+                && entry.get("kind").and_then(|k| k.as_str()) == Some("video");
+            let Some(ssrc) = entry
+                .get("ssrc")
+                .and_then(|s| s.as_u64())
+                .and_then(|s| u32::try_from(s).ok())
+            else {
+                continue;
+            };
+            if !is_inbound_video {
+                continue;
+            }
+            let (frames, key_frames) = self.media().decoded_video_frames(ssrc);
+            entry.insert("framesDecoded".into(), frames.into());
+            entry.insert("keyFramesDecoded".into(), key_frames.into());
+        }
+        serde_json::to_vec(&entries).unwrap_or_else(|_| reports.to_vec())
     }
 
     pub(super) fn on_signaling_state(&self, state: &[u8]) {
