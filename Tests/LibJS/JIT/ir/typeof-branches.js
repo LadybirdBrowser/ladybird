@@ -109,3 +109,29 @@ if (!mergedName(null) || mergedName(undefined) || mergedName(1))
 if (!mixedName(false, ["obj", "ect"].join(""))) throw new Error("A dynamically built type name must compare by value");
 if (!sameType(null, {}) || !sameType("a", "b") || sameType(1, 1n))
     throw new Error("Wrong comparison of two typeof results");
+
+// A switch can test the tags directly. Only the exit at the first
+// unvisited case needs the type name to continue the switch.
+function classify(value) {
+    switch (typeof value) {
+        case "number":
+            return 1;
+        case "string":
+            return 2;
+        default:
+            return 3;
+    }
+}
+jit.prepare(classify);
+for (let i = 0; i < 10; ++i) classify(i);
+jit.compile(classify);
+
+// CHECK-FUNCTION: classify
+// CHECK-PASS: frame initialization
+// CHECK-NOT: = Typeof (
+// CHECK: TypeofIs Number
+// CHECK: = Typeof (
+// CHECK-NEXT: Exit NoFeedback
+
+if (classify(4) !== 1 || classify("a") !== 2 || classify(null) !== 3)
+    throw new Error("Wrong case after resuming the switch");
