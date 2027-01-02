@@ -939,7 +939,10 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
                             graph.exit_sites.contains(&(state.executable, state.pc, kind))
                         })
                     };
-                    if (speculative && is_cold) || exited(kind) || (speculative && exited(ExitKind::Hoisted)) {
+                    // Invalidation keeps its own exit kind even when hoisted.
+                    // It cannot have caused a previous Hoisted exit here.
+                    let may_fail_speculation = speculative && kind != ExitKind::Invalidated;
+                    if (speculative && is_cold) || exited(kind) || (may_fail_speculation && exited(ExitKind::Hoisted)) {
                         continue;
                     }
                     let state = *exit_state.get_or_insert_with(|| {
@@ -954,8 +957,7 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
                         continue;
                     };
                     graph.nodes[node.index()].frame_state = Some(state);
-                    // Code that was invalidated is not a failed speculation, which a recompile would learn from.
-                    if speculative && kind != ExitKind::Invalidated && !graph.speculatively_hoisted.contains(&node) {
+                    if may_fail_speculation && !graph.speculatively_hoisted.contains(&node) {
                         graph.speculatively_hoisted.push(node);
                     }
                 }
