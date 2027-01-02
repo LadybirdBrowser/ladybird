@@ -179,13 +179,10 @@ const DOMINATOR_PASSES: &[(&str, DominatorPass)] = &[
     ("loop invariant code motion", licm::run),
     ("bounds check elimination", bounds_check_elimination::run),
     ("interrupt check elimination", interrupt_check_elimination::run),
+    ("exit unboxing", exit_unboxing::run),
 ];
 
 const LATE_PASSES: &[Pass] = &[
-    Pass {
-        name: "exit unboxing",
-        run: Run::Once(exit_unboxing::run),
-    },
     Pass {
         name: "dead code elimination",
         run: Run::DeadCodeElimination,
