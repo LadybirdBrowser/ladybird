@@ -12,6 +12,7 @@ use core::ffi::c_void;
 use ak::Utf16String;
 use libfetch_rust::infrastructure::http::response;
 use libjs_rust::api::{Gc, MarkedVec, Realm, Trace, Vm};
+use libsnapshot_rust::{Snapshot, SnapshotInParts};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{ByteString, FrozenArray};
@@ -20,7 +21,7 @@ use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject,
 use crate::bindings::interface::{Wrappable, allocate, inherits};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::BrandedCallContext;
-use crate::fetch::infrastructure::fetch_timing_info::CppFetchTimingInfo;
+use crate::fetch::infrastructure::fetch_timing_info::{CppFetchTimingInfo, SavedFetchTimingInfo};
 use crate::performance_timeline::performance_entry::{AnyPerformanceEntry, PerformanceEntry};
 use crate::performance_timeline::performance_timeline::PerformanceTimeline;
 use crate::server_timing::performance_server_timing::parse_a_server_timing_header_field;
@@ -33,9 +34,11 @@ pub(crate) enum RenderBlockingStatusType {
 }
 
 /// https://fetch.spec.whatwg.org/#concept-response-cache-state
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Snapshot)]
 pub(crate) enum CacheState {
+    #[snapshot("local")]
     Local,
+    #[snapshot("validated")]
     Validated,
 }
 
@@ -51,9 +54,13 @@ impl CacheState {
 }
 
 /// https://fetch.spec.whatwg.org/#response-body-info
+#[derive(Clone, Snapshot)]
 pub(crate) struct ResponseBodyInfo {
+    #[snapshot("encoded size")]
     pub(crate) encoded_size: u64,
+    #[snapshot("decoded size")]
     pub(crate) decoded_size: u64,
+    #[snapshot("content type")]
     pub(crate) content_type: Utf16String,
 }
 
@@ -88,19 +95,49 @@ impl From<response::CacheState> for CacheState {
 }
 
 /// https://w3c.github.io/resource-timing/#dom-performanceresourcetiming
-#[derive(Trace)]
+#[derive(SnapshotInParts, Trace)]
 #[repr(C)]
 pub(crate) struct PerformanceResourceTiming {
+    #[snapshot(in_part = SavedResourceTiming::requested_url)]
     entry: PerformanceEntry,
+    #[snapshot(in_part = SavedResourceTiming::initiator_type)]
     initiator_type: Utf16String,
     #[gc(untraced)]
+    #[snapshot(in_part = SavedResourceTiming::timing_info)]
     timing_info: CppFetchTimingInfo,
+    #[snapshot(in_part = SavedResourceTiming::time_origin)]
     time_origin: f64,
     #[gc(untraced)]
+    #[snapshot(in_part = SavedResourceTiming::response_body_info)]
     response_body_info: ResponseBodyInfo,
     #[gc(untraced)]
+    #[snapshot(in_part = SavedResourceTiming::cache_mode)]
     cache_mode: Option<CacheState>,
+    #[snapshot(in_part = SavedResourceTiming::response_status)]
     response_status: u16,
+    #[snapshot(in_part = SavedResourceTiming::delivery_type)]
+    delivery_type: Utf16String,
+}
+
+/// What the file of a page has of the entry for a resource that it has loaded. The times are those of the clock that
+/// the time origin is of.
+#[derive(Snapshot)]
+pub(crate) struct SavedResourceTiming {
+    #[snapshot("requested URL")]
+    requested_url: Utf16String,
+    #[snapshot("initiator type")]
+    initiator_type: Utf16String,
+    #[snapshot("timing info")]
+    timing_info: SavedFetchTimingInfo,
+    #[snapshot("time origin")]
+    time_origin: f64,
+    #[snapshot("response body info")]
+    response_body_info: ResponseBodyInfo,
+    #[snapshot("cache mode")]
+    cache_mode: Option<CacheState>,
+    #[snapshot("response status")]
+    response_status: u16,
+    #[snapshot("delivery type")]
     delivery_type: Utf16String,
 }
 
@@ -140,13 +177,7 @@ impl PerformanceResourceTiming {
 
         // 3. Initialize entry given the result of converting timingInfo's start time given global, "resource",
         //    requestedURL, and the result of converting timingInfo's end time given global.
-        let timing = timing_info.read();
-        let entry = PerformanceEntry::initialize(
-            convert_fetch_timestamp(timing.start_time, time_origin),
-            Utf16String::from_utf8("resource"),
-            requested_url,
-            convert_fetch_timestamp(timing.end_time, time_origin),
-        );
+        let entry = Self::initialize_entry(requested_url, &timing_info, time_origin);
 
         // 4. Set entry's initiator type to initiatorType.
         // 5. Set entry's requested URL to requestedURL.
@@ -172,6 +203,53 @@ impl PerformanceResourceTiming {
             response_status,
             delivery_type,
         }
+    }
+
+    fn initialize_entry(
+        requested_url: Utf16String,
+        timing_info: &CppFetchTimingInfo,
+        time_origin: f64,
+    ) -> PerformanceEntry {
+        let timing = timing_info.read();
+        PerformanceEntry::initialize(
+            convert_fetch_timestamp(timing.start_time, time_origin),
+            Utf16String::from_utf8("resource"),
+            requested_url,
+            convert_fetch_timestamp(timing.end_time, time_origin),
+        )
+    }
+
+    pub(crate) fn saved(&self) -> SavedResourceTiming {
+        SavedResourceTiming {
+            requested_url: self.entry.object().name(),
+            initiator_type: self.initiator_type.clone(),
+            timing_info: self.timing_info.saved(),
+            time_origin: self.time_origin,
+            response_body_info: self.response_body_info.clone(),
+            cache_mode: self.cache_mode,
+            response_status: self.response_status,
+            delivery_type: self.delivery_type.clone(),
+        }
+    }
+
+    pub(crate) fn from_saved(saved: SavedResourceTiming) -> Self {
+        let timing_info = CppFetchTimingInfo::from_saved(&saved.timing_info);
+        Self {
+            entry: Self::initialize_entry(saved.requested_url, &timing_info, saved.time_origin),
+            initiator_type: saved.initiator_type,
+            timing_info,
+            time_origin: saved.time_origin,
+            response_body_info: saved.response_body_info,
+            cache_mode: saved.cache_mode,
+            response_status: saved.response_status,
+            delivery_type: saved.delivery_type,
+        }
+    }
+
+    pub(crate) fn allocate(self, vm: &Vm) -> AnyPerformanceEntry {
+        let entry = AnyPerformanceEntry::PerformanceResourceTiming(allocate(vm, |_| self));
+        entry.entry().set_object(entry);
+        entry
     }
 
     // https://w3c.github.io/resource-timing/#dom-performanceresourcetiming-initiatortype
@@ -484,9 +562,7 @@ fn mark_resource_timing(
         response_status,
         delivery_type,
     );
-    let entry = allocate(vm, |_| entry);
-    let entry = AnyPerformanceEntry::PerformanceResourceTiming(entry);
-    entry.entry().set_object(entry);
+    let entry = entry.allocate(vm);
 
     // 3. Queue entry.
     let timeline = PerformanceTimeline::of(vm, realm);

@@ -170,6 +170,8 @@ struct FetchTimingInfoABI {
 extern "C" {
 FETCH_API FetchTimingInfo* web_fetch_timing_info_create(HighResolutionTime::DOMHighResTimeStamp start_time);
 FETCH_API void web_fetch_timing_info_read(FetchTimingInfo const*, FetchTimingInfoABI*);
+FETCH_API void web_fetch_timing_info_restore(FetchTimingInfo*, FetchTimingInfoABI const*, ReadonlyBytes alpn_negotiated_protocol);
+FETCH_API void web_fetch_timing_info_append_server_timing_header(FetchTimingInfo*, ReadonlyBytes);
 FETCH_API void web_fetch_timing_info_alpn_negotiated_protocol(FetchTimingInfo const*, void* context, void (*callback)(void*, ReadonlyBytes));
 FETCH_API void web_fetch_timing_info_for_each_server_timing_header(FetchTimingInfo const*, void* context, void (*callback)(void*, ReadonlyBytes));
 FETCH_API void web_fetch_timing_info_unref(FetchTimingInfo*);
@@ -205,6 +207,35 @@ void web_fetch_timing_info_read(FetchTimingInfo const* timing_info, FetchTimingI
         .has_final_connection_timing_info = connection_timing_info.has_value(),
         .render_blocking = timing_info->render_blocking(),
     };
+}
+
+void web_fetch_timing_info_restore(FetchTimingInfo* timing_info, FetchTimingInfoABI const* values, ReadonlyBytes alpn_negotiated_protocol)
+{
+    timing_info->set_start_time(values->start_time);
+    timing_info->set_redirect_start_time(values->redirect_start_time);
+    timing_info->set_redirect_end_time(values->redirect_end_time);
+    timing_info->set_post_redirect_start_time(values->post_redirect_start_time);
+    timing_info->set_final_service_worker_start_time(values->final_service_worker_start_time);
+    timing_info->set_final_network_request_start_time(values->final_network_request_start_time);
+    timing_info->set_first_interim_network_response_start_time(values->first_interim_network_response_start_time);
+    timing_info->set_final_network_response_start_time(values->final_network_response_start_time);
+    timing_info->set_end_time(values->end_time);
+    timing_info->set_render_blocking(values->render_blocking);
+    if (values->has_final_connection_timing_info) {
+        timing_info->set_final_connection_timing_info({
+            .domain_lookup_start_time = values->domain_lookup_start_time,
+            .domain_lookup_end_time = values->domain_lookup_end_time,
+            .connection_start_time = values->connection_start_time,
+            .connection_end_time = values->connection_end_time,
+            .secure_connection_start_time = values->secure_connection_start_time,
+            .alpn_negotiated_protocol = ByteString { alpn_negotiated_protocol },
+        });
+    }
+}
+
+void web_fetch_timing_info_append_server_timing_header(FetchTimingInfo* timing_info, ReadonlyBytes header)
+{
+    timing_info->server_timing_headers().append(String::from_utf8_with_replacement_character(header));
 }
 
 void web_fetch_timing_info_alpn_negotiated_protocol(FetchTimingInfo const* timing_info, void* context, void (*callback)(void*, ReadonlyBytes))

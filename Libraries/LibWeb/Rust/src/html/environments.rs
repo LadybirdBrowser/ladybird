@@ -18,6 +18,7 @@ use core::ptr::NonNull;
 
 use libgc_api::capi::GCVisitor;
 use libgc_api::{MemberSlot, Trace};
+use libsnapshot_rust::{SnapshotInParts, Writer};
 use liburl_rust::origin::Origin;
 use liburl_rust::{FfiOrigin, RustUrl, Url};
 
@@ -69,16 +70,20 @@ pub struct WorkletEnvironmentSettingsObjectAlgorithms {
 }
 
 /// The state of a settings object that C++ only reaches through the functions below.
+#[derive(SnapshotInParts)]
 pub struct EnvironmentSettingsObjectState {
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-id
+    #[snapshot(made_again = "by the navigation to the loaded page")]
     id: OnceCell<String>,
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-creation-url
+    #[snapshot(made_again = "by the navigation to the loaded page")]
     creation_url: RefCell<Url>,
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-top-level-creation-url
     // Null or a URL that represents the creation URL of the "top-level" environment. It is null for workers and
     // worklets.
+    #[snapshot(made_again = "by the navigation to the loaded page")]
     top_level_creation_url: RefCell<Option<Url>>,
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-top-level-origin
@@ -86,23 +91,28 @@ pub struct EnvironmentSettingsObjectState {
     // is null (i.e., when there is no response yet); otherwise it is the "top-level" environment's origin. For a
     // dedicated worker or worklet it is the top-level origin of its creator. For a shared or service worker it is an
     // implementation-defined value.
+    #[snapshot(made_again = "by the navigation to the loaded page")]
     top_level_origin: RefCell<Option<Origin>>,
 
+    #[snapshot(made_again = "by the navigation to the loaded page")]
     algorithms: EnvironmentSettingsObjectAlgorithms,
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#environment-settings-object
-#[derive(Trace)]
+#[derive(SnapshotInParts, Trace)]
 #[repr(C)]
 pub struct EnvironmentSettingsObjectCore {
     /// https://html.spec.whatwg.org/multipage/webappapis.html#realm-execution-context
     /// The RealmExecutionContext of Bindings/Rust/src/html/environments.rs.
+    #[snapshot(made_again = "with the window")]
     realm_execution_context: ForeignCellMember,
 
     /// The object that the global object wraps, which is the same in every world.
+    #[snapshot(made_again = "with the window")]
     global_scope: EventTargetMember,
 
     #[gc(untraced = "the state holds no cells")]
+    #[snapshot(made_again = "refuse_what_files_lack_of_settings_object() asks it")]
     state: NonNull<EnvironmentSettingsObjectState>,
 
     /// https://tc39.es/ecma262/#sec-agent-clusters
@@ -111,26 +121,32 @@ pub struct EnvironmentSettingsObjectCore {
     //         a dedicated worker's or a worklet's is its owner's; and a shared or service worker agent names a cluster
     //         of its own. An absent value names no cluster at all, and so matches none.
     #[gc(untraced)]
+    #[snapshot(made_again = "by the navigation to the loaded page")]
     agent_cluster_id: Cell<u64>,
     #[gc(untraced)]
+    #[snapshot(made_again = "by the navigation to the loaded page")]
     has_agent_cluster_id: Cell<bool>,
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#agent-cluster-cross-origin-isolation
     #[gc(untraced)]
+    #[snapshot(made_again = "by the navigation to the loaded page")]
     agent_cluster_cross_origin_isolation_mode: Cell<CrossOriginIsolationMode>,
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#is-origin-keyed
     // NB: Only the settings object of a Window has a meaningful one.
     #[gc(untraced)]
+    #[snapshot(made_again = "by the navigation to the loaded page")]
     agent_cluster_is_origin_keyed: Cell<bool>,
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-execution-ready-flag
     #[gc(untraced)]
+    #[snapshot(made_again = "by the navigation to the loaded page")]
     execution_ready: Cell<bool>,
 
     /// https://w3c.github.io/ServiceWorker/#service-worker-client-discarded-flag
     // A service worker client has an associated discarded flag. It is initially unset.
     #[gc(untraced)]
+    #[snapshot(refused = "a window that the browser has let go of")]
     discarded: Cell<bool>,
 }
 
@@ -229,6 +245,12 @@ impl EnvironmentSettingsObjectCore {
     pub fn set_agent_cluster_is_origin_keyed(&self, is_origin_keyed: bool) {
         self.agent_cluster_is_origin_keyed.set(is_origin_keyed);
     }
+}
+
+/// Refuses the page for everything about the settings object of its window that no file has.
+pub fn refuse_what_files_lack_of_settings_object(core: &EnvironmentSettingsObjectCore, writer: &mut Writer<'_>) {
+    core.refuse_what_files_lack(writer);
+    core.state().refuse_what_files_lack(writer);
 }
 
 fn create_state(algorithms: EnvironmentSettingsObjectAlgorithms) -> NonNull<EnvironmentSettingsObjectState> {

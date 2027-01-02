@@ -547,7 +547,7 @@ pub(super) fn viewport_dependent_nodes(
 /// Has the engine keep the random base values of the keys that name the element whose style node `node` was, as the
 /// element loses it, in a slot the element holds, or answers none where no element has any.
 pub(crate) fn park_element_random_base_values(host: &DocumentHost, node: StyleNodeID) -> Option<ParkedBaseValues> {
-    if !host.element_random_base_values_may_exist() {
+    if !host.random_base_values_may_have_been_drawn() {
         return None;
     }
     let slot = ParkedBaseValues::default();

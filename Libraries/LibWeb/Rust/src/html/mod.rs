@@ -112,7 +112,7 @@ pub(crate) mod media_data;
 mod media_fragment;
 pub mod media_presentation;
 pub(crate) mod media_statistics;
-pub(crate) mod meta;
+pub mod meta;
 pub(crate) mod microsyntaxes;
 pub mod mouse_selection;
 pub(crate) mod named_properties;

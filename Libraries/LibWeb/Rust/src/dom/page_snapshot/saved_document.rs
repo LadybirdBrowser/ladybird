@@ -8,12 +8,22 @@
 
 use ak::{Utf16FlyString, Utf16String};
 use libsnapshot_rust::{Refusal, Snapshot, SnapshotFlags};
+use liburl_rust::url::{BasicParseOptions, basic_parse};
 use libweb_html_tokenizer::parser::QuirksMode;
 
+use crate::animations::timeline_host::restore_time_of_default_document_timeline;
+use crate::css::style::document_style::{
+    script_has_matched_dark_color_scheme, set_script_has_matched_dark_color_scheme,
+};
 use crate::css::style::scope_sheets::{preferred_css_style_sheet_set_name, set_preferred_css_style_sheet_set_name};
-use crate::dom::bindings::{main_thread_and_node, node};
+use crate::dom::bindings::{may_run_script_and_node, node};
+use crate::dom::cssom_view::viewport_scroll_offset;
+use crate::dom::loaded_page::set_frozen_base_url;
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::*;
+use crate::dom::strings::StringField;
+use crate::html::document_lifecycle::set_visibility_state_silently;
+use crate::html::parser::set_document_mode;
 use crate::stage::OnMainThread;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Snapshot)]
@@ -41,6 +51,21 @@ pub struct DocumentHead {
     pub http_status: u16,
     #[snapshot("referrer")]
     pub referrer: Utf16String,
+    /// In milliseconds since the epoch.
+    #[snapshot("last modified")]
+    pub last_modified: Option<i64>,
+    #[snapshot("language of the Content-Language header")]
+    pub http_content_language: Option<Utf16String>,
+    /// https://html.spec.whatwg.org/multipage/semantics.html#pragma-set-default-language
+    #[snapshot("pragma-set default language")]
+    pub pragma_set_default_language: Option<Utf16String>,
+    /// https://html.spec.whatwg.org/multipage/semantics.html#frozen-base-url
+    #[snapshot("frozen base URL")]
+    pub frozen_base_url: Option<String>,
+    #[snapshot("is hidden")]
+    pub is_hidden: bool,
+    #[snapshot("script has matched a dark color scheme")]
+    pub script_has_matched_dark_color_scheme: bool,
     /// https://drafts.csswg.org/cssom/#preferred-css-style-sheet-set-name
     #[snapshot("preferred CSS style sheet set name")]
     pub preferred_css_style_sheet_set_name: Option<Utf16String>,
@@ -61,13 +86,20 @@ impl DocumentHead {
             },
             http_status: core.http_status.get(),
             referrer: core.referrer().to_utf16_string(),
+            last_modified: core.last_modified(),
+            http_content_language: core.http_content_language.get().map(StringField::to_utf16_string),
+            pragma_set_default_language: core.pragma_set_default_language.get().map(StringField::to_utf16_string),
+            frozen_base_url: core.frozen_base_url.get().map(|url| url.as_str().to_owned()),
+            is_hidden: core.is_hidden(),
+            script_has_matched_dark_color_scheme: script_has_matched_dark_color_scheme(document),
             preferred_css_style_sheet_set_name: preferred_css_style_sheet_set_name(document),
         }
     }
 
     /// Gives a document without nodes what the file has. The navigation has made it with the URL.
     pub fn restore(&self, cx: impl OnMainThread, document: &NodeCell) -> Result<(), Refusal> {
-        let (mut main_thread, document) = main_thread_and_node(cx, document);
+        let (mut main_thread, document) = may_run_script_and_node(cx, document);
+        let main_thread = &mut main_thread;
         let core = document.document_core();
         if core.url.get().as_str() != self.url {
             return Err(Refusal::damaged("the document has another URL"));
@@ -85,7 +117,28 @@ impl DocumentHead {
             DocumentMode::LimitedQuirks => QuirksMode::Limited,
             DocumentMode::Quirks => QuirksMode::Yes,
         };
-        crate::html::parser::set_document_mode(&mut main_thread, document, mode);
+        set_document_mode(main_thread, document, mode);
+        if let Some(last_modified) = self.last_modified {
+            core.set_last_modified(last_modified);
+        }
+        if let Some(language) = &self.http_content_language {
+            core.set_http_content_language(language.clone());
+        }
+        if let Some(language) = &self.pragma_set_default_language {
+            core.set_pragma_set_default_language(language.clone());
+        }
+        if let Some(url) = &self.frozen_base_url {
+            let url = basic_parse(url, BasicParseOptions::default());
+            if !url.is_some_and(|url| set_frozen_base_url(cx, document.cell(), url)) {
+                return Err(Refusal::damaged("no document has this base URL"));
+            }
+        }
+        let visibility_state = match self.is_hidden {
+            true => DOCUMENT_VISIBILITY_STATE_HIDDEN,
+            false => DOCUMENT_VISIBILITY_STATE_VISIBLE,
+        };
+        set_visibility_state_silently(main_thread, document, visibility_state);
+        set_script_has_matched_dark_color_scheme(document, self.script_has_matched_dark_color_scheme);
         Ok(())
     }
 
@@ -93,6 +146,81 @@ impl DocumentHead {
     pub fn restore_preferred_css_style_sheet_set_name(self, cx: impl OnMainThread, document: &NodeCell) {
         set_preferred_css_style_sheet_set_name(node(cx, document), self.preferred_css_style_sheet_set_name);
     }
+}
+
+/// When things happened to the document. All of it but the start of the navigation counts from there, which is on the
+/// monotonic clock of the process.
+#[derive(Snapshot)]
+pub struct DocumentTimes {
+    #[snapshot("load timing")]
+    pub load_timing: DocumentLoadTimingInfo,
+    #[snapshot("unload timing of the previous document")]
+    pub unload_timing_of_previous_document: DocumentUnloadTimingInfo,
+    #[snapshot("when it was saved")]
+    pub saved_at: MonotonicClock,
+}
+
+/// What the monotonic clock says at some moment, in milliseconds.
+#[derive(Clone, Copy, Debug, PartialEq, Snapshot)]
+pub struct MonotonicClock {
+    #[snapshot("now")]
+    pub now: f64,
+    /// https://w3c.github.io/hr-time/#dfn-estimated-monotonic-time-of-the-unix-epoch
+    #[snapshot("the Unix epoch")]
+    pub unix_epoch: f64,
+}
+
+impl DocumentTimes {
+    pub fn of(cx: impl OnMainThread, document: &NodeCell, clock: MonotonicClock) -> Self {
+        let document = node(cx, document);
+        let core = document.document_core();
+        Self {
+            load_timing: core.load_timing_info(),
+            unload_timing_of_previous_document: core.previous_document_unload_timing(),
+            saved_at: clock,
+        }
+    }
+
+    /// Gives a document without nodes the times, so that time goes on for the page as the clock on the wall did.
+    pub fn restore(&self, cx: impl OnMainThread, document: &NodeCell, clock: MonotonicClock) -> Result<(), Refusal> {
+        let document = node(cx, document);
+        let navigation_start_time = self.load_timing.navigation_start_time;
+        if !(navigation_start_time <= self.saved_at.now && self.saved_at.now.is_finite()) {
+            return Err(Refusal::damaged("the page was saved before its navigation"));
+        }
+        let navigation_start_time = start_time_on_clock(navigation_start_time, self.saved_at, clock);
+        if !navigation_start_time.is_finite() {
+            return Err(Refusal::damaged("the navigation started at no time"));
+        }
+        let core = document.document_core();
+        core.set_load_timing_info(DocumentLoadTimingInfo {
+            navigation_start_time,
+            ..self.load_timing
+        });
+        core.set_previous_document_unload_timing(self.unload_timing_of_previous_document);
+        restore_time_of_default_document_timeline(document);
+        Ok(())
+    }
+}
+
+/// `start_time` of the clock that said `saved_at`, on the clock that says `now`. The time since then never gets less,
+/// even if the clock on the wall was set back.
+fn start_time_on_clock(start_time: f64, saved_at: MonotonicClock, now: MonotonicClock) -> f64 {
+    let by_the_wall = start_time - saved_at.unix_epoch + now.unix_epoch;
+    let as_if_no_time_had_passed = now.now - (saved_at.now - start_time);
+    by_the_wall.min(as_if_no_time_had_passed)
+}
+
+/// Whether the page is not where it starts out. No file has how far it is scrolled.
+pub fn is_scrolled(cx: impl OnMainThread, document: &NodeCell) -> bool {
+    !viewport_scroll_offset(node(cx, document)).is_zero()
+}
+
+/// Whether style has values of random(), which it would draw anew.
+pub fn has_random_style(cx: impl OnMainThread, document: &NodeCell) -> bool {
+    let document = node(cx, document);
+    let render_host = document.document_core().render_host();
+    render_host.is_some_and(|host| host.random_base_values_may_have_been_drawn())
 }
 
 #[derive(SnapshotFlags)]
@@ -195,4 +323,39 @@ pub(in crate::dom) enum DocumentOpenFlags {
     HasHadKeyboardScrollState = DOCUMENT_OPEN_HAS_HAD_KEYBOARD_SCROLL_STATE,
     #[snapshot(made_again = "as style runs again")]
     HasHadSvgPaintResource = DOCUMENT_OPEN_HAS_HAD_SVG_PAINT_RESOURCE,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The page was saved 200 ms after its navigation, which started 400 ms after the epoch of the clock on the wall.
+    const START_TIME: f64 = 1_300.0;
+    const SAVED_AT: MonotonicClock = MonotonicClock {
+        now: 1_500.0,
+        unix_epoch: 900.0,
+    };
+
+    fn time_since_navigation(now: MonotonicClock) -> f64 {
+        now.now - start_time_on_clock(START_TIME, SAVED_AT, now)
+    }
+
+    #[test]
+    fn time_while_a_page_was_away_counts() {
+        // NB: The clock of the other process started 3 s later.
+        let now = MonotonicClock {
+            now: 2_500.0,
+            unix_epoch: -2_100.0,
+        };
+        assert_eq!(time_since_navigation(now), 4_200.0);
+    }
+
+    #[test]
+    fn time_never_goes_back_for_a_page() {
+        let now_with_clock_on_wall_set_back = MonotonicClock {
+            now: 50.0,
+            unix_epoch: -500.0,
+        };
+        assert_eq!(time_since_navigation(now_with_clock_on_wall_set_back), 200.0);
+    }
 }

@@ -8,11 +8,19 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Span;
+use libsnapshot_rust::Snapshot;
+use libsnapshot_rust::field::SavedBytes;
 
 unsafe extern "C" {
     /// Returns a reference to a new fetch timing info with the start time, which the caller takes over.
     fn web_fetch_timing_info_create(start_time: f64) -> *mut c_void;
     fn web_fetch_timing_info_read(timing_info: *mut c_void, values: *mut FetchTimingInfo);
+    fn web_fetch_timing_info_restore(
+        timing_info: *mut c_void,
+        values: *const FetchTimingInfo,
+        alpn_negotiated_protocol: Span<'_, u8>,
+    );
+    fn web_fetch_timing_info_append_server_timing_header(timing_info: *mut c_void, header: Span<'_, u8>);
     fn web_fetch_timing_info_alpn_negotiated_protocol(
         timing_info: *mut c_void,
         context: *mut c_void,
@@ -27,31 +35,48 @@ unsafe extern "C" {
 }
 
 /// https://fetch.spec.whatwg.org/#connection-timing-info
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, Snapshot)]
 #[repr(C)]
 pub(crate) struct ConnectionTimingInfo {
+    #[snapshot("domain lookup start time")]
     pub(crate) domain_lookup_start_time: f64,
+    #[snapshot("domain lookup end time")]
     pub(crate) domain_lookup_end_time: f64,
+    #[snapshot("connection start time")]
     pub(crate) connection_start_time: f64,
+    #[snapshot("connection end time")]
     pub(crate) connection_end_time: f64,
+    #[snapshot("secure connection start time")]
     pub(crate) secure_connection_start_time: f64,
 }
 
 /// https://fetch.spec.whatwg.org/#fetch-timing-info
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, Snapshot)]
 #[repr(C)]
 pub(crate) struct FetchTimingInfo {
+    #[snapshot("start time")]
     pub(crate) start_time: f64,
+    #[snapshot("redirect start time")]
     pub(crate) redirect_start_time: f64,
+    #[snapshot("redirect end time")]
     pub(crate) redirect_end_time: f64,
+    #[snapshot("post-redirect start time")]
     pub(crate) post_redirect_start_time: f64,
+    #[snapshot("final service worker start time")]
     pub(crate) final_service_worker_start_time: f64,
+    #[snapshot("final network-request start time")]
     pub(crate) final_network_request_start_time: f64,
+    #[snapshot("first interim network-response start time")]
     pub(crate) first_interim_network_response_start_time: f64,
+    #[snapshot("final network-response start time")]
     pub(crate) final_network_response_start_time: f64,
+    #[snapshot("end time")]
     pub(crate) end_time: f64,
+    #[snapshot("final connection timing info")]
     final_connection_timing_info: ConnectionTimingInfo,
+    #[snapshot("has final connection timing info")]
     has_final_connection_timing_info: bool,
+    #[snapshot("render-blocking")]
     pub(crate) render_blocking: bool,
 }
 
@@ -60,6 +85,17 @@ impl FetchTimingInfo {
         self.has_final_connection_timing_info
             .then_some(self.final_connection_timing_info)
     }
+}
+
+/// What the file of a page has of a fetch timing info.
+#[derive(Snapshot)]
+pub(crate) struct SavedFetchTimingInfo {
+    #[snapshot("values")]
+    values: FetchTimingInfo,
+    #[snapshot("ALPN negotiated protocol")]
+    alpn_negotiated_protocol: SavedBytes,
+    #[snapshot("server-timing headers")]
+    server_timing_headers: Vec<SavedBytes>,
 }
 
 /// https://fetch.spec.whatwg.org/#fetch-timing-info
@@ -110,6 +146,27 @@ impl CppFetchTimingInfo {
             web_fetch_timing_info_for_each_server_timing_header(self.0.as_ptr(), (&raw mut headers).cast(), append);
         };
         headers
+    }
+
+    pub(crate) fn saved(&self) -> SavedFetchTimingInfo {
+        SavedFetchTimingInfo {
+            values: self.read(),
+            alpn_negotiated_protocol: SavedBytes(self.alpn_negotiated_protocol()),
+            server_timing_headers: self.server_timing_headers().into_iter().map(SavedBytes).collect(),
+        }
+    }
+
+    pub(crate) fn from_saved(saved: &SavedFetchTimingInfo) -> Self {
+        let timing_info = Self::with_start_time(saved.values.start_time);
+        let protocol = Span::new(&saved.alpn_negotiated_protocol.0);
+        // SAFETY: This holds the only reference to the timing info, and LibWeb copies what it is given.
+        unsafe {
+            web_fetch_timing_info_restore(timing_info.0.as_ptr(), &raw const saved.values, protocol);
+            for SavedBytes(header) in &saved.server_timing_headers {
+                web_fetch_timing_info_append_server_timing_header(timing_info.0.as_ptr(), Span::new(header));
+            }
+        }
+        timing_info
     }
 }
 

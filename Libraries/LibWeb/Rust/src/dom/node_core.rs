@@ -17,7 +17,7 @@ use core::mem::MaybeUninit;
 use core::num::NonZeroU32;
 use core::ptr::NonNull;
 use libsnapshot_rust::field::AtRest;
-use libsnapshot_rust::{SnapshotFlags, SnapshotInParts};
+use libsnapshot_rust::{Snapshot, SnapshotFlags, SnapshotInParts};
 use libweb_html_tokenizer::parser::QuirksMode;
 use std::rc::Rc;
 
@@ -42,6 +42,7 @@ use super::id_map::IdMapField;
 use super::node_ref::NodeRef;
 use super::page_snapshot::saved_document::{
     DocumentEditingFlags, DocumentExtraFlags, DocumentFlags, DocumentHead, DocumentOpenFlags, DocumentStyleFlags,
+    DocumentTimes,
 };
 use super::page_snapshot::saved_node::NodeFlags;
 use super::selector_query::SelectorQueryCacheField;
@@ -956,33 +957,43 @@ pub enum DocumentCell {
 
 /// https://html.spec.whatwg.org/multipage/dom.html#document-load-timing-info
 #[repr(C)]
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, Snapshot)]
 pub struct DocumentLoadTimingInfo {
     /// https://html.spec.whatwg.org/multipage/dom.html#navigation-start-time
+    #[snapshot("navigation start time")]
     pub navigation_start_time: f64,
     /// https://html.spec.whatwg.org/multipage/dom.html#dom-interactive-time
+    #[snapshot("DOM interactive time")]
     pub dom_interactive_time: f64,
     /// https://html.spec.whatwg.org/multipage/dom.html#dom-content-loaded-event-start-time
+    #[snapshot("DOM content loaded event start time")]
     pub dom_content_loaded_event_start_time: f64,
     /// https://html.spec.whatwg.org/multipage/dom.html#dom-content-loaded-event-end-time
+    #[snapshot("DOM content loaded event end time")]
     pub dom_content_loaded_event_end_time: f64,
     /// https://html.spec.whatwg.org/multipage/dom.html#dom-complete-time
+    #[snapshot("DOM complete time")]
     pub dom_complete_time: f64,
     /// https://html.spec.whatwg.org/multipage/dom.html#load-event-start-time
+    #[snapshot("load event start time")]
     pub load_event_start_time: f64,
     /// https://html.spec.whatwg.org/multipage/dom.html#load-event-end-time
+    #[snapshot("load event end time")]
     pub load_event_end_time: f64,
     /// AD-HOC: When the current document readiness first became "loading", for PerformanceTiming's domLoading.
+    #[snapshot("DOM loading time")]
     pub dom_loading_time: f64,
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#document-unload-timing-info
 #[repr(C)]
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, Snapshot)]
 pub struct DocumentUnloadTimingInfo {
     /// https://html.spec.whatwg.org/multipage/dom.html#unload-event-start-time
+    #[snapshot("unload event start time")]
     pub unload_event_start_time: f64,
     /// https://html.spec.whatwg.org/multipage/dom.html#unload-event-end-time
+    #[snapshot("unload event end time")]
     pub unload_event_end_time: f64,
 }
 
@@ -1133,7 +1144,7 @@ pub struct DocumentCore {
     open_flags: Cell<u8>,
     /// The visibility state of the document, a DOCUMENT_VISIBILITY_STATE_* value.
     /// https://html.spec.whatwg.org/multipage/interaction.html#visibility-state
-    #[snapshot(refused = "a document that nobody sees")]
+    #[snapshot(in_part = DocumentHead::is_hidden)]
     visibility_state: Cell<u8>,
     /// The DocumentLifecycleFlag bits.
     #[snapshot(flags = DocumentLifecycleFlag)]
@@ -1156,12 +1167,12 @@ pub struct DocumentCore {
     #[snapshot(refused = "an element that the mouse is over")]
     hovered_node: NodeMember,
     /// https://html.spec.whatwg.org/multipage/semantics.html#pragma-set-default-language
-    #[snapshot(refused = "a default language that a meta element sets")]
-    pragma_set_default_language: OptionalStringField,
+    #[snapshot(in_part = DocumentHead::pragma_set_default_language)]
+    pub(crate) pragma_set_default_language: OptionalStringField,
     /// The language the Content-Language header of the response the document was created from gave, which C++ sets as
     /// it creates the document.
-    #[snapshot(refused = "a Content-Language header")]
-    http_content_language: OptionalStringField,
+    #[snapshot(in_part = DocumentHead::http_content_language)]
+    pub(crate) http_content_language: OptionalStringField,
     /// https://html.spec.whatwg.org/multipage/dom.html#the-document's-referrer
     #[snapshot(in_part = DocumentHead::referrer)]
     referrer: StringField,
@@ -1175,7 +1186,7 @@ pub struct DocumentCore {
     #[snapshot(made_again = "of the navigation to the loaded page")]
     navigation_id: OptionalStringField,
     /// In milliseconds since the epoch, where has_last_modified is set.
-    #[snapshot(made_again = "has_last_modified refuses a document that has one")]
+    #[snapshot(in_part = DocumentHead::last_modified)]
     last_modified: Cell<i64>,
     /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-ancestor-origins-list
     #[snapshot(made_again = "from the documents around it")]
@@ -1187,7 +1198,7 @@ pub struct DocumentCore {
     #[snapshot(refused = "localStorage")]
     local_storage_holder: WrappableMember,
     /// https://w3c.github.io/navigation-timing/#dfn-navigation-timing-entry
-    #[snapshot(made_again = "by the navigation to the loaded page, and the bindings refuse the performance object")]
+    #[snapshot(made_again = "with the performance entries of the window")]
     navigation_timing_entry: PerformanceNavigationTimingMember,
     /// See Bindings/Rust/src/intersection_observer/document_intersection_observers.rs.
     #[snapshot(refused = "an IntersectionObserver")]
@@ -1218,11 +1229,11 @@ pub struct DocumentCore {
     pub(crate) http_status: Cell<u16>,
     /// https://html.spec.whatwg.org/multipage/dom.html#load-timing-info
     #[gc(untraced = "the times hold no cells")]
-    #[snapshot(made_again = "of the navigation to the loaded page")]
+    #[snapshot(in_part = DocumentTimes::load_timing)]
     load_timing_info: Cell<DocumentLoadTimingInfo>,
     /// https://html.spec.whatwg.org/multipage/dom.html#previous-document-unload-timing
     #[gc(untraced = "the times hold no cells")]
-    #[snapshot(made_again = "of the navigation to the loaded page")]
+    #[snapshot(in_part = DocumentTimes::unload_timing_of_previous_document)]
     previous_document_unload_timing: Cell<DocumentUnloadTimingInfo>,
     /// The stamp of the last change to the set of style sheets of the document or of any of its shadow roots.
     #[snapshot(made_again = "tells the states of one page from each other")]
@@ -1235,7 +1246,7 @@ pub struct DocumentCore {
     style_scope: StyleScopeField,
     /// What the document keeps for its style, see css/style/document_style.rs.
     #[gc(untraced = "it holds no cells")]
-    #[snapshot(made_again = "style and layout run again")]
+    #[snapshot(in_parts)]
     style: DocumentStyleField,
     /// The Picture-in-Picture element of the document, which C++ sets.
     /// https://w3c.github.io/picture-in-picture/#picture-in-picture-element
@@ -1301,7 +1312,7 @@ pub struct DocumentCore {
     ready_for_post_load_tasks: Cell<bool>,
     #[snapshot(refused = "a decoded image")]
     is_decoded_svg: Cell<bool>,
-    #[snapshot(refused = "a Last-Modified header")]
+    #[snapshot(in_part = DocumentHead::last_modified)]
     has_last_modified: Cell<bool>,
     /// The cell of the MediaQueryLists of the document, or none where script made none, see
     /// Bindings/Rust/src/css/document_media_query_lists.rs.
@@ -1337,7 +1348,7 @@ pub struct DocumentCore {
     /// The frozen base URL of the first base element with an href attribute, see html/base.rs.
     /// https://html.spec.whatwg.org/multipage/semantics.html#frozen-base-url
     #[gc(untraced = "a URL holds no cells")]
-    #[snapshot(refused = "a base element")]
+    #[snapshot(in_part = DocumentHead::frozen_base_url)]
     pub(crate) frozen_base_url: OptionalUrlField,
     /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-about-base-url
     #[gc(untraced = "a URL holds no cells")]
@@ -1421,6 +1432,9 @@ pub struct DocumentCore {
     /// Whether the cursor over the page may differ from the one shown, as a style update changed that of some box.
     #[snapshot(made_again = "style and layout run again")]
     pub(crate) cursor_may_be_stale: Cell<bool>,
+    /// Whether a meta element has ever set the referrer policy of the document.
+    #[snapshot(made_again = "from the meta elements, or else the page is refused")]
+    pub(crate) a_meta_element_has_set_the_referrer_policy: Cell<bool>,
     /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-internal-ancestor-origin-objects-list
     #[gc(untraced = "an origin holds no cells")]
     #[snapshot(made_again = "from the documents around it")]
@@ -1567,6 +1581,7 @@ impl DocumentCore {
             ready_for_post_load_tasks: Cell::new(false),
             is_decoded_svg: Cell::new(false),
             has_last_modified: Cell::new(false),
+            a_meta_element_has_set_the_referrer_policy: Cell::new(false),
             media_query_lists: WrappableMember::null(),
             adopted_style_sheets: WrappableMember::null(),
             available_images: AvailableImagesField::null(),

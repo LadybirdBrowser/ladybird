@@ -333,7 +333,7 @@ impl Window {
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-opener
     // NB: An HTML::WindowProxy, or null.
-    fn opener(&self) -> *mut c_void {
+    pub(crate) fn opener(&self) -> *mut c_void {
         // 1. Let current be this's browsing context.
         // 2. If current is null, then return null.
         let Some(current) = self.window.browsing_context() else {

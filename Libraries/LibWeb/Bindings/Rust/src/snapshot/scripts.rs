@@ -13,10 +13,11 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::snapshot::{KindWithHead, header, next_cell};
 use libjs_rust::api::{CellHeader, Gc, ScriptOrModule};
-use libsnapshot_rust::{AnyCell, Kind, Loader, Refusal, Rule, Snapshot, SnapshotInParts, Writer};
+use libsnapshot_rust::{AnyCell, Kind, Loader, Refusal, Rule, Snapshot, SnapshotField, SnapshotInParts, Wire, Writer};
 use liburl_rust::{BasicParseOptions, basic_parse};
 
-use super::{PageLoader, PageWriter, SavedCell, is_cpp_cell, kind_of, name_of_cell};
+use super::{PageLoader, PageWriter, SavedCell, is_cpp_cell, kind_of, name_of_cell, write_reference};
+use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::world::StoredValue;
 use crate::fetch::infrastructure::http::requests::ParserMetadata;
 use crate::fetch::request::{ReferrerPolicy, RequestCredentials, RequestPriority};
@@ -147,5 +148,27 @@ impl SavedCell for SavedClassicScript {
         }
         self.restore(page.vm, script);
         Ok(())
+    }
+}
+
+/// The script that started something, such as a timer.
+pub(crate) struct ReferenceToClassicScript(pub(crate) CppCell);
+
+impl SnapshotField for ReferenceToClassicScript {
+    fn wire() -> Wire {
+        Wire::Reference
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        write_reference(header(self.0.non_null().cast()), writer);
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        let (script, _) = loader.read_reference()?;
+        if !is_classic_script(header(script)) {
+            return Err(Refusal::damaged("a reference to a script leads to something else"));
+        }
+        // SAFETY: The script is a live cell of C++.
+        Ok(Self(unsafe { CppCell::from_raw(script.as_ptr().cast()) }))
     }
 }

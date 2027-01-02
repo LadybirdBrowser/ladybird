@@ -74,11 +74,16 @@ impl SnapshotInParts for PerformanceEntryTuple {
     fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
         // NB: The load of the saved page has entries of these types again, and no script has seen the ones of the page, or
         //     its performance object would refuse it.
-        let is_made_again = ["largest-contentful-paint", "navigation", "paint", "visibility-state"]
+        let is_made_again = ["largest-contentful-paint", "paint", "visibility-state"]
             .iter()
             .any(|name| self.entry_type == *name);
-        if !is_made_again && !self.performance_entry_buffer.is_empty() {
-            writer.refuse(format!("a performance entry of the type {}", self.entry_type.to_utf8()));
+        for entry in &self.performance_entry_buffer {
+            match entry {
+                AnyPerformanceEntry::PerformanceResourceTiming(entry) => entry.refuse_what_files_lack(writer),
+                AnyPerformanceEntry::PerformanceNavigationTiming(entry) => entry.refuse_what_files_lack(writer),
+                _ if is_made_again => {}
+                _ => writer.refuse(format!("a performance entry of the type {}", self.entry_type.to_utf8())),
+            }
         }
     }
 }
