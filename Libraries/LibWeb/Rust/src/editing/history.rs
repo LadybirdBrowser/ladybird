@@ -38,7 +38,8 @@
 //! which keeps it consistent while script or the collector run in between; the step that undo or redo is replaying
 //! stays in the history, which traces it, while its edit steps run.
 
-use crate::dom::entry_node::EntryNode;
+use crate::dom::bindings::{OnMainThread, may_run_script_and_node};
+use crate::dom::node::NodeCell;
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -1810,9 +1811,8 @@ pub(crate) fn apply_history_action(
 //          "historyRedo" at the step's editing host before touching anything; a canceled event means no mutation
 //          happens and no history entry is consumed. With nothing to undo or redo, no events fire at all.
 //          execCommand("undo") takes the command path instead, which never fires beforeinput.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_editing_perform_history_action(document: EntryNode<'_>, action: HistoryAction) {
-    let (mut main_thread, document) = document.enter_to_run_script();
+pub fn undo_or_redo(cx: impl OnMainThread, document: &NodeCell, action: HistoryAction) {
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
     perform_history_action(&mut main_thread, document, action);
 }
 

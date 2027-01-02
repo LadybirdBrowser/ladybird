@@ -28,27 +28,18 @@ use crate::bindings::promise::WaitingSteps;
 use crate::dom::document::{CppDocument, WeakCppDocument, document_from};
 use crate::html::navigable_scrolling::scroll_into_view::scroll_a_target_into_view;
 use crate::html::navigable_scrolling::{ScrollBehavior, request_repaint};
+use crate::page::editing_commands::focused_document;
 use crate::page::state::{PageState, PageStateRef};
 use crate::platform::timer::CppTimer;
 
-/// The documents of the page that find-in-page starts from, as C++ writes them.
-#[repr(C)]
-struct SearchedDocuments {
-    /// The active document of the page's traversable, or null where this process does not host it.
-    active_document: *mut c_void,
-    /// The active document of the navigable the user is in, or null where this process does not host it.
-    focused_document: *mut c_void,
-}
-
 unsafe extern "C" {
     /// Calls back with each document that find-in-page searches: the active document, and then those of the navigables
-    /// nested in it that this process hosts, in tree order.
+    /// nested in it that this process hosts, in tree order. Answers the active document.
     fn web_page_documents_to_search(
         page: *mut c_void,
-        documents: &mut SearchedDocuments,
         context: *mut c_void,
         append: unsafe extern "C" fn(*mut c_void, NonNull<c_void>),
-    );
+    ) -> *mut c_void;
     fn web_page_animates_find_in_page_dim(page: *mut c_void) -> bool;
 }
 
@@ -192,7 +183,7 @@ fn is_same_document(a: Option<&CppDocument>, b: Option<&CppDocument>) -> bool {
 }
 
 /// The document of a pointer that C++ answers, null or a live Document.
-fn document_or_none(document: *mut c_void) -> Option<CppDocument> {
+pub(super) fn document_or_none(document: *mut c_void) -> Option<CppDocument> {
     // SAFETY: Guaranteed by the caller.
     (!document.is_null()).then(|| unsafe { CppDocument::from_raw(document) })
 }
@@ -229,18 +220,12 @@ impl FindInPage {
             }
         }
 
-        let mut documents = SearchedDocuments {
-            active_document: core::ptr::null_mut(),
-            focused_document: core::ptr::null_mut(),
-        };
         let mut searched = MarkedVec::new(self.vm());
         // SAFETY: The page is live, and the list outlives the call.
-        unsafe {
-            web_page_documents_to_search(self.page.as_ptr(), &mut documents, (&raw mut searched).cast(), append);
-        }
+        let active = unsafe { web_page_documents_to_search(self.page.as_ptr(), (&raw mut searched).cast(), append) };
         Documents {
-            active: document_or_none(documents.active_document),
-            focused: document_or_none(documents.focused_document),
+            active: document_or_none(active),
+            focused: focused_document(&self.page, None),
             searched,
         }
     }

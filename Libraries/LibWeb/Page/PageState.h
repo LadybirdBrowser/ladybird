@@ -53,6 +53,9 @@ void web_page_unregister_video_sinks(GC::ForeignCell&);
 // Defined in Bindings/Rust/src/page/notifications.rs.
 void web_page_receive_notification_report(GC::ForeignCell&, u64 id, Page::NotificationReport);
 
+// Defined in Bindings/Rust/src/page/editing_commands.rs.
+void web_page_update_input_method_state(GC::ForeignCell&);
+
 // Defined in Bindings/Rust/src/page/messages_from_browser.rs.
 void web_page_handle_message_from_browser(GC::ForeignCell&, IPC::FfiRawMessage);
 

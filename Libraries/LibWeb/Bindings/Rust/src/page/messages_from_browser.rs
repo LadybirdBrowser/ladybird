@@ -12,8 +12,11 @@ use libipc_rust::cpp_connection::RawMessage;
 use libipc_rust::wire::{Misbehavior, Utf8String};
 use libjs_rust::api::Vm;
 use libweb_rust::editing::document_editing::{EDITING_SERVICE_SPELL_CHECKING, EDITING_SERVICE_WRITING_SUGGESTIONS};
+use libweb_rust::editing::history::HistoryAction;
+use libweb_rust::html::key_input::ClipboardAction;
 use libweb_rust::html::media_controls;
 
+use super::editing_commands::{self, web_page_update_input_method_state};
 use super::find_in_page::{self, Query, SearchDirection};
 use super::notifications::{NotificationReport, web_page_receive_notification_report};
 use super::pickers::{self, ColorPickerUpdateState};
@@ -48,6 +51,52 @@ impl web_content_server::Stub for PageStateRef {
 
     fn container_unfullscreen_complete(&mut self, message: ContainerUnfullscreenComplete) -> Handled {
         PageState::did_complete_containers(*self, message.navigable_id, false);
+        Ok(())
+    }
+
+    fn copy_selection(&mut self, message: CopySelection) -> Handled {
+        editing_commands::copy_or_cut(*self, message.only_document, ClipboardAction::Copy);
+        Ok(())
+    }
+
+    fn cut_selection(&mut self, message: CutSelection) -> Handled {
+        editing_commands::copy_or_cut(*self, message.only_document, ClipboardAction::Cut);
+        Ok(())
+    }
+
+    fn select_all(&mut self, message: SelectAll) -> Handled {
+        editing_commands::select_all(*self, message.only_document);
+        Ok(())
+    }
+
+    fn undo(&mut self, message: Undo) -> Handled {
+        editing_commands::undo_or_redo(*self, message.only_document, HistoryAction::Undo);
+        web_page_update_input_method_state(*self);
+        Ok(())
+    }
+
+    fn redo(&mut self, message: Redo) -> Handled {
+        editing_commands::undo_or_redo(*self, message.only_document, HistoryAction::Redo);
+        web_page_update_input_method_state(*self);
+        Ok(())
+    }
+
+    fn set_marked_text_from_input_method(&mut self, message: SetMarkedTextFromInputMethod) -> Handled {
+        editing_commands::set_marked_text(*self, &message.text.into());
+        web_page_update_input_method_state(*self);
+        Ok(())
+    }
+
+    fn commit_text_from_input_method(&mut self, message: CommitTextFromInputMethod) -> Handled {
+        let text = message.text.into();
+        editing_commands::commit_text(*self, &text, message.replacement_start, message.replacement_length);
+        web_page_update_input_method_state(*self);
+        Ok(())
+    }
+
+    fn unmark_text_from_input_method(&mut self, _: UnmarkTextFromInputMethod) -> Handled {
+        editing_commands::unmark_text(*self);
+        web_page_update_input_method_state(*self);
         Ok(())
     }
 

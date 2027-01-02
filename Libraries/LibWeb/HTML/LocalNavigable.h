@@ -252,16 +252,8 @@ public:
     [[nodiscard]] bool has_a_rendering_opportunity() const;
 
     Utf16String selected_text() const;
-    void copy_selection();
-    void cut_selection();
-    void select_all();
     void paste(Utf16View);
     void paste_from_clipboard(Vector<Clipboard::SystemClipboardItem>);
-    void undo();
-    void redo();
-    void set_marked_text_from_input_method(Utf16String const& text);
-    void commit_text_from_input_method(Utf16String const& text, i32 replacement_start = 0, i32 replacement_length = 0);
-    void unmark_text_from_input_method();
 
     Web::EventHandler& event_handler() { return m_event_handler; }
     Web::EventHandler const& event_handler() const { return m_event_handler; }

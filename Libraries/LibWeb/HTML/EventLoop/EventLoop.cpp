@@ -665,7 +665,7 @@ void EventLoop::process_input_events() const
                 result = EventResult::NothingToScroll;
             }
 
-            page_client.did_handle_input_event(event.page_id, event.event);
+            page_client.did_handle_input_event(event.event);
             finish_handling_input_event(input_event_id(event.event), result, input_routing_decision_for_finished_input_event(result));
         }
 

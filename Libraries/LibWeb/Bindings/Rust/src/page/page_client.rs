@@ -9,8 +9,8 @@ use core::ptr::NonNull;
 
 use ak::{Span, Utf16String};
 use libaudio_rust::playback_group_id::PlaybackGroupId;
-use libgfx_rust::IntSize;
 use libgfx_rust::image_frame::ImageFrameHandle;
+use libgfx_rust::{IntRect, IntSize};
 use libipc_rust::cpp_connection::{RawAttachment, RawMessage};
 use libipc_rust::wire::{AsyncMessage, Decode, EncodedMessage, EndpointMessage};
 use libjs_rust::api::{Root, Trace, Value, Vm};
@@ -20,6 +20,7 @@ use libscreencapture_rust::ipc_types::{
 };
 use liburl_rust::{RustUrl, Url};
 use libweb_rust::dom::fullscreen::FullscreenRequestType;
+use libweb_rust::editing::composition::InputMethodState;
 use libweb_rust::editing::spelling::SpellingError;
 use libweb_rust::editing::writing_suggestions::Suggestion;
 use libweb_rust::html::session_history_entry::SessionHistoryEntry;
@@ -593,6 +594,24 @@ impl CppPageClient {
 
     pub(crate) fn stop_gamepad_effects(&self, handle: u32) {
         self.post_to_browser(GamepadStopEffects { handle });
+    }
+
+    pub(super) fn did_run_clipboard_command(&self) {
+        self.post_to_browser(DidRunClipboardCommand { page_id: self.id() });
+    }
+
+    pub(super) fn did_update_input_method_state(&self, caret_rect: Option<IntRect>, state: InputMethodState) {
+        self.post_to_browser(DidUpdateInputMethodState {
+            page_id: self.id(),
+            caret_rect,
+            is_enabled: state.is_enabled,
+            is_sensitive: state.is_sensitive,
+            cursor_position: state.cursor,
+            anchor_position: state.anchor,
+            text_before_cursor: (&state.text_before_cursor).into(),
+            text_after_cursor: (&state.text_after_cursor).into(),
+            input_mode: state.input_mode,
+        });
     }
 
     pub(super) fn did_find_in_page(&self, result: FindInPageResult) {

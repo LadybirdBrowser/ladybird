@@ -240,9 +240,10 @@ mod ipc_types {
         MakeCredentialRequest as Web_WebAuthentication_MakeCredentialRequest,
         MakeCredentialResult as Web_WebAuthentication_MakeCredentialResult,
     };
-    use libgfx_rust::{Color as Gfx_Color, IntSize as Gfx_IntSize};
+    use libgfx_rust::{Color as Gfx_Color, IntRect as Web_DevicePixelRect, IntSize as Gfx_IntSize};
     use libscreencapture_rust::ipc_types::{ScreenCapture_DisplayCaptureOutcome, ScreenCapture_SelectionOptions};
     use libweb_rust::dom::fullscreen::FullscreenRequestType as Web_Fullscreen_RequestType;
+    use libweb_rust::editing::composition::InputMode as Web_HTML_InputMode;
     use libweb_rust::editing::spelling::SpellingError as Web_SpellingError;
     use libweb_rust::editing::writing_suggestions::Suggestion as Web_WritingSuggestion;
     use libweb_rust::translation::Run as Web_TranslationRun;
