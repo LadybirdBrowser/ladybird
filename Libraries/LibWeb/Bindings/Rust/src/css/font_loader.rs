@@ -78,7 +78,7 @@ pub(crate) fn load_font<T: WaitsForFont>(data: &[u8], document: Option<&CppDocum
 
     let cell = waiting.as_ptr().cast();
     if !data.starts_with(b"wOF2") || data.len() <= MAXIMUM_SIZE_OF_WOFF2_FONT_TO_DECOMPRESS_ON_MAIN_THREAD {
-        let typeface = FontData::unpack(data).and_then(|font_data| font_data.typeface(0, None));
+        let typeface = FontData::unpack(data).and_then(|font_data| font_data.typeface_for_page(0));
         // SAFETY: The caller passes the live cell that waits.
         unsafe { did_load_font::<T>(cell, typeface) };
         return;
@@ -109,7 +109,7 @@ pub extern "C" fn web_css_font_unpacking_run(unpacking: &mut FontUnpacking) {
 pub unsafe extern "C" fn web_css_font_unpacking_finish(unpacking: *mut FontUnpacking, cell: *mut c_void) {
     // SAFETY: Guaranteed by the caller.
     let unpacking = unsafe { Box::from_raw(unpacking) };
-    let typeface = unpacking.font_data.and_then(|font_data| font_data.typeface(0, None));
+    let typeface = unpacking.font_data.and_then(|font_data| font_data.typeface_for_page(0));
     // SAFETY: The unpacking comes with the function for the type of the cell.
     unsafe { (unpacking.did_load_font)(cell, typeface) };
 }

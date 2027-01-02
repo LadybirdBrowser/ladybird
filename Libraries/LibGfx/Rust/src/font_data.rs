@@ -6,6 +6,8 @@
 
 //! The data of a font, which typefaces, rasterizers and the font libraries of the platform share.
 
+use crate::glyph_nesting;
+use crate::sfnt;
 use crate::typeface::{FfiSystemFontIdentifier, Typeface};
 use crate::woff;
 use libcore_rust::anonymous_buffer::{AnonymousBuffer, SharedMemoryMapping, WritableSharedMemoryMapping};
@@ -102,6 +104,24 @@ impl FontData {
         system_font_identifier: Option<FfiSystemFontIdentifier>,
     ) -> Result<Arc<Typeface>, &'static str> {
         Typeface::of_font_data(self.clone(), ttc_index, system_font_identifier)
+    }
+
+    /// The face with an index of font data that comes from a page, or why it does not load. The face has no embedded
+    /// bitmaps. Installed fonts are not checked for their nesting, which takes reading every glyph of a file that is
+    /// mapped.
+    pub fn typeface_for_page(&self, ttc_index: u32) -> Result<Arc<Typeface>, &'static str> {
+        let face_index = ttc_index & 0xFFFF;
+        let mut font_data = self.clone();
+        if sfnt::has_embedded_bitmaps(self.bytes(), face_index) {
+            let data = self.bytes();
+            let mut copy = FontDataInSharedMemory::allocate(data.len()).ok_or("Failed to allocate the font data")?;
+            copy.bytes_mut()[..data.len()].copy_from_slice(data);
+            sfnt::drop_embedded_bitmaps(copy.bytes_mut(), face_index)?;
+            font_data = copy.into();
+        }
+        let typeface = font_data.typeface(ttc_index, None)?;
+        glyph_nesting::check_glyph_nesting(font_data.bytes(), face_index)?;
+        Ok(typeface)
     }
 }
 
