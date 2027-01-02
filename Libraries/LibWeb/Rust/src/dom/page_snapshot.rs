@@ -43,9 +43,29 @@ pub unsafe fn node_of_cell(cell: NonNull<c_void>, foreign_type: *const c_void) -
     is_node.then(|| unsafe { NodeRef::from_cell_unchecked(cell.cast()) })
 }
 
+/// Whether the user agent made `node` for the shadow tree of an element, as it makes the bar of a meter element.
+pub fn is_in_shadow_tree_of_user_agent(node: NodeRef) -> bool {
+    node.root().is_user_agent_internal_shadow_root()
+}
+
+/// Refuses the page for what the fields of such a node say that no file has.
+pub fn refuse_what_user_agent_does_not_make_again(node: NodeRef, writer: &mut Writer<'_>) {
+    if !node.is_shadow_root() {
+        refuse_what_files_lack_of_prefix(node, writer);
+    }
+}
+
 /// Refuses the page for everything about the node that no file has. This is the only way to write a node, so that no part
 /// of one is forgotten: each field of the prefix of its class says what becomes of it.
 pub fn refuse_what_files_lack_of_node(node: NodeRef, writer: &mut Writer<'_>) {
+    refuse_what_files_lack_of_prefix(node, writer);
+    if node.is_element() {
+        // SAFETY: Nodes are only written on the main thread.
+        unsafe { saved_node::refuse_elements_that_files_lack(node, writer) };
+    }
+}
+
+fn refuse_what_files_lack_of_prefix(node: NodeRef, writer: &mut Writer<'_>) {
     let class = node.class_id();
     // SAFETY: Each class of nodes starts with its prefix, and nothing changes the node meanwhile.
     unsafe {
@@ -53,10 +73,8 @@ pub fn refuse_what_files_lack_of_node(node: NodeRef, writer: &mut Writer<'_>) {
             prefix_of::<DocumentPrefix, _>(node.cell()).refuse_what_files_lack(writer);
         } else if class.is_a(NodeClassId::HTMLElement) {
             prefix_of::<HTMLElementPrefix, _>(node.cell()).refuse_what_files_lack(writer);
-            saved_node::refuse_elements_that_files_lack(node, writer);
         } else if class.is_a(NodeClassId::Element) {
             prefix_of::<ElementPrefix, _>(node.cell()).refuse_what_files_lack(writer);
-            saved_node::refuse_elements_that_files_lack(node, writer);
         } else if class.is_a(NodeClassId::CharacterData) {
             prefix_of::<CharacterDataPrefix, _>(node.cell()).refuse_what_files_lack(writer);
         } else if class.is_a(NodeClassId::DocumentFragment) {

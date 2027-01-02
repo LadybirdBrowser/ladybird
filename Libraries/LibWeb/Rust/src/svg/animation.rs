@@ -7,6 +7,8 @@
 //! The animation elements of SVG, the timelines of SVG document fragments, and the time events of the animations.
 //! https://svgwg.org/specs/animations/
 
+pub mod saved_timeline;
+
 use core::cell::{Cell, OnceCell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -23,6 +25,7 @@ use libwebcommon_rust::infra::strings::strip_leading_and_trailing_ascii_whitespa
 
 use smallvec::SmallVec;
 
+use self::saved_timeline::SavedTimeline;
 use super::attribute_parser::{
     TRANSFORM_ROTATE, TRANSFORM_SCALE, TRANSFORM_SKEW_X, TRANSFORM_SKEW_Y, TRANSFORM_TRANSLATE, Transform,
     animation_transform, parse_svg_clock_value_in_milliseconds, parse_svg_number, parse_svg_number_percentage,
@@ -79,8 +82,8 @@ crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The field of the SVG extras of a node that holds the state of an animation element, the timeline of an outermost
 /// svg element, or what a document does for them.
-#[derive(Default, SnapshotInParts)]
-pub(crate) struct SmilField(#[snapshot(refused = "an animation element of SVG")] OnceCell<Box<Smil>>);
+#[derive(Default)]
+pub(crate) struct SmilField(OnceCell<Box<Smil>>);
 
 enum Smil {
     AnimationElement(AnimationElementState),
@@ -207,13 +210,19 @@ fn host_document(node: NodeRef) -> NonNull<c_void> {
 //     timeline's: while the timeline runs, they start at the time on the document timeline at which its current time
 //     is zero, and while it is paused, they are held at the time it was paused at. Until the timeline begins, they
 //     stay idle.
-#[derive(Default)]
+#[derive(Default, SnapshotInParts)]
 struct TimeContainer {
+    #[snapshot(made_again = "with the animation elements, which refuse the page")]
     animations: RefCell<Vec<AnimationHandle>>,
+    #[snapshot(made_again = "the document of a page that is saved has loaded")]
     has_begun: Cell<bool>,
+    #[snapshot(in_part = SavedTimeline::is_paused)]
     is_paused: Cell<bool>,
+    #[snapshot(made_again = "the timeline has begun")]
     time_to_seek_to_once_begun: Cell<Option<f64>>,
+    #[snapshot(in_part = SavedTimeline::paused_time)]
     paused_time: Cell<f64>,
+    #[snapshot(in_part = SavedTimeline::zero_time)]
     zero_time: Cell<f64>,
 }
 

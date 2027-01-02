@@ -1,0 +1,13 @@
+afterLoad, expandos: ["of svg","of mi"]
+afterLoad, classes: ["SVGSVGElement","SVGCircleElement","SVGCircleElement","MathMLElement","MathMLElement"]
+afterLoad, sizes are as they were: true
+afterLoad, the timeline goes on: true
+afterLoad, paused timeline: [true,12.5]
+afterLoad, paint of rect: "url(\"#inheriting-pattern\")"
+afterLoad, links: [true,true]
+afterLoad, the listener of the link ran: true
+afterLoad, control of the label: "meter"
+afterLoad, progress: [3,0.75]
+afterLoad, fills: ["inline-size: 80%;","inline-size: 75%;","inline-size: 100%;"]
+afterLoad, style of the meter: "7px"
+afterLoad, after a change: ["0px","inline-size: 20%;",30]

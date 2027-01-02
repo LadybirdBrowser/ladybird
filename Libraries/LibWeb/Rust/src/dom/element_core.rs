@@ -1455,10 +1455,12 @@ pub struct ElementCore {
     /// button element as the state changes, or the flags of a label element, an option element, see OPTION_*, a datalist
     /// element, a selectedcontent element, a dialog element, see DIALOG_IS_MODAL, or an SVG element, see
     /// svg::style_references, which Rust keeps.
-    #[snapshot(refused = "the state of a form control, a dialog or an SVG element")]
+    #[snapshot(
+        made_again = "as an SVG element gets its style, and refuse_elements_that_files_lack() refuses any other"
+    )]
     class_state: Cell<u8>,
     /// https://dom.spec.whatwg.org/#concept-element-shadow-root
-    #[snapshot(refused = "a shadow root")]
+    #[snapshot(made_again = "by the user agent, and refuse_elements_that_files_lack() refuses any other")]
     shadow_root: ShadowRootMember,
     /// The generation of the parent's child list that `child_index` and `child_index_of_type` were counted in.
     /// See child_index.rs.

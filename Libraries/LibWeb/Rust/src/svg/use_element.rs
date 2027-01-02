@@ -55,7 +55,7 @@ use core::cell::{Cell, OnceCell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
 use libgc_api::Trace;
-use libsnapshot_rust::SnapshotInParts;
+use libsnapshot_rust::{SnapshotInParts, Writer};
 use liburl_rust::Url;
 use liburl_rust::url::{ExcludeFragment, percent_decode_bytes};
 use std::collections::{HashMap, HashSet};
@@ -118,8 +118,26 @@ impl Dimension {
 /// The field of the SVG extras of a node that holds the element instances of an SVG element, the state of
 /// a use element, the active SVG view of an svg element, the state of an SVG style or image element, the resource
 /// request of an feImage element, or the use elements and the other SVG referrers of a document.
-#[derive(Default, SnapshotInParts)]
-pub(crate) struct SvgUseField(#[snapshot(refused = "a use element")] OnceCell<Box<SvgUse>>);
+#[derive(Default)]
+pub(crate) struct SvgUseField(OnceCell<Box<SvgUse>>);
+
+impl SnapshotInParts for SvgUseField {
+    fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
+        match self.0.get().map(|state| &**state) {
+            Some(SvgUse::SvgElement(_, view)) => view.refuse_what_files_lack(writer),
+            // NB: These elements refuse the page themselves.
+            Some(
+                SvgUse::UseElement(_)
+                | SvgUse::StyleElement(..)
+                | SvgUse::FeImageElement(..)
+                | SvgUse::ImageElement(..),
+            ) => {}
+            // NB: The instances of an element are in the shadow trees of use elements. The elements that a document
+            //     keeps track of register again as they are inserted, or get their style.
+            Some(SvgUse::Element(_) | SvgUse::Document(_)) | None => {}
+        }
+    }
+}
 
 // NB: A document can have many thousands of use elements, so the state of the others is boxed where it is larger.
 enum SvgUse {

@@ -49,15 +49,18 @@ use crate::svg::path_parser::parse_utf16_path;
 use crate::svg::use_element;
 use ak::Utf16StringUnits;
 use core::cell::{OnceCell, RefCell};
+use libsnapshot_rust::SnapshotInParts;
 use std::collections::HashMap;
 
 /// What an SVG element keeps after the prefix of DOM::Element.
-#[derive(Default)]
+#[derive(Default, SnapshotInParts)]
 pub(crate) struct SvgElementState {
     /// The properties that the presentation attributes set, from the first time something asks for them.
+    #[snapshot(made_again = "a cache")]
     presentation_attribute_style: RefCell<Option<Vec<(u16, StyleValueArc)>>>,
     /// The elements whose layout subtrees hold a resource box built from this element.
     // NB: Behind a pointer, as only the few elements that resource boxes are built from ever have any.
+    #[snapshot(made_again = "as the page is laid out")]
     resource_box_referencing_elements: OnceCell<Box<RefCell<Vec<WeakNode>>>>,
 }
 

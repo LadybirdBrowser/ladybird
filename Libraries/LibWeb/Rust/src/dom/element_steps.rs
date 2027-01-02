@@ -1055,6 +1055,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         NodeClassId::SVGFEImageElement,
         svg_element(BoxKindStep::Is(ElementBoxKind::NoBox))
             .with_attribute_change_steps(svg::svg_fe_image_element::attribute_change_steps)
+            .in_loaded_page(ClassStepsInLoadedPage::Unsupported)
             .with_adopting_steps(svg::svg_fe_image_element::adopting_steps),
     ),
     (
@@ -1081,6 +1082,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         NodeClassId::SVGImageElement,
         svg_element(BoxKindStep::Is(ElementBoxKind::SvgImage))
             .with_attribute_change_steps(svg::svg_image_element::attribute_change_steps)
+            .in_loaded_page(ClassStepsInLoadedPage::Unsupported)
             .with_adopting_steps(svg::svg_image_element::adopting_steps)
             .with_finalizer(svg::svg_image_element::finalize),
     ),
@@ -1089,6 +1091,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         svg_element(BoxKindStep::Is(ElementBoxKind::SvgSvg))
             .with_attribute_change_steps_before_base(svg::svg_svg_element::attribute_change_steps)
             .with_insertion_steps(svg::animation::svg_insertion_steps)
+            .in_loaded_page(ClassStepsInLoadedPage::InsertionSteps)
             .with_moving_steps(svg::animation::svg_moving_steps)
             .with_adopting_steps(svg::animation::svg_adopting_steps)
             .with_children_changed_steps(svg::svg_svg_element::children_changed_steps),
@@ -1125,6 +1128,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_creation_steps(svg::use_element::creation_steps)
             .with_attribute_change_steps(svg::use_element::attribute_change_steps)
             .with_insertion_steps(svg::use_element::insertion_steps)
+            .in_loaded_page(ClassStepsInLoadedPage::Unsupported)
             .with_removing_steps(svg::use_element::removing_steps)
             .with_moving_steps(svg::use_element::moving_steps)
             .with_adopting_steps(svg::use_element::adopting_steps),
@@ -1138,6 +1142,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         NodeClassId::SVGMPathElement,
         svg_element(BoxKindStep::Is(ElementBoxKind::NoBox))
             .with_insertion_steps(svg::animation::mpath_insertion_steps)
+            .in_loaded_page(ClassStepsInLoadedPage::Unsupported)
             .with_removing_steps(svg::animation::mpath_removing_steps)
             .with_moving_steps(svg::animation::mpath_moving_steps)
             .with_attribute_change_steps(svg::animation::mpath_attribute_change_steps),
@@ -1147,6 +1152,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         svg_element(BoxKindStep::Is(ElementBoxKind::NoBox))
             .with_attribute_change_steps(svg::referrers::pattern_attribute_change_steps)
             .with_insertion_steps(svg::referrers::pattern_insertion_steps)
+            .in_loaded_page(ClassStepsInLoadedPage::InsertionSteps)
             .with_removing_steps(svg::referrers::pattern_removing_steps)
             .with_moving_steps(svg::referrers::pattern_moving_steps),
     ),
@@ -1155,6 +1161,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         svg_element(BoxKindStep::Is(ElementBoxKind::NoBox))
             .with_attribute_change_steps(script::svg_attribute_change_steps)
             .with_post_connection_steps(script::post_connection_steps)
+            .in_loaded_page(ClassStepsInLoadedPage::Unsupported)
             .with_children_changed_steps(script::children_changed_steps)
             .with_adopting_steps(script::adopting_steps)
             .with_cloning_steps(script::cloning_steps),
@@ -1164,6 +1171,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         svg_element(BoxKindStep::Is(ElementBoxKind::NoBox))
             .with_attribute_change_steps(style_element::attribute_change_steps)
             .with_insertion_steps(style_element::insertion_steps)
+            .in_loaded_page(ClassStepsInLoadedPage::Unsupported)
             .with_removing_steps(style_element::removing_steps)
             .with_moving_steps(style_element::moving_steps)
             .with_children_changed_steps(style_element::children_changed_steps)
@@ -1184,12 +1192,13 @@ const fn svg_element(box_kind: BoxKindStep) -> ElementSteps {
         presentational_hints: Some(svg::svg_element::presentational_hints),
         ..ElementSteps::NONE
             .with_box_kind(box_kind)
-            .in_loaded_page(ClassStepsInLoadedPage::Unsupported)
+            .in_loaded_page(ClassStepsInLoadedPage::Nothing)
     }
 }
 
 const SVG_ANIMATION_ELEMENT: ElementSteps = svg_element(BoxKindStep::Is(ElementBoxKind::NoBox))
     .with_insertion_steps(svg::animation::animation_insertion_steps)
+    .in_loaded_page(ClassStepsInLoadedPage::Unsupported)
     .with_removing_steps(svg::animation::animation_removing_steps)
     .with_moving_steps(svg::animation::animation_moving_steps)
     .with_attribute_change_steps(svg::animation::animation_attribute_change_steps)

@@ -127,6 +127,9 @@ impl SavedCell for SavedNode {
                     script.restore(on_main_thread(page.vm), node.cell())
                 });
             }
+            if let Some(timeline) = element.svg_timeline {
+                timeline.restore(on_main_thread(page.vm), node.cell())?;
+            }
             if let Some(style_sheet) = element.style_sheet {
                 page.in_stage(Stage::StyleSheets, move |page| {
                     style_sheet.restore(on_main_thread(page.vm), node.cell())
