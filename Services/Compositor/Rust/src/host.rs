@@ -444,6 +444,7 @@ impl Host {
         let font = |family: &Utf16FlyString| database.font(family, STYLE, point_size);
         family
             .and_then(|family| font(&Utf16FlyString::from_utf8(family)))
+            .or_else(|| database.system_ui_font(STYLE, point_size))
             .or_else(|| {
                 if self.system_sans_serif_family.get().is_none() {
                     let sans_serif = Utf16FlyString::from_utf8("sans-serif");
