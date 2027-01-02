@@ -96,8 +96,9 @@ use crate::internals::session_history;
 use crate::loader::source_highlighter::highlight_source;
 use crate::media_capture::media_stream_track::AnyMediaStreamTrack;
 use crate::media_session::active_media_session::{self, FfiMediaSessionState};
-use crate::media_session::media_session::MediaSessionAction;
+use crate::media_session::media_session::{MediaSessionAction, MediaSessionActionDetails};
 use crate::notifications_api::notification::Notification;
+use crate::page::find_in_page::{self, SearchDirection};
 use crate::page::geolocation::EmulatedPositionData;
 use crate::page::media_context_menu::{
     MediaContextMenuAction, run_media_context_menu_action, set_media_context_menu_playback_rate,
@@ -360,16 +361,6 @@ unsafe extern "C" {
     fn web_internals_drag_image_pixel(window: *mut c_void, x: i32, y: i32) -> usize;
     /// The text a copy would place on the clipboard, an AK::Utf16String that the callee gives up.
     fn web_internals_selected_text_for_clipboard(window: *mut c_void) -> usize;
-    fn web_internals_find_in_page(
-        window: *mut c_void,
-        query: usize,
-        highlight_all: bool,
-        case_sensitive: bool,
-        dim_page: bool,
-    );
-    fn web_internals_find_in_page_next_match(window: *mut c_void);
-    fn web_internals_find_in_page_end(window: *mut c_void);
-    fn web_internals_is_dimmed_for_find_in_page(window: *mut c_void) -> bool;
     fn web_internals_set_clipboard_file(window: *mut c_void, name: usize, mime_type: usize, data: usize);
     fn web_internals_set_clipboard_text(window: *mut c_void, text: usize);
     fn web_internals_simulate_drag_start(window: *mut c_void, x: f64, y: f64, mime_type: usize, contents: usize);
@@ -520,13 +511,6 @@ unsafe extern "C" {
     ) -> *mut c_void;
     fn web_internals_connect_virtual_gamepad(window: *mut c_void) -> *mut c_void;
     fn web_internals_trigger_now_playing_action_for_testing(
-        window: *mut c_void,
-        action: MediaSessionAction,
-        seek_offset: Option<&f64>,
-        seek_time: Option<&f64>,
-        fast_seek: Option<&bool>,
-    );
-    fn web_internals_trigger_media_session_action(
         window: *mut c_void,
         action: MediaSessionAction,
         seek_offset: Option<&f64>,
@@ -2887,40 +2871,34 @@ impl Internals {
 
     pub(crate) fn find_in_page(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         query: Utf16String,
         highlight_all: bool,
         case_sensitive: bool,
         dim_page: bool,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window is live, and the query is lent for the call.
-        unsafe {
-            web_internals_find_in_page(
-                self.window.as_ptr(),
-                query.raw_identity(),
-                highlight_all,
-                case_sensitive,
-                dim_page,
-            );
-        }
+        let query = find_in_page::Query {
+            string: query,
+            is_case_sensitive: case_sensitive,
+            highlights_all_matches: highlight_all,
+            dims_page: dim_page,
+        };
+        find_in_page::find(page(cx), query);
         Ok(())
     }
 
-    pub(crate) fn find_in_page_next_match(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_find_in_page_next_match(self.window.as_ptr()) };
+    pub(crate) fn find_in_page_next_match(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+        find_in_page::find_again(page(cx), SearchDirection::Forward);
         Ok(())
     }
 
-    pub(crate) fn find_in_page_end(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_find_in_page_end(self.window.as_ptr()) };
+    pub(crate) fn find_in_page_end(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+        find_in_page::end(page(cx));
         Ok(())
     }
 
-    pub(crate) fn is_dimmed_for_find_in_page(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-        // SAFETY: The window is live.
-        Ok(unsafe { web_internals_is_dimmed_for_find_in_page(self.window.as_ptr()) })
+    pub(crate) fn is_dimmed_for_find_in_page(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+        Ok(find_in_page::is_dimmed(&document(cx)))
     }
 
     pub(crate) fn set_clipboard_file(
@@ -4989,20 +4967,17 @@ impl Internals {
 
     pub(crate) fn trigger_media_session_action(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         action: MediaSessionAction,
         details: InternalMediaSessionActionDetails,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe {
-            web_internals_trigger_media_session_action(
-                self.window.as_ptr(),
-                action,
-                details.seek_offset.as_ref(),
-                details.seek_time.as_ref(),
-                details.fast_seek.as_ref(),
-            );
-        }
+        let details = MediaSessionActionDetails {
+            action,
+            seek_offset: details.seek_offset,
+            seek_time: details.seek_time,
+            fast_seek: details.fast_seek,
+        };
+        active_media_session::queue_action(page(cx), details);
         Ok(())
     }
 

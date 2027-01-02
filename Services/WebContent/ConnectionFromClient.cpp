@@ -266,12 +266,6 @@ void ConnectionFromClient::create_embedded_page(Web::PageId page_id, Vector<Web:
     page.page().begin_hosting(root_navigable_id, initial_history_entry);
 }
 
-void ConnectionFromClient::media_session_action(Web::PageId page_id, Web::Bindings::MediaSessionAction action, Optional<double> seek_offset, Optional<double> seek_time, Optional<bool> fast_seek)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().handle_media_session_action(action, seek_offset, seek_time, fast_seek);
-}
-
 void ConnectionFromClient::insert_remote_navigable(Web::PageId page_id, Web::HTML::RemoteNavigableDescriptor navigable)
 {
     if (auto page = this->page(page_id); page.has_value())
@@ -2651,45 +2645,6 @@ void ConnectionFromClient::redo(Web::PageId page_id, Optional<Web::HTML::CrossPr
             navigable->redo();
     }
     update_input_method_state(page_id);
-}
-
-void ConnectionFromClient::find_in_page(Web::PageId page_id, Utf16String query, CaseSensitivity case_sensitivity)
-{
-    auto page = this->page(page_id);
-    if (!page.has_value())
-        return;
-
-    auto result = page->page().find_in_page({ .string = query, .case_sensitivity = case_sensitivity, .dim_page = true });
-    async_did_find_in_page(page_id, result.current_match_index, result.total_match_count);
-}
-
-void ConnectionFromClient::find_in_page_next_match(Web::PageId page_id)
-{
-    auto page = this->page(page_id);
-    if (!page.has_value())
-        return;
-
-    auto result = page->page().continue_find_in_page(Web::Page::FindInPageStep::NextMatch);
-    async_did_find_in_page(page_id, result.current_match_index, result.total_match_count);
-}
-
-void ConnectionFromClient::find_in_page_previous_match(Web::PageId page_id)
-{
-    auto page = this->page(page_id);
-    if (!page.has_value())
-        return;
-
-    auto result = page->page().continue_find_in_page(Web::Page::FindInPageStep::PreviousMatch);
-    async_did_find_in_page(page_id, result.current_match_index, result.total_match_count);
-}
-
-void ConnectionFromClient::find_in_page_end(Web::PageId page_id)
-{
-    auto page = this->page(page_id);
-    if (!page.has_value())
-        return;
-
-    page->page().continue_find_in_page(Web::Page::FindInPageStep::End);
 }
 
 void ConnectionFromClient::paste(Web::PageId page_id, Utf16String text)

@@ -10,6 +10,7 @@ use core::cell::Cell;
 
 use ak::Utf16String;
 use ak::time::MonotonicTime;
+use libipc_rust::wire::{Decode, Encode};
 use libjs_rust::api::{GcRefCell, Must, PrimitiveString, PropertyKey, Trace, Value, Vm};
 
 use crate::bindings::callback::CallbackFunction;
@@ -35,7 +36,7 @@ pub(crate) enum MediaSessionPlaybackState {
 
 // https://w3c.github.io/mediasession/#enumdef-mediasessionaction
 #[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 pub(crate) enum MediaSessionAction {
     Play,
     Pause,
@@ -312,19 +313,14 @@ pub extern "C" fn web_rust_media_session_action_to_string(action: MediaSessionAc
     Utf16String::from_utf8(action.as_str()).into_raw()
 }
 
-/// The members of a MediaSessionActionDetails that handling a media session action gives, each with whether it is
-/// present. https://w3c.github.io/mediasession/#dictdef-mediasessionactiondetails
-/// NB: Laid out as MediaSession::ActionDetails.
-#[repr(C)]
+/// The members of a MediaSessionActionDetails that handling a media session action gives.
+/// https://w3c.github.io/mediasession/#dictdef-mediasessionactiondetails
 #[derive(Clone, Copy)]
-pub struct MediaSessionActionDetails {
+pub(crate) struct MediaSessionActionDetails {
     pub(crate) action: MediaSessionAction,
-    pub(crate) has_seek_offset: bool,
-    pub(crate) has_seek_time: bool,
-    pub(crate) has_fast_seek: bool,
-    pub(crate) fast_seek: bool,
-    pub(crate) seek_offset: f64,
-    pub(crate) seek_time: f64,
+    pub(crate) seek_offset: Option<f64>,
+    pub(crate) seek_time: Option<f64>,
+    pub(crate) fast_seek: Option<bool>,
 }
 
 impl MediaSessionActionDetails {
@@ -342,14 +338,14 @@ impl MediaSessionActionDetails {
                 "action",
                 Value::from_string(PrimitiveString::create_from_ascii(vm, self.action.as_str().as_bytes())),
             );
-            if self.has_seek_offset {
-                set("seekOffset", Value::from_f64(self.seek_offset));
+            if let Some(seek_offset) = self.seek_offset {
+                set("seekOffset", Value::from_f64(seek_offset));
             }
-            if self.has_seek_time {
-                set("seekTime", Value::from_f64(self.seek_time));
+            if let Some(seek_time) = self.seek_time {
+                set("seekTime", Value::from_f64(seek_time));
             }
-            if self.has_fast_seek {
-                set("fastSeek", if self.fast_seek { Value::TRUE } else { Value::FALSE });
+            if let Some(fast_seek) = self.fast_seek {
+                set("fastSeek", if fast_seek { Value::TRUE } else { Value::FALSE });
             }
             handler.invoke_and_report(vm, (), (Value::from_object(details_object),));
         });

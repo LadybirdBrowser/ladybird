@@ -641,31 +641,6 @@ FlatPtr web_internals_selected_text_for_clipboard(HTML::Window& window)
     return Utf16String {}.into_raw();
 }
 
-void web_internals_find_in_page(HTML::Window& window, FlatPtr query, bool highlight_all, bool case_sensitive, bool dim_page)
-{
-    window.page().find_in_page({
-        .string = Utf16String::from_raw(query),
-        .case_sensitivity = case_sensitive ? CaseSensitivity::CaseSensitive : CaseSensitivity::CaseInsensitive,
-        .highlight_all_matches = highlight_all,
-        .dim_page = dim_page,
-    });
-}
-
-void web_internals_find_in_page_next_match(HTML::Window& window)
-{
-    window.page().continue_find_in_page(Page::FindInPageStep::NextMatch);
-}
-
-void web_internals_find_in_page_end(HTML::Window& window)
-{
-    window.page().continue_find_in_page(Page::FindInPageStep::End);
-}
-
-bool web_internals_is_dimmed_for_find_in_page(HTML::Window& window)
-{
-    return window.page().find_in_page_dim(window.associated_document()).is_dimmed;
-}
-
 void web_internals_set_clipboard_file(HTML::Window& window, FlatPtr name, FlatPtr mime_type, FlatPtr data)
 {
     auto data_utf8 = Utf16String::from_raw(data).to_utf8();
@@ -1612,11 +1587,6 @@ static Optional<bool> optional_bool(bool const* value)
 void web_internals_trigger_now_playing_action_for_testing(HTML::Window& window, Bindings::MediaSessionAction action, double const* seek_offset, double const* seek_time, bool const* fast_seek)
 {
     window.page().client().page_did_trigger_now_playing_action_for_testing(action, optional_double(seek_offset), optional_double(seek_time), optional_bool(fast_seek));
-}
-
-void web_internals_trigger_media_session_action(HTML::Window& window, Bindings::MediaSessionAction action, double const* seek_offset, double const* seek_time, bool const* fast_seek)
-{
-    window.page().handle_media_session_action(action, optional_double(seek_offset), optional_double(seek_time), optional_bool(fast_seek));
 }
 }
 

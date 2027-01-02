@@ -423,17 +423,13 @@ struct PendingAction {
 }
 
 /// Queues a task to handle the media session action. Actions from the platform don't have an explicit target.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_handle_media_session_action(page: PageStateRef, details: &MediaSessionActionDetails) {
+pub(crate) fn queue_action(page: PageStateRef, details: MediaSessionActionDetails) {
     let vm = Vm::of_this_thread();
     let Some(document) = active_document(vm, &page.active_media_session) else {
         return;
     };
     let global = document.relevant_settings_object().realm().global_object();
-    let action = PendingAction {
-        page,
-        details: *details,
-    };
+    let action = PendingAction { page, details };
     queue_a_global_task(vm, global, TaskSource::UserInteraction, action, |vm, action| {
         handle_action(action.page, vm, &action.details);
     });
@@ -477,7 +473,7 @@ fn run_default_action(page: PageStateRef, vm: &Vm, document: &CppDocument, detai
         | MediaSessionAction::Stop
         | MediaSessionAction::Seekbackward
         | MediaSessionAction::Seekforward => {}
-        MediaSessionAction::Seekto if details.has_seek_time => {}
+        MediaSessionAction::Seekto if details.seek_time.is_some() => {}
         _ => return,
     }
     Window::run_activation_notification_steps(vm, document, NotifyPageClient::Yes);
@@ -544,17 +540,13 @@ fn run_default_action(page: PageStateRef, vm: &Vm, document: &CppDocument, detai
                     continue;
                 }
                 let current_time = || dom_bindings::media_number(main_thread, element.cell(), MediaNumber::CurrentTime);
-                let offset = if details.has_seek_offset {
-                    details.seek_offset
-                } else {
-                    15.0
-                };
-                let position = match action {
-                    MediaSessionAction::Seekto => details.seek_time.min(duration),
-                    MediaSessionAction::Seekbackward => (current_time() - offset).clamp(0.0, duration),
+                let offset = details.seek_offset.unwrap_or(15.0);
+                let position = match (action, details.seek_time) {
+                    (MediaSessionAction::Seekto, Some(seek_time)) => seek_time.min(duration),
+                    (MediaSessionAction::Seekbackward, _) => (current_time() - offset).clamp(0.0, duration),
                     _ => (current_time() + offset).clamp(0.0, duration),
                 };
-                let seeks_fast = action == MediaSessionAction::Seekto && details.has_fast_seek && details.fast_seek;
+                let seeks_fast = action == MediaSessionAction::Seekto && details.fast_seek == Some(true);
                 let steps = if seeks_fast {
                     MediaSteps::FastSeek
                 } else {

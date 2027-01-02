@@ -424,8 +424,6 @@ public:
     };
     void receive_notification_report(u64 notification_id, NotificationReport);
 
-    void handle_media_session_action(Bindings::MediaSessionAction, Optional<double> seek_offset = {}, Optional<double> seek_time = {}, Optional<bool> fast_seek = {});
-
     // Has Rust handle a message of WebContentServer about this page.
     void handle_message_from_browser(IPC::FfiRawMessage);
 
@@ -504,22 +502,6 @@ public:
 
     bool pdf_viewer_supported() const { return m_pdf_viewer_supported; }
 
-    struct FindInPageQuery {
-        Utf16String string {};
-        CaseSensitivity case_sensitivity { CaseSensitivity::CaseInsensitive };
-        bool highlight_all_matches { false };
-        bool dim_page { false };
-    };
-    struct FindInPageResult {
-        size_t current_match_index { 0 };
-        Optional<size_t> total_match_count {};
-    };
-    // These values match FindInPageStep in Bindings/Rust/src/page/find_in_page.rs.
-    enum class FindInPageStep : u8 {
-        NextMatch,
-        PreviousMatch,
-        End,
-    };
     // Mirrors FindInPageDim in Bindings/Rust/src/page/find_in_page.rs.
     struct FindInPageDim {
         bool is_dimmed { false };
@@ -527,8 +509,6 @@ public:
         float opacity { 0 };
         float current_match_scale { 1 };
     };
-    FindInPageResult find_in_page(FindInPageQuery const&);
-    FindInPageResult continue_find_in_page(FindInPageStep);
     FindInPageDim find_in_page_dim(DOM::Document const&) const;
     void stop_dimming_for_find_in_page();
 

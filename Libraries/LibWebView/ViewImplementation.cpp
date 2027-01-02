@@ -3204,7 +3204,7 @@ void ViewImplementation::redo(Optional<Web::HTML::CrossProcessId> only_document)
 
 void ViewImplementation::find_in_page(Utf16String const& query, CaseSensitivity case_sensitivity)
 {
-    page().async_find_in_page(query, case_sensitivity);
+    page().async_find_in_page(query, case_sensitivity == CaseSensitivity::CaseSensitive);
 }
 
 void ViewImplementation::find_in_page_next_match()
