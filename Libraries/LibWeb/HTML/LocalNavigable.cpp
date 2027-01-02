@@ -2083,15 +2083,6 @@ void LocalNavigable::inform_the_navigation_api_about_child_navigable_destruction
     DOM::RustFFI::rust_html_local_navigable_inform_the_navigation_api_about_child_navigable_destruction(this);
 }
 
-Utf16String LocalNavigable::selected_text() const
-{
-    auto document = active_document();
-    if (!document)
-        return Utf16String {};
-
-    return Utf16String::adopt_raw(DOM::RustFFI::rust_editing_selected_text(document.ptr()));
-}
-
 // https://drafts.csswg.org/css-view-transitions-1/#snapshot-containing-block
 CSSPixelRect LocalNavigable::snapshot_containing_block()
 {

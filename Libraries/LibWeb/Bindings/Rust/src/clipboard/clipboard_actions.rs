@@ -36,7 +36,7 @@ use crate::dom::event_target;
 use crate::html::data_transfer::DataTransfer;
 use crate::html::drag_data_store::{DragDataStore, FileBytes, Mode};
 use crate::html::selected_file::SelectedFile;
-use crate::page::editing_commands::web_page_update_input_method_state;
+use crate::page::editing_commands::{self, web_page_update_input_method_state};
 use crate::page::state::{PageState, PageStateRef};
 
 /// https://w3c.github.io/clipboard-apis/#fire-a-clipboard-event
@@ -64,6 +64,7 @@ pub(crate) const HOOKS: ClipboardHooks = ClipboardHooks {
         copy_as_user(PageState::of_document(&document), "text/plain", text.into_bytes());
     },
     request_paste,
+    update_primary_selection: ScriptHook::new(editing_commands::update_primary_selection),
 };
 
 /// Has the system clipboard hold the data, which the user copies, not the page, so the copy is not attributed to it.

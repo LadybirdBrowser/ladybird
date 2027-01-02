@@ -2502,16 +2502,6 @@ void ConnectionFromClient::request_internal_page_info(Web::PageId page_id, WebVi
     reply(buffer);
 }
 
-void ConnectionFromClient::get_selected_text(Web::PageId page_id, IPC::Reply<ByteString> reply)
-{
-    ByteString selection;
-    if (auto page = this->page(page_id); page.has_value()) {
-        if (auto navigable = page->page().hosted_focused_navigable())
-            selection = navigable->selected_text().to_utf8().to_byte_string();
-    }
-    reply(selection);
-}
-
 void ConnectionFromClient::generate_text_fragment_url(Web::PageId page_id, u64 generation_id, IPC::Reply<Optional<URL::URL>> reply)
 {
     Optional<URL::URL> generated_url;

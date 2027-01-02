@@ -165,8 +165,8 @@ struct ContextMenuText {
     FlatPtr misspelled_word { 0 };
     // A range of its own of what is selected where the menu opens, if a text fragment can be generated for it.
     GC::Ptr<DOM::Range> range_for_text_fragment;
-    // Whether something is selected where the menu opens, which has no range where it spans shadow roots.
-    bool has_selection { false };
+    // The raw selected text, whose reference this holds, if the menu of a link opens in the selection, or 0.
+    FlatPtr selected_text { 0 };
 };
 
 // A file that the user drags into the page from outside it, whose contents pass to the drag data store.

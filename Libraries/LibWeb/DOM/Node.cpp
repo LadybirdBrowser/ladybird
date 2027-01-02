@@ -507,7 +507,6 @@ void web_page_client_request_select_dropdown(Node* node, ReadonlySpan<RustFFI::S
 static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .tell_pointers_of_removal = RustDOMHooks::tell_pointers_of_removal,
     .document_element_leaves = RustDOMHooks::document_element_leaves,
-    .update_primary_selection = [](Node* document) { as<Document>(*document).page().update_primary_selection(); },
     .mutation_side_effects = RustDOMHooks::mutation_side_effects,
     .element_steps = {
         .document_title_changed = RustDOMHooks::document_title_changed,

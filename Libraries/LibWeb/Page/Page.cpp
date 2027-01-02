@@ -296,17 +296,6 @@ bool web_page_caret_rect(Page& page, DOM::Document& document, Gfx::IntRect* rect
     return true;
 }
 
-void Page::update_primary_selection()
-{
-    if (!enable_primary_paste())
-        return;
-    auto navigable = hosted_focused_navigable();
-    if (!navigable)
-        return;
-    if (auto text = navigable->selected_text(); !text.is_empty())
-        client().page_did_update_primary_selection(text);
-}
-
 void Page::system_focus_changed()
 {
     if (!client().has_focus()) {
@@ -1898,6 +1887,7 @@ bool web_page_pdf_viewer_supported(Page const&);
 bool web_page_is_webdriver_active(Page const&);
 bool web_page_is_background_page_of_extension(Page const&);
 bool web_page_is_frozen(Page const&);
+bool web_page_enables_primary_paste(Page const&);
 bool web_page_holds_microtasks(Page const&);
 void web_page_window_position(Page const&, Gfx::IntPoint&);
 void web_page_window_size(Page const&, Gfx::IntSize&);
@@ -1996,6 +1986,11 @@ bool web_page_is_webdriver_active(Page const& page)
 bool web_page_is_frozen(Page const& page)
 {
     return page.is_frozen();
+}
+
+bool web_page_enables_primary_paste(Page const& page)
+{
+    return page.enable_primary_paste();
 }
 
 bool web_page_holds_microtasks(Page const& page)

@@ -662,11 +662,9 @@ void EventHandler::show_context_menu(ContextMenu const& menu, unsigned modifiers
         // A selected range is only offered when the click lands within it.
         ContextMenuText text;
         web_page_pointers_select_text_for_context_menu(pointers(), menu, link.ptr(), text);
+        auto selected_text = text.selected_text ? Utf16String::adopt_raw(text.selected_text) : Utf16String {};
         if (link_url.has_value()) {
             auto navigation = HTML::prepare_navigation_from_document(*document, link_url.release_value(), link->hyperlink_referrer_policy());
-            Utf16String selected_text;
-            if (text.has_selection)
-                selected_text = m_navigable->selected_text();
             m_navigable->page().record_context_menu_request({}, { .kind = Page::ContextMenuRequest::Kind::Link, .target = *link, .position = page_viewport_position });
             m_navigable->page().client().page_did_request_link_context_menu(local_root_id, m_navigable->id(), page_viewport_position, move(navigation), move(link_text), modifiers, move(selected_text), text.range_for_text_fragment, move(link_download_filename), move(extension_options));
         }

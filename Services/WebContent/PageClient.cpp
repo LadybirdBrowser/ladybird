@@ -2294,11 +2294,6 @@ void PageClient::page_did_change_input_method_context()
     }));
 }
 
-void PageClient::page_did_update_primary_selection(Utf16String const& text)
-{
-    client().async_did_update_primary_selection(m_id, text.to_utf8());
-}
-
 // The UI process derives the group from the page's ID too, and has the AudioServer play it while the page hosts
 // documents.
 Audio::PlaybackGroupId PageClient::audio_playback_group()

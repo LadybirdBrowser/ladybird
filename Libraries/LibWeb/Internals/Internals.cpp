@@ -609,13 +609,6 @@ FlatPtr web_internals_drag_image_pixel(HTML::Window& window, i32 x, i32 y)
     return Utf16String::from_utf8(pixel_color->to_string()).into_raw();
 }
 
-FlatPtr web_internals_selected_text_for_clipboard(HTML::Window& window)
-{
-    if (auto navigable = window.page().hosted_focused_navigable())
-        return navigable->selected_text().into_raw();
-    return Utf16String {}.into_raw();
-}
-
 void web_internals_simulate_drag_start(HTML::Window& window, double x, double y, FlatPtr name, FlatPtr contents)
 {
     auto contents_utf8 = Utf16String::from_raw(contents).to_utf8();

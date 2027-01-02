@@ -9,10 +9,10 @@
 use core::cell::Cell;
 
 use crate::dom::dispatch::{EVENT_INIT_BUBBLES, SELECTIONCHANGE, fire_an_event};
-use crate::dom::hooks;
 use crate::dom::node_core::DOCUMENT_HIGHLIGHT_SELECTION_STYLE_NEEDS_UPDATE;
 use crate::dom::node_ref::NodeRef;
 use crate::html::event_loop::task::{TaskSource, queue_a_global_task};
+use crate::html::key_input_hooks::clipboard_hooks;
 use crate::html::text_control::text_control_core;
 use crate::stage::MainThread;
 use crate::stage::MayRunScript;
@@ -68,5 +68,5 @@ fn fire_a_selectionchange_event(main_thread: &mut MayRunScript<'_>, target: Node
     }
 
     // AD-HOC: When the selection changes, inform the UI to update the primary pasteboard.
-    hooks::update_primary_selection(main_thread, target.document());
+    (clipboard_hooks(main_thread).update_primary_selection.get(main_thread))(target.document().cell());
 }

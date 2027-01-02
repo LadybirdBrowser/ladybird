@@ -9,7 +9,7 @@
 use ak::{Utf16FlyString, Utf16String};
 use libipc_rust::Reply;
 use libipc_rust::cpp_connection::RawMessage;
-use libipc_rust::wire::{self, Misbehavior, Utf8String};
+use libipc_rust::wire::{self, ByteString, Misbehavior, Utf8String};
 use libjs_rust::api::Vm;
 use libweb_rust::editing::document_editing::{EDITING_SERVICE_SPELL_CHECKING, EDITING_SERVICE_WRITING_SUGGESTIONS};
 use libweb_rust::editing::history::HistoryAction;
@@ -171,6 +171,12 @@ impl web_content_server::Stub for PageStateRef {
 
     fn cut_selection(&mut self, message: CutSelection) -> Handled {
         editing_commands::copy_or_cut(*self, message.only_document, ClipboardAction::Cut);
+        Ok(())
+    }
+
+    fn get_selected_text(&mut self, _: GetSelectedText, reply: Reply<GetSelectedTextResponse>) -> Handled {
+        let selection = ByteString(Utf8String::from(&editing_commands::selected_text(*self)).into_bytes());
+        reply.send(GetSelectedTextResponse { selection });
         Ok(())
     }
 

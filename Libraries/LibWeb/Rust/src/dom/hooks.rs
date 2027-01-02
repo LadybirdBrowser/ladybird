@@ -71,7 +71,6 @@ pub enum HookException {
 pub struct DomHooks {
     pub tell_pointers_of_removal: extern "C" fn(old_parent: RawNodeRef),
     pub document_element_leaves: ScriptHook<extern "C" fn(document: RawNodeRef)>,
-    pub update_primary_selection: ScriptHook<extern "C" fn(document: RawNodeRef)>,
     pub mutation_side_effects: unsafe extern "C" fn(
         target: RawNodeRef,
         facts: &MutationRecordFacts,
@@ -595,14 +594,6 @@ pub(crate) fn tell_pointers_of_removal(main_thread: &mut MainThread<'_>, old_par
     if old_parent.document_core().has_had_pointer_boundary_target() {
         (hooks(main_thread).tell_pointers_of_removal)(old_parent);
     }
-}
-
-/// Has the page of `document` update the primary selection to the text selected in its focused navigable.
-///
-/// Can run layout. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn update_primary_selection(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
-    (hooks(main_thread).update_primary_selection.get(main_thread))(document);
 }
 
 /// A new live range whose start is (`start_node`, `start_offset`) and whose end is (`end_node`, `end_offset`), which

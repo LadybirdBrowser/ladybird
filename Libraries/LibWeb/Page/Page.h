@@ -330,7 +330,6 @@ public:
 
     bool enable_primary_paste() const { return m_enable_primary_paste; }
     void set_enable_primary_paste(bool b) { m_enable_primary_paste = b; }
-    void update_primary_selection();
 
     // Whether the UI process replaces self-signed certificate error pages with trust prompts.
     bool offers_to_trust_self_signed_certificates() const { return m_offers_to_trust_self_signed_certificates; }
@@ -887,7 +886,6 @@ public:
     virtual void page_did_request_primary_paste() { }
     // The focused area changed, or the focused text control changed in a way that the platform input method must know.
     virtual void page_did_change_input_method_context() { }
-    virtual void page_did_update_primary_selection(Utf16String const&) { }
 
     // The group that the sound of this page plays in.
     virtual Audio::PlaybackGroupId audio_playback_group();

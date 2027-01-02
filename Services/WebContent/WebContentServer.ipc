@@ -271,7 +271,7 @@ endpoint WebContentServer routed by Web::PageId page_id
     request_internal_page_info(Web::PageId page_id, WebView::PageInfoType type) => async (Optional<IPC::BufferCopiedOnReceipt> info)
     describe_owners_of_visual_context_nodes(Web::PageId page_id, Vector<u32> spatial_node_indices, Vector<u32> effect_node_indices) => async (u64 structural_epoch, Vector<String> owners)
 
-    get_selected_text(Web::PageId page_id) => async (ByteString selection)
+    [RustReceiver] get_selected_text(Web::PageId page_id) => async (ByteString selection)
     generate_text_fragment_url(Web::PageId page_id, u64 generation_id) => async (Optional<URL::URL> url)
     get_dictionary_lookup(Web::PageId page_id, Optional<Web::DevicePixelPoint> position) => async (Optional<WebView::DictionaryLookup> lookup)
     [RustReceiver] copy_selection(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> only_document) =|

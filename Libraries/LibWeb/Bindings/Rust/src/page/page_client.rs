@@ -657,6 +657,13 @@ impl CppPageClient {
         self.post_to_browser(DidRunClipboardCommand { page_id: self.id() });
     }
 
+    pub(super) fn did_update_primary_selection(&self, text: &Utf16String) {
+        self.post_to_browser(DidUpdatePrimarySelection {
+            page_id: self.id(),
+            text: text.into(),
+        });
+    }
+
     pub(super) fn did_update_input_method_state(&self, caret_rect: Option<IntRect>, state: InputMethodState) {
         self.post_to_browser(DidUpdateInputMethodState {
             page_id: self.id(),
