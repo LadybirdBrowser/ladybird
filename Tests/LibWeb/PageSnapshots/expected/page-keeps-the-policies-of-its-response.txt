@@ -1,0 +1,12 @@
+afterLoad, violations while loading the page: ["style-src-elem, enforce","style-src-elem, report"]
+afterLoad, color: "rgb(0, 0, 0)"
+afterLoad, backgroundColor: "rgb(4, 5, 6)"
+afterLoad, handler of an attribute: ["clicked"]
+afterLoad, origin: "null"
+later, violations since the page was saved: []
+later, eval: "EvalError"
+evenLater, violations: ["script-src, enforce","style-src-elem, enforce","style-src-elem, report"]
+evenLater, color: "rgb(0, 0, 0)"
+evenLater, backgroundColor: "rgb(4, 5, 6)"
+evenLater, handler of an attribute: ["clicked"]
+evenLater, origin: "null"

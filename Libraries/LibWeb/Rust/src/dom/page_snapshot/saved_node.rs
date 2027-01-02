@@ -414,7 +414,7 @@ pub(in crate::dom) enum ElementStateFlags {
     MarkedOnFocusWithinChain = ELEMENT_STATE_MARKED_ON_FOCUS_WITHIN_CHAIN,
     #[snapshot(waits_for = "a parser that runs")]
     OpenInParser = ELEMENT_STATE_OPEN_IN_PARSER,
-    #[snapshot(made_again = "as the attributes are appended, and a policy refuses its document")]
+    #[snapshot(made_again = "as the attributes are appended, and the bindings refuse what fails the check")]
     StyleAttributeAwaitsContentSecurityPolicyCheck = ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK,
     #[snapshot(made_again = "as the page is laid out")]
     ProximityToTheViewportIsDetermined = ELEMENT_STATE_PROXIMITY_TO_THE_VIEWPORT_IS_DETERMINED,

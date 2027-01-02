@@ -1,0 +1,41 @@
+<!doctype html>
+<style>
+    p {
+        color: rgb(1, 2, 3);
+    }
+</style>
+<p style="background-color: rgb(4, 5, 6)" onclick="clicks.push('clicked')">text</p>
+<script>
+    const clicks = [];
+    const violations = [];
+    addEventListener("securitypolicyviolation", ({ effectiveDirective, disposition }) => {
+        violations.push(`${effectiveDirective}, ${disposition}`);
+    });
+    const state = () => {
+        const paragraph = document.querySelector("p");
+        const { color, backgroundColor } = getComputedStyle(paragraph);
+        paragraph.click();
+        return { color, backgroundColor, "handler of an attribute": clicks.splice(0), origin };
+    };
+
+    function afterLoad() {
+        return { "violations while loading the page": violations.splice(0), ...state() };
+    }
+    function later() {
+        const violationsSince = violations.splice(0);
+        let result;
+        try {
+            result = eval("1");
+        } catch ({ name }) {
+            result = name;
+        }
+        document.body.append(document.querySelector("style").cloneNode(true));
+        return { "violations since the page was saved": violationsSince, eval: result };
+    }
+    function isReadyFor(step) {
+        return step !== "evenLater" || violations.length === 3;
+    }
+    function evenLater() {
+        return { violations: violations.sort(), ...state() };
+    }
+</script>

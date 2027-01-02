@@ -1,0 +1,6 @@
+Policy of a meta element: a Content Security Policy of a meta element
+Without the element: a Content Security Policy of a meta element
+Blocked style attribute: a Content Security Policy of a meta element; a style attribute that violates a Content Security Policy
+Without the attribute: a Content Security Policy of a meta element
+Attribute of another namespace: a Content Security Policy of a meta element
+Style of script: a Content Security Policy of a meta element; a style attribute that violates a Content Security Policy

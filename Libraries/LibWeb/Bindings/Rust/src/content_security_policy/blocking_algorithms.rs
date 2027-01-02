@@ -413,6 +413,25 @@ fn should_elements_inline_type_behavior_be_blocked_by_content_security_policy(
     blocked
 }
 
+/// Whether a policy of the element's document, which may only report, does not allow `value` as the style attribute of
+/// the element. Reports nothing.
+pub(crate) fn does_style_attribute_violate_a_policy(element: &CppElement, value: Utf16View<'_>) -> bool {
+    let mut is_violation = false;
+    for_each_policy_of_node_document(element, |policy| {
+        is_violation |= policy.directives().iter().any(|directive| {
+            inline_check(
+                directive.kind,
+                directive.value(),
+                Some(element),
+                InlineType::StyleAttribute,
+                policy,
+                value,
+            ) == DirectiveResult::Blocked
+        });
+    });
+    is_violation
+}
+
 /// See SecurityHooks::inline_behavior_is_blocked.
 pub(crate) fn inline_behavior_is_blocked(element: &NodeCell, r#type: InlineType, source: &Utf16String) -> bool {
     // SAFETY: The element is live.

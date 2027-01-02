@@ -1368,7 +1368,7 @@ pub struct DocumentCore {
     pub(crate) origin: OriginField,
     /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-policy-container
     #[gc(untraced = "a policy container holds no cells")]
-    #[snapshot(made_again = "by the navigation, and the bindings refuse any policy")]
+    #[snapshot(made_again = "of the response that the page had, and the bindings refuse any other policy")]
     policy_container: PolicyContainerField,
     /// https://html.spec.whatwg.org/multipage/browsers.html#active-sandboxing-flag-set
     #[gc(untraced = "the flags hold no cells")]

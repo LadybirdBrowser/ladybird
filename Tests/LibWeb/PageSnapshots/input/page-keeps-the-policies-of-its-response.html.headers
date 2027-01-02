@@ -1,0 +1,4 @@
+Content-Type: text/html
+Content-Security-Policy: script-src 'unsafe-inline'; style-src-elem 'none'; style-src-attr 'unsafe-inline'
+Content-Security-Policy: sandbox allow-scripts
+Content-Security-Policy-Report-Only: style-src-elem 'none'

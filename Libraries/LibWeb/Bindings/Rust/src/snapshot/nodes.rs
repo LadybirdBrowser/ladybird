@@ -22,6 +22,7 @@ use libweb_rust::dom::page_snapshot::{node_of_cell, refuse_what_files_lack_of_no
 
 use super::document::DOCUMENT;
 use super::listeners::SavedListeners;
+use super::policies::refuse_style_attribute_that_violates_a_policy;
 use super::wrappers::ReferenceToWrapper;
 use super::{PageLoader, PageWriter, SavedCell, Stage, kind_of, write_reference};
 use crate::bindings::world::on_main_thread;
@@ -96,6 +97,9 @@ impl SavedCell for SavedNode {
 
     fn refuse_what_files_lack(node: NodeRef, _: &PageWriter<'_>, writer: &mut Writer<'_>) {
         refuse_what_files_lack_of_node(node, writer);
+        if node.is_element() {
+            refuse_style_attribute_that_violates_a_policy(node.cell(), writer);
+        }
     }
 
     fn of(node: NodeRef, page: &PageWriter<'_>) -> Self {

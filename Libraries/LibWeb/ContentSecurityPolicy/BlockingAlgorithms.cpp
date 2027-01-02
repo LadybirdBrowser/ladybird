@@ -32,6 +32,7 @@ struct LentPolicy {
     URL::FFI::FfiOrigin const* self_origin;
     ReadonlyBytes pre_parsed_policy_string;
     Policy::Disposition disposition;
+    bool is_of_meta_element;
 };
 
 using OnPolicy = bool (*)(void* context, LentPolicy const&);
@@ -63,7 +64,7 @@ static bool with_policy_lent(Policy const& policy, Callback const& callback)
 
     bool result = false;
     URL::RustIntegration::lend_origin_to_ffi(policy.self_origin(), [&](URL::FFI::FfiOrigin const& self_origin) {
-        result = callback(LentPolicy { directives.span(), &self_origin, policy.pre_parsed_policy_string().bytes(), policy.disposition() });
+        result = callback(LentPolicy { directives.span(), &self_origin, policy.pre_parsed_policy_string().bytes(), policy.disposition(), policy.source() == Policy::Source::Meta });
     });
     return result;
 }
