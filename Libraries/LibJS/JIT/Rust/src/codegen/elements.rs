@@ -285,11 +285,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         }
     }
 
-    /// A `LoadElementOrEmpty` node. Keep the storage in the output register until the load.
-    pub(super) fn emit_load_element_or_empty(&mut self, node: NodeId) {
+    /// Keep the storage in the output register until the load.
+    fn load_ordinary_element(&mut self, node: NodeId, missing: Label) {
         let (object, index, output) = (self.input(node, 0), self.input(node, 1), self.output(node));
         let layout = self.runtime.layout;
-        let (missing, done) = (self.masm.new_label(), self.masm.new_label());
         self.masm
             .load64(output, &Address::new(object, layout.object_indexed_elements as i32));
         self.masm.branch_test64(Condition::Zero, output, u64::MAX, missing);
@@ -299,6 +298,24 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .branch32_memory(Condition::BelowOrEqual, &capacity, index, missing);
         let address = M::address_with_extended_index32(output, index, Scale::Eight, 0);
         self.masm.load64(output, &address);
+    }
+
+    /// A `LoadElementChecked` node.
+    pub(super) fn emit_load_element_checked(&mut self, node: NodeId) {
+        let exit = self.exit_site(node);
+        let length = Address::new(
+            self.input(node, 0),
+            self.runtime.layout.object_indexed_array_like_size as i32,
+        );
+        self.masm
+            .branch32_memory(Condition::BelowOrEqual, &length, self.input(node, 1), exit);
+        self.load_ordinary_element(node, exit);
+    }
+
+    /// A `LoadElementOrEmpty` node.
+    pub(super) fn emit_load_element_or_empty(&mut self, node: NodeId) {
+        let (missing, done) = (self.masm.new_label(), self.masm.new_label());
+        self.load_ordinary_element(node, missing);
         self.masm.bind(done);
         self.deferred_missing_elements.push((node, missing, done));
     }

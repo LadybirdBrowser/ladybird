@@ -219,8 +219,12 @@ jit.compile(holey);
 // CHECK-FUNCTION: holey
 // CHECK-PASS: frame initialization
 // CHECK: CheckElements Holey
-// CHECK: LoadElementAt Holey
+// CHECK: LoadElementChecked
 // CHECK-NEXT: CheckNotHole
+
+const longer = new Array(100);
+longer[0] = 17;
+if (holey(longer, 0) !== 17 || holey(longer, 99) !== undefined) throw new Error("element beyond capacity");
 
 // A read that handles holes can use the same path for all the empty
 // slots after the last element, up to the capacity of private storage.
@@ -304,8 +308,7 @@ jit.compile(pairs);
 // CHECK: [[NEXT:v[0-9]+]]:int32 = CheckBounds ({{v[0-9]+}}, [[BOUND]])
 // CHECK-NEXT: LoadElementAt Packed ({{v[0-9]+}}, [[NEXT]])
 
-// A bound that a single check uses is not computed: the check compares the index with the length and the capacity.
-
+// With only one use of each bound, the load can check the length and capacity in memory.
 function second(a) {
     return a[1];
 }
@@ -315,7 +318,44 @@ jit.compile(second);
 
 // CHECK-FUNCTION: second
 // CHECK-PASS: frame initialization
+// CHECK-NOT: LoadElementsLength
+// CHECK-NOT: LoadElementsCapacity
+// CHECK: LoadElementChecked ({{v[0-9]+}}, #i32:1)
+
+if (second([1, 2]) !== 2 || second([]) !== undefined) throw new Error("constant index");
+
+function fromKeys(array, i) {
+    return array[i];
+}
+const shared = Object.keys({ first: 1, second: 2, third: 3 });
+jit.prepare(fromKeys);
+for (let i = 0; i < 10; ++i) fromKeys(shared, i % 3);
+jit.compile(fromKeys);
+
+// CHECK-FUNCTION: fromKeys
+// CHECK-PASS: frame initialization
+// CHECK: CheckElements PackedOrShared
+// CHECK: LoadElementChecked
+
+shared.length = 1;
+if (fromKeys(shared, 0) !== "first") throw new Error("element within length");
+if (fromKeys(shared, 1) !== undefined) throw new Error("element beyond length");
+if (jit.exitCount(fromKeys) !== 1) throw new Error("missing bounds exit");
+
+// A store still compares its index with each bound separately.
+function setSecond(a, value) {
+    a[1] = value;
+}
+jit.prepare(setSecond);
+const assigned = [1, 2, 3];
+for (let i = 0; i < 10; ++i) setSecond(assigned, i);
+jit.compile(setSecond);
+setSecond(assigned, 23);
+if (assigned[1] !== 23) throw new Error("element store");
+
+// CHECK-FUNCTION: setSecond
+// CHECK-PASS: frame initialization
 // CHECK: [[LENGTH:v[0-9]+]]:int32 = LoadElementsLength
 // CHECK-NEXT: [[CAPACITY:v[0-9]+]]:int32 = LoadElementsCapacity
 // CHECK-NEXT: CheckBothBounds (#i32:1, [[LENGTH]], [[CAPACITY]])
-// CHECK-NEXT: LoadElementAt Packed
+// CHECK-NEXT: StoreElementAt Packed
