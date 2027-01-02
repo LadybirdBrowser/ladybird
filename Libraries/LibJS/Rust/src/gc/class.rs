@@ -394,9 +394,13 @@ impl Class {
 
     /// Whether the class is that of the cell type `T` or a subclass of it. Every cell type has an id of its own, which
     /// all of its subclasses hold at its depth, so one look there answers this without a walk of the parents. Classes
-    /// derived at run time have the ids and the depth of the class they extend.
+    /// derived at run time have the ids and the depth of the class they extend. The classes of an embedder's types share
+    /// one id, and none has a subclass.
     #[inline]
     pub fn is_class_of<T: GcCell>(&self) -> bool {
+        if const { T::CLASS.id as u16 == ClassId::EmbedderCell as u16 } {
+            return core::ptr::eq(self, T::CLASS);
+        }
         self.ids_by_depth[const { T::CLASS.depth as usize }] == T::CLASS.id
     }
 

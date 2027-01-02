@@ -38,7 +38,7 @@ pub mod stream;
 pub mod wire;
 pub mod writer;
 
-pub use field::SnapshotField;
+pub use field::{SnapshotField, StandsFor};
 pub use flags::{SavedFlags, SnapshotFlags};
 pub use in_parts::SnapshotInParts;
 pub use kind::{AnyCell, Kind, Rule};

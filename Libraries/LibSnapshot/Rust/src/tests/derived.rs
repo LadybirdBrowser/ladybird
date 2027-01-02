@@ -11,7 +11,7 @@ use ak::{Utf16FlyString, Utf16String};
 
 use super::heap::{HEAP, Header, TestCell, To, heap_of, load, save, words};
 use crate::field::SavedBytes;
-use crate::{AnyCell, Kind, Loader, Refusal, Rule, Snapshot, SnapshotField};
+use crate::{AnyCell, Kind, Loader, Refusal, Rule, Snapshot, SnapshotField, StandsFor, Writer};
 
 #[repr(C)]
 #[derive(Snapshot)]
@@ -30,6 +30,8 @@ struct Playlist {
     volume: Cell<f64>,
     #[snapshot(waits_for = "a download")]
     bytes_to_download: Cell<u32>,
+    #[snapshot(refused = "songs of the radio")]
+    is_of_the_radio: Cell<bool>,
 }
 
 #[derive(Snapshot, Clone, Debug, PartialEq)]
@@ -139,6 +141,7 @@ fn playlist(header: Header, songs: Vec<Song>) -> Playlist {
         count_of_songs: Cell::new(0),
         volume: Cell::new(1.0),
         bytes_to_download: Cell::new(0),
+        is_of_the_radio: Cell::new(false),
     }
 }
 
@@ -232,6 +235,15 @@ fn a_page_is_refused_while_a_field_is_set_that_it_waits_for() {
     assert!(refusals[0].is_temporary);
     second.bytes_to_download.set(0);
     assert!(save(first).is_ok());
+}
+
+#[test]
+fn a_page_is_refused_for_good_if_a_field_is_set_that_refuses_it() {
+    let playlist = To::new(|header| playlist(header, Vec::new()));
+    playlist.is_of_the_radio.set(true);
+    let refusals = save(playlist).unwrap_err();
+    assert_eq!(words(&refusals), ["songs of the radio (at Playlist → is_of_the_radio)"]);
+    assert!(!refusals[0].is_temporary);
 }
 
 #[test]
@@ -380,6 +392,35 @@ fn the_description_has_the_names_that_the_fields_say() {
     );
 }
 
+/// A time as another crate could have it, with nothing but functions.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Minutes(u32);
+
+#[derive(Snapshot)]
+struct SavedMinutes {
+    #[snapshot("hours")]
+    hours: u32,
+    #[snapshot("minutes")]
+    minutes: u32,
+}
+
+impl StandsFor<Minutes> for SavedMinutes {
+    fn of(&Minutes(minutes): &Minutes, _: &mut Writer<'_>) -> Self {
+        Self {
+            hours: minutes / 60,
+            minutes: minutes % 60,
+        }
+    }
+
+    fn into_field(self, _: &mut Loader<'_>) -> Result<Minutes, Refusal> {
+        let minutes = self.hours.checked_mul(60);
+        let minutes = minutes.and_then(|minutes| minutes.checked_add(self.minutes));
+        minutes
+            .map(Minutes)
+            .ok_or_else(|| Refusal::damaged("a time is too long"))
+    }
+}
+
 #[derive(Snapshot, Clone, Debug, Default, PartialEq)]
 struct Every<T: SnapshotField> {
     #[snapshot("small integers")]
@@ -402,6 +443,8 @@ struct Every<T: SnapshotField> {
     boxes: (Box<u8>, OnceCell<u8>),
     #[snapshot("optional")]
     optional: Option<Option<u8>>,
+    #[snapshot("time", with = RefCell<Option<SavedMinutes>>)]
+    time: RefCell<Option<Minutes>>,
     #[snapshot("other")]
     other: T,
 }
@@ -434,6 +477,7 @@ fn every_type_of_field_comes_back() {
         cells: (Cell::new(true), RefCell::new(5)),
         boxes: (Box::new(6), OnceCell::from(7)),
         optional: Some(None),
+        time: RefCell::new(Some(Minutes(150))),
         other: (0.1, Utf16String::from_utf8("конец")),
     };
     let values = vec![Every::default(), largest];

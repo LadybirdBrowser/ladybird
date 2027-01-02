@@ -27,7 +27,8 @@ use crate::script::Script;
 pub struct Embedder {
     /// The loader makes their cells in this order, after those of the language.
     pub kinds_with_heads: &'static [KindWithHead],
-    pub kinds_without_heads: &'static [&'static Kind],
+    /// Finds any other kind by its name.
+    pub find_kind_without_heads: fn(&str) -> Option<&'static Kind>,
     pub kinds_in_host_defined: KindsInHostDefined,
     pub hidden_objects: &'static [HiddenObject],
     /// Whether the cell is one that the embedder allocates without a class of this library.

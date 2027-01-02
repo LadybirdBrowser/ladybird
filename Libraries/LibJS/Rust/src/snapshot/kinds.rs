@@ -387,12 +387,10 @@ pub fn find_kind(name: &str, embedder: Option<EmbedderWithPage>) -> Option<&'sta
     let with_heads = kinds_with_heads(embedder).map(|kind| kind.kind);
     let without_heads = CLASSES_WITHOUT_HEADS.iter().filter_map(|&class| kind_of_class(class));
     let of_closures = KINDS_OF_CLOSURES.iter().map(|kind| &kind.kind);
-    let of_embedder = embedder.map_or(&[][..], |embedder| embedder.embedder.kinds_without_heads);
-    with_heads
-        .chain(without_heads)
-        .chain(of_closures)
-        .chain(of_embedder.iter().copied())
+    let mut kinds = with_heads.chain(without_heads).chain(of_closures);
+    kinds
         .find(|kind| kind.name == name)
+        .or_else(|| (embedder?.embedder.find_kind_without_heads)(name))
 }
 
 /// A cell of a class that nobody has said anything about. It is no kind that a file can have.

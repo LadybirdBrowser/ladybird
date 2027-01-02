@@ -25,6 +25,7 @@ use super::kinds::{find_kind, kinds_with_heads, place_among_heads};
 use super::paused_code::PausePoints;
 use crate::gc::class::{Class, GcCell, class_of};
 use crate::gc::defer_gc::{DeferGc, Deferred};
+use crate::gc::embedder_cell::{EmbedderCell, EmbedderValue};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::environment::{Environment, PrivateEnvironment};
@@ -133,6 +134,18 @@ impl<'a> RealmLoader<'a> {
             self.cells_with_external_memory.borrow_mut().push(cell.upcast());
         }
         cell
+    }
+
+    /// A cell for a value of the embedder, which others can refer to until EmbedderCell::fill() gives it the value.
+    /// Everything in it is zero so far.
+    pub fn allocate_embedder_cell<T: EmbedderValue>(&self) -> Gc<EmbedderCell<T>> {
+        let class = EmbedderCell::<T>::CLASS;
+        // SAFETY: A cell starts with its header.
+        unsafe {
+            self.allocate_cell(|cell: *mut EmbedderCell<T>| {
+                cell.cast::<CellHeader>().write(CellHeader::for_class(class));
+            })
+        }
     }
 
     /// Tells the heap how much external memory the cells have now, as constructors and setters do for other cells.

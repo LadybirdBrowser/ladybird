@@ -182,11 +182,14 @@ static EMBEDDER: Embedder = Embedder {
         wrappers::WRAPPER_WITH_HEAD,
         scripts::CLASSIC_SCRIPT_WITH_HEAD,
     ],
-    kinds_without_heads: &[
-        &document::DOCUMENT,
-        &window::WINDOW,
-        &job_callbacks::JOB_CALLBACK_HOST_DEFINED,
-    ],
+    find_kind_without_heads: |name| {
+        let kinds = [
+            &document::DOCUMENT,
+            &window::WINDOW,
+            &job_callbacks::JOB_CALLBACK_HOST_DEFINED,
+        ];
+        kinds.into_iter().find(|kind| kind.name == name)
+    },
     kinds_in_host_defined: KindsInHostDefined {
         script: scripts::CLASSIC_SCRIPT_WITH_HEAD.kind,
         job_callback: &job_callbacks::JOB_CALLBACK_HOST_DEFINED,

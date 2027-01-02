@@ -44,6 +44,18 @@ impl<T> EmbedderCell<T> {
     pub const VALUE_OFFSET: usize = core::mem::offset_of!(Self, value);
 }
 
+impl<T: EmbedderValue> EmbedderCell<T> {
+    /// Gives a cell of RealmLoader::allocate_embedder_cell() its value.
+    ///
+    /// # Safety
+    ///
+    /// The cell must have none yet.
+    pub unsafe fn fill(cell: Gc<Self>, value: T) {
+        // SAFETY: The cell has room for the value, and the caller says that nothing is dropped here.
+        unsafe { (&raw mut (*cell.as_ptr()).value).write(value) };
+    }
+}
+
 impl<T> Deref for EmbedderCell<T> {
     type Target = T;
 

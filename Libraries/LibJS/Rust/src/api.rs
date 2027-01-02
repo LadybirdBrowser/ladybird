@@ -38,7 +38,7 @@ pub use crate::embedding::host::host_module::{HostModule, host_class_of as host_
 pub use crate::embedding::host::host_object::{
     HostObject, HostObjectAllocator, host_class_of, host_data_of, is_host_instance_of, set_host_data, wrappable_of,
 };
-pub use crate::gc::class::{Extends, ExternalMemorySize, block_class_pointer_at};
+pub use crate::gc::class::{Class, Extends, ExternalMemorySize, block_class_pointer_at, class_of};
 pub use crate::gc::defer_gc::{DeferGc, Deferred};
 pub use crate::gc::embedder_cell::{EmbedderCell, EmbedderClass, EmbedderValue};
 pub use crate::gc::foreign::{ForeignCellMember, ForeignCellSlot};

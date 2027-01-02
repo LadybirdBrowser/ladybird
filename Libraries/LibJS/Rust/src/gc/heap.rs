@@ -270,7 +270,11 @@ impl Heap {
         initialize: impl FnOnce(*mut T),
     ) -> Gc<T> {
         const { assert!(size_of::<T>() >= MIN_CELL_SIZE) };
-        let (class, allocator) = (T::CLASS, self.allocator_for(T::CLASS));
+        let class = T::CLASS;
+        let allocator = match class.id {
+            ClassId::EmbedderCell => self.allocator_kept_by_class_address(class),
+            _ => self.allocator_for(class),
+        };
         let class_in_tail = class.shares_allocator();
         let cell_size = size_of::<T>() + if class_in_tail { size_of::<&'static Class>() } else { 0 };
         // SAFETY: The heap and the allocator are live, and the allocator hands out storage for a T, with a word after it
