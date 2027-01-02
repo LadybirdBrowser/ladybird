@@ -1,0 +1,3 @@
+later, arguments of a timeout: [[1,"text",{"text":"an object"}]]
+later, arguments of an interval: [[{"text":"an object"}],[{"text":"an object"}]]
+later, the same object: [true,true]

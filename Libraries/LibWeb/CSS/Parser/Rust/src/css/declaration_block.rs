@@ -158,7 +158,7 @@ pub(crate) type DeclaredPropertiesIter<'a> = std::iter::Map<
 
 /// The properties of a block: their values in one contiguous array, and their ids and
 /// importance in another.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub struct DeclaredProperties<'a> {
     values: &'a [StyleValueArc],
     entries: &'a [DeclarationEntry],
@@ -219,7 +219,7 @@ pub struct CustomPropertyRef<'a> {
 
 /// The custom properties of a block: their values, names and entries, each in an array of its
 /// own.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub struct CustomProperties<'a> {
     values: &'a [StyleValueArc],
     names: &'a [CssString],
@@ -539,6 +539,12 @@ impl SharedDeclarationBlock {
     #[cfg(test)]
     pub fn reference_count(&self) -> usize {
         self.references.load(Ordering::Relaxed) as usize
+    }
+
+    /// Whether the other block has equal declarations in the same order.
+    pub fn declares_the_same_as(&self, other: &Self) -> bool {
+        Self::ptr_eq(self, other)
+            || self.properties() == other.properties() && self.custom_properties() == other.custom_properties()
     }
 
     /// Whether any declaration of the block can define a transition.

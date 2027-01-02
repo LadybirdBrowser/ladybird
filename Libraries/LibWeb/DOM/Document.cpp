@@ -869,11 +869,12 @@ Optional<URL::URL> Document::generate_text_fragment_url(Range const& range) cons
 void Document::load_saved_page_once_loaded(GC::Ref<GC::Function<void()>> steps)
 {
     m_steps_that_load_saved_page = steps;
+    m_waits_for_saved_page = true;
 }
 
 void Document::did_load_saved_page()
 {
-    m_steps_that_load_saved_page = nullptr;
+    m_waits_for_saved_page = false;
     // NB: Otherwise, it does once it is loaded.
     if (readiness() == HTML::DocumentReadyState::Complete)
         report_finished_loading();
@@ -881,9 +882,11 @@ void Document::did_load_saved_page()
 
 void Document::report_finished_loading()
 {
-    if (m_steps_that_load_saved_page) {
-        // NB: The steps that finish loading the document are still on the stack.
-        Core::deferred_invoke([steps = GC::make_root(*m_steps_that_load_saved_page)] { steps->function()(); });
+    if (m_waits_for_saved_page) {
+        // NB: The steps that finish loading the document are still on the stack. Script of the saved page can have the
+        //     document load once more before did_load_saved_page().
+        if (auto steps = exchange(m_steps_that_load_saved_page, nullptr))
+            Core::deferred_invoke([steps = GC::make_root(*steps)] { steps->function()(); });
         return;
     }
 

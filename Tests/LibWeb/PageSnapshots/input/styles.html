@@ -1,0 +1,40 @@
+<!doctype html>
+<html>
+    <head>
+        <meta charset="utf-8" />
+        <title>Styles</title>
+        <style>
+            p {
+                opacity: 1;
+                transition: opacity 50ms;
+            }
+            .hidden {
+                opacity: 0;
+            }
+        </style>
+    </head>
+    <body>
+        <p id="still"></p>
+        <p id="fades"></p>
+        <script>
+            // The page starts its first transition right as it goes on, and waits for the end of it.
+            const heard = [];
+            for (const type of ["transitionrun", "transitionend"])
+                document.addEventListener(type, event => heard.push(`${type} of ${event.target.id}`));
+            document.addEventListener("resume", () => fades.classList.add("hidden"));
+            function beforeSave() {
+                // The elements are there already, so this is not for them.
+                const style = document.createElement("style");
+                style.textContent = "@starting-style { p { opacity: 0 } }";
+                document.head.append(style);
+            }
+            function isReadyFor(step) {
+                return step !== "later" || heard.length >= 2;
+            }
+            function later() {
+                const opacities = [still, fades].map(element => getComputedStyle(element).opacity);
+                return { heard, opacities };
+            }
+        </script>
+    </body>
+</html>

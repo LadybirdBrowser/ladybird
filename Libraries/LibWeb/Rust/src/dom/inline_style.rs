@@ -205,6 +205,16 @@ pub(super) fn set_inline_style_from_attribute(
     unsafe { core.data().set_inline_declarations(declarations, are_shareable) };
 }
 
+/// The declarations that the value of the style attribute of `element` parses as, or none at all where it has no such
+/// attribute.
+pub(super) fn declarations_of_style_attribute(element: NodeRef) -> SharedDeclarationBlock {
+    let core = element.element_core().expect("only an element has a style attribute");
+    match style_attribute_index(core) {
+        Some(index) => parse_style_attribute(element.document(), core.attributes()[index].value().units().into()).0,
+        None => SharedDeclarationBlock::default(),
+    }
+}
+
 /// The declarations that `text` parses as, and whether every element of the document that writes the text gets the same
 /// block, which an edit through CSSOM replaces rather than changes.
 fn parse_style_attribute(document: NodeRef, text: TokenizerInput<'_>) -> (SharedDeclarationBlock, bool) {
@@ -254,16 +264,21 @@ pub(super) fn clone_inline_style(main_thread: &mut MainThread<'_>, source: NodeR
     let Some(declarations) = inline_style_declarations(main_thread, source) else {
         return;
     };
-    let declarations = DeclarationBlock::new(declarations);
-    if let Some(style) = copy_core.inline_style().get() {
+    replace_inline_style(copy, &DeclarationBlock::new(declarations));
+    copy_core.set_state_flag(AWAITS_CHECK, false);
+}
+
+/// Has `element`, which has an inline style, take `declarations`, a new block, in place of those of its style attribute.
+pub(super) fn replace_inline_style(element: NodeRef, declarations: &DeclarationBlock) {
+    let core = element.element_core().expect("only an element has an inline style");
+    if let Some(style) = core.inline_style().get() {
         (hooks().with_css_style_properties_block)(style, &mut |block| {
-            block.cssom_replace(&declarations);
+            block.cssom_replace(declarations);
         });
     } else {
-        // SAFETY: Nothing borrows the declarations of the copy, and the source block is new.
-        unsafe { copy_core.data().replace_inline_declarations(&declarations) };
+        // SAFETY: Nothing borrows the declarations of the element, and the other block is new.
+        unsafe { core.data().replace_inline_declarations(declarations) };
     }
-    copy_core.set_state_flag(AWAITS_CHECK, false);
 }
 
 /// Publishes the declarations of the inline style of `element`, which it can arrive with.

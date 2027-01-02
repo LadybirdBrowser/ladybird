@@ -17,10 +17,10 @@ use crate::dom::attributes::synchronize_attribute;
 use crate::dom::bindings::{
     OnMainThreadByContract, main_thread_and_node, may_run_script_and_node, wrappable_main_world_wrapper_is_preserved,
 };
-use crate::dom::element::inline_style_declarations;
 use crate::dom::element_core::*;
 use crate::dom::element_factory::{ElementRegistry, create_an_uncustomized_element, with_qualified_name};
 use crate::dom::element_interface::{html_element_interface, mathml_element_interface, svg_element_interface};
+use crate::dom::element_steps::payload_class;
 use crate::dom::inline_style::style_attribute_index;
 use crate::dom::loaded_page::{SavedAttribute, can_have_element};
 use crate::dom::node::NodeCell;
@@ -28,6 +28,7 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::*;
 use crate::dom::node_objects;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::page_snapshot::saved_inline_style::SavedInlineStyle;
 use crate::dom::page_snapshot::saved_script_element::SavedScriptElement;
 use crate::dom::page_snapshot::saved_style_element::SavedStyleSheet;
 use crate::dom::prefix::*;
@@ -39,7 +40,6 @@ use crate::namespace;
 use crate::stage::{MainThread, OnMainThread};
 
 /// What a node is from the start, which its head in the file has.
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NodeToMake {
     Element {
         namespace: Option<Utf16FlyString>,
@@ -66,6 +66,12 @@ pub enum NodeToMake {
 pub struct SavedElement {
     #[snapshot("attributes")]
     pub attributes: Vec<SavedAttribute>,
+    #[snapshot("inline style")]
+    pub inline_style: Option<SavedInlineStyle>,
+    /// Whether a policy that the page gets before the element is inserted can block its style attribute, which was not
+    /// checked yet.
+    #[snapshot("style attribute that awaits a check")]
+    pub style_attribute_awaits_check: bool,
     #[snapshot("script")]
     pub script: Option<SavedScriptElement>,
     #[snapshot("style sheet")]
@@ -123,7 +129,7 @@ const CLASSES_OF_SAVED_ELEMENTS: &[NodeClassId] = &[
 pub(super) unsafe fn refuse_elements_that_files_lack(element: NodeRef, writer: &mut Writer<'_>) {
     // SAFETY: Guaranteed by the caller.
     let cx = unsafe { OnMainThreadByContract::new() };
-    let main_thread = &MainThread::of(cx);
+    let main_thread = &mut MainThread::of(cx);
     let core = element.element_core().expect("the caller has an element");
     let class = element.class_id();
     if !CLASSES_OF_SAVED_ELEMENTS.contains(&class) || !can_have_element(cx, element.cell()) {
@@ -138,6 +144,7 @@ pub(super) unsafe fn refuse_elements_that_files_lack(element: NodeRef, writer: &
             NodeClassId::HTMLAreaElement => element.payload::<AreaCore>().refuse_what_files_lack(writer),
             NodeClassId::HTMLScriptElement => element.payload::<ScriptCore>().refuse_what_files_lack(writer),
             NodeClassId::HTMLStyleElement => element.payload::<StyleCore>().refuse_what_files_lack(writer),
+            _ if payload_class(class).is_some() => writer.refuse("an element whose state no file has"),
             _ => {}
         }
     }
@@ -147,12 +154,14 @@ pub(super) unsafe fn refuse_elements_that_files_lack(element: NodeRef, writer: &
     if core.flags() & ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY == 0 {
         writer.refuse("an element with another custom element registry than its document");
     }
-    // NB: The user agent gives the elements of some documents such a style.
-    if !core.style_attribute_is_dirty()
-        && style_attribute_index(core).is_none()
-        && inline_style_declarations(main_thread, element).is_some_and(|style| !style.is_empty())
-    {
-        writer.refuse("an inline style that no attribute has");
+    if let Some(inline_style) = SavedInlineStyle::of(main_thread, element) {
+        // NB: The user agent gives the elements of some documents such a style.
+        if style_attribute_index(core).is_none() {
+            writer.refuse("an inline style that no attribute has");
+        }
+        if !inline_style.makes_inline_style_of(main_thread, element) {
+            writer.refuse("an inline style that its text does not make again");
+        }
     }
     // NB: The element makes its Attr nodes again, and one that script has refuses the page itself.
     for_each_attribute_node(element, |attribute| {
@@ -296,6 +305,9 @@ impl SavedElement {
         });
         Some(Self {
             attributes: attributes.collect(),
+            inline_style: SavedInlineStyle::of(&mut main_thread, element),
+            style_attribute_awaits_check: core
+                .has_state_flag(ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK),
             script: SavedScriptElement::of(element),
             style_sheet: SavedStyleSheet::of(element),
         })
@@ -376,7 +388,7 @@ pub(in crate::dom) enum ElementStateFlags {
     MarkedOnFocusWithinChain = ELEMENT_STATE_MARKED_ON_FOCUS_WITHIN_CHAIN,
     #[snapshot(waits_for = "a parser that runs")]
     OpenInParser = ELEMENT_STATE_OPEN_IN_PARSER,
-    #[snapshot(made_again = "as the attributes are appended, and a policy refuses its document")]
+    #[snapshot(in_part = SavedElement::style_attribute_awaits_check)]
     StyleAttributeAwaitsContentSecurityPolicyCheck = ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK,
     #[snapshot(made_again = "as the page is laid out")]
     ProximityToTheViewportIsDetermined = ELEMENT_STATE_PROXIMITY_TO_THE_VIEWPORT_IS_DETERMINED,

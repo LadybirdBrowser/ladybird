@@ -62,6 +62,11 @@
             });
             return () => navigator.geolocation.clearWatch(id);
         },
+        "an Attr node that script has changed": () => {
+            document.body.title = "a title";
+            document.body.getAttributeNode("title").expando = "of an Attr node";
+            return () => document.body.removeAttribute("title");
+        },
     };
     // The page would not hear of these while it is in its file.
     const listeners = Object.fromEntries(
@@ -101,6 +106,16 @@
         },
     };
     const neverEnds = {
+        // No script holds the objects that these three make.
+        "a Range or a selection": () => {
+            getSelection().selectAllChildren(document.body);
+        },
+        "a MediaQueryList": () => {
+            matchMedia("print").addEventListener("change", () => {});
+        },
+        "a MutationObserver that observes a node": () => {
+            new MutationObserver(() => {}).observe(document.body, { attributes: true });
+        },
         "a search in the page": () => {
             internals.findInPage("text");
         },

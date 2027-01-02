@@ -1,0 +1,26 @@
+<!doctype html>
+<html>
+    <head>
+        <meta charset="utf-8" />
+        <title>Attribute nodes</title>
+    </head>
+    <body>
+        <p id="paragraph" title="a title" lang="en">A paragraph</p>
+        <script>
+            // The element keeps the nodes that these make of its attributes, also if no script holds them.
+            function beforeSave() {
+                for (const attribute of paragraph.attributes) attribute.name;
+                paragraph.getAttributeNode("title").value = "another title";
+            }
+            function afterLoad() {
+                const title = paragraph.getAttributeNode("title");
+                title.value += " again";
+                return {
+                    attributes: Array.from(paragraph.attributes, ({ name, value }) => `${name}=${value}`),
+                    title: paragraph.title,
+                    "owner of the attribute": title.ownerElement === paragraph,
+                };
+            }
+        </script>
+    </body>
+</html>

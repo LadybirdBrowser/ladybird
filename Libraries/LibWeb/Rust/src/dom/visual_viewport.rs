@@ -13,6 +13,7 @@ use core::ptr::NonNull;
 
 use libgc_api::Trace;
 use libgfx_rust::{AffineTransform, FloatPoint, FloatRect};
+use libsnapshot_rust::Snapshot;
 
 use super::bindings::OnMainThreadByContract;
 use super::cssom_view::{
@@ -66,6 +67,7 @@ pub struct VisualViewportState {
     scale_is_new_to_compositor: Cell<bool>,
 }
 
+// NB: The file has the last sizes, see DocumentHead::viewport_sizes_that_page_knows.
 impl libsnapshot_rust::field::AtRest for VisualViewportState {
     fn is_at_rest(&self) -> bool {
         let offset = self.offset.get();
@@ -133,11 +135,25 @@ pub struct DocumentVisualViewport {
 }
 
 /// The sizes that the resize steps compare.
-#[derive(PartialEq)]
-struct Sizes {
+#[derive(PartialEq, Snapshot)]
+pub struct ViewportSizes {
+    /// The width and height of the layout viewport.
+    #[snapshot("viewport")]
     viewport: (i32, i32),
-    visual_viewport: (f64, f64, f64),
+    #[snapshot("visual viewport")]
+    visual_viewport: VisualViewportSize,
+    #[snapshot("zoom from containers")]
     zoom_from_containers: f64,
+}
+
+#[derive(PartialEq, Snapshot)]
+struct VisualViewportSize {
+    #[snapshot("scale")]
+    scale: f64,
+    #[snapshot("width")]
+    width: f64,
+    #[snapshot("height")]
+    height: f64,
 }
 
 impl DocumentVisualViewport {
@@ -375,39 +391,42 @@ impl DocumentVisualViewport {
         self.did_change_offset_or_scale();
     }
 
-    fn sizes(&mut self) -> Sizes {
+    fn sizes(&mut self) -> ViewportSizes {
         // NB: The resize steps run ahead of the layout of their rendering update, which this must not bring forward.
         let viewport = self.viewport_rect();
         let scale = self.scale();
-        Sizes {
+        ViewportSizes {
             viewport: (viewport.width.to_int(), viewport.height.to_int()),
-            visual_viewport: (
+            visual_viewport: VisualViewportSize {
                 scale,
-                viewport.width.to_double() / scale,
-                viewport.height.to_double() / scale,
-            ),
+                width: viewport.width.to_double() / scale,
+                height: viewport.height.to_double() / scale,
+            },
             zoom_from_containers: node_navigable(self.document).map_or(1.0, LocalNavigableRef::zoom_from_containers),
         }
     }
 
     /// The sizes as the resize steps ran last, if any were recorded.
-    fn last_sizes(&self) -> Option<Sizes> {
+    pub(super) fn last_sizes(&self) -> Option<ViewportSizes> {
         let state = self.state();
-        state.has_last_sizes.get().then(|| Sizes {
+        state.has_last_sizes.get().then(|| ViewportSizes {
             viewport: (state.last_viewport_width.get(), state.last_viewport_height.get()),
-            visual_viewport: (state.last_scale.get(), state.last_width.get(), state.last_height.get()),
+            visual_viewport: VisualViewportSize {
+                scale: state.last_scale.get(),
+                width: state.last_width.get(),
+                height: state.last_height.get(),
+            },
             zoom_from_containers: state.last_zoom_from_containers.get(),
         })
     }
 
-    fn set_last_sizes(&self, sizes: &Sizes) {
+    pub(super) fn set_last_sizes(&self, sizes: &ViewportSizes) {
         let state = self.state();
         state.last_viewport_width.set(sizes.viewport.0);
         state.last_viewport_height.set(sizes.viewport.1);
-        let (scale, width, height) = sizes.visual_viewport;
-        state.last_scale.set(scale);
-        state.last_width.set(width);
-        state.last_height.set(height);
+        state.last_scale.set(sizes.visual_viewport.scale);
+        state.last_width.set(sizes.visual_viewport.width);
+        state.last_height.set(sizes.visual_viewport.height);
         state.last_zoom_from_containers.set(sizes.zoom_from_containers);
         state.has_last_sizes.set(true);
     }

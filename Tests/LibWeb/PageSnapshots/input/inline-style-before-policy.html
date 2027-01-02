@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <title>Inline styles from before a policy</title>
+    </head>
+    <body>
+        <script>
+            // A policy blocks the style attributes of elements that are inserted after it, but for those that were in the
+            // document before.
+            const held = {};
+            function beforeSave() {
+                const withStyle = () => {
+                    const element = document.createElement("div");
+                    element.setAttribute("style", "width: 5px");
+                    return element;
+                };
+                held.notCheckedYet = withStyle();
+                held.fromDocument = withStyle();
+                document.body.append(held.fromDocument);
+                held.fromDocument.remove();
+                held.clone = held.fromDocument.cloneNode();
+            }
+            function afterLoad() {
+                const policy = document.createElement("meta");
+                policy.httpEquiv = "Content-Security-Policy";
+                policy.content = "style-src-attr 'none'";
+                document.head.append(policy);
+                document.body.append(...Object.values(held));
+                return Object.fromEntries(Object.entries(held).map(([name, element]) => [name, element.style.width]));
+            }
+        </script>
+    </body>
+</html>

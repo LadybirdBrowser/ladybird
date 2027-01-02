@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <title>Inline styles that script has set</title>
+        <style>
+            :root {
+                --margin: 7px;
+                --background: rgb(1, 2, 3);
+            }
+            #thirds {
+                width: 1200px;
+                height: 10px;
+            }
+            #thirds > div {
+                float: left;
+                height: 100%;
+            }
+        </style>
+    </head>
+    <body>
+        <div id="thirds">
+            <div></div>
+            <div></div>
+            <div></div>
+        </div>
+        <div id="sides"></div>
+        <div id="background" style="background: var(--background)"></div>
+        <div id="custom" style="--empty: ; color: hsl(120deg 33.3% 50.5% / 30.03%)"></div>
+        <div id="order"></div>
+        <div id="sum"></div>
+        <div id="forms"></div>
+        <script>
+            // The text of an inline style rounds numbers and has nothing for what is left of a shorthand with variables.
+            const thirds = [...document.querySelectorAll("#thirds > div")];
+            const held = {};
+            function beforeSave() {
+                for (const third of thirds) third.style.width = `${100 / 3}%`;
+                sides.style.margin = "var(--margin)";
+                sides.style.setProperty("margin-top", "1px", "important");
+                background.style.backgroundSize = "10px";
+                custom.style.setProperty("--spaces", "  a  b /* c */ ");
+                order.style.width = "10.123456789px";
+                order.style.borderRight = "1px solid";
+                order.style.outline = "1.23456789px solid red";
+                sum.style.height = "calc(1.0000001px + 50% + 2em)";
+                forms.style.opacity = "50%";
+                forms.style.scale = "110%";
+                forms.style.color = "RebeccaPurple";
+                forms.style.borderColor = "#12345678";
+                forms.style.animationTimingFunction = "step-end";
+                forms.style.backgroundImage =
+                    "conic-gradient(from 0deg, color-mix(in oklab, red, blue), lime 33.3333333%)";
+                held.detached = document.createElement("div");
+                held.detached.style.width = "1.23456789px";
+                held.style = held.detached.style;
+            }
+            const valuesOf = (element, ...names) => {
+                const style = getComputedStyle(element);
+                return names.map(name => style.getPropertyValue(name));
+            };
+            function afterLoad() {
+                const result = {
+                    "width of a third": thirds[0].getBoundingClientRect().width,
+                    "left edge of the last third":
+                        thirds[2].getBoundingClientRect().left - thirds[0].getBoundingClientRect().left,
+                    "what is left of a shorthand": [
+                        Array.from(sides.style),
+                        ...valuesOf(sides, "margin-top", "margin-left"),
+                    ],
+                    "what is left of a shorthand of the markup": valuesOf(
+                        background,
+                        "background-color",
+                        "background-size"
+                    ),
+                    "custom properties": [
+                        custom.style.getPropertyValue("--spaces"),
+                        custom.style.getPropertyValue("--empty"),
+                    ],
+                    color: valuesOf(custom, "color"),
+                    order: Array.from(order.style),
+                    "text of a sum": sum.style.cssText,
+                    "values of many forms": forms.style.cssText,
+                    "same object": held.style === held.detached.style,
+                    digits: [held.style.width, held.detached.getAttribute("style")],
+                };
+                // The declarations follow the shorthand and its variables on.
+                document.documentElement.style.setProperty("--margin", "9px");
+                sides.style.marginRight = "2px";
+                background.style.background = "none";
+                held.style.width = "";
+                result["after a change"] = [
+                    ...valuesOf(sides, "margin-top", "margin-left", "margin-right"),
+                    ...valuesOf(background, "background-color"),
+                    held.detached.outerHTML,
+                ];
+                return result;
+            }
+        </script>
+    </body>
+</html>

@@ -14,8 +14,11 @@ use libjs_rust::api::snapshot::{KindWithHead, header, next_cell};
 use libjs_rust::api::{CellHeader, Gc, block_class_pointer_at};
 use libsnapshot_rust::stream::{ByteReader, ByteWriter};
 use libsnapshot_rust::{AnyCell, Kind, Loader, Refusal, Rule, Snapshot, SnapshotField, Wire, Writer};
-use libweb_rust::dom::loaded_page::{append_attributes, append_child, insert_children};
+use libweb_rust::dom::loaded_page::{
+    append_attributes, append_child, insert_children, set_style_attribute_awaits_check,
+};
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::dom::node_core::NodeType;
 use libweb_rust::dom::node_ref::NodeRef;
 use libweb_rust::dom::page_snapshot::saved_node::{NodeToMake, SavedElement};
 use libweb_rust::dom::page_snapshot::{node_of_cell, refuse_what_files_lack_of_node};
@@ -60,6 +63,7 @@ pub(super) const NODE_WITH_HEAD: KindWithHead = KindWithHead {
     kind: &NODE,
     write_head: |cell, writer, output| {
         let node = as_node(cell).expect("it is a node");
+        output.byte(node.node_type().value() as u8);
         let node = NodeToMake::of(on_main_thread(writer.vm), node.cell());
         write_head(&node.expect("rule_of() refuses any other"), output);
     },
@@ -116,10 +120,17 @@ impl SavedCell for SavedNode {
         if let Some(element) = self.element {
             if !element.attributes.is_empty() {
                 page.in_stage(Stage::Attributes, move |page| {
-                    match append_attributes(on_main_thread(page.vm), node.cell(), &element.attributes) {
-                        true => Ok(()),
-                        false => Err(Refusal::damaged("no page has an element with these attributes")),
+                    let cx = on_main_thread(page.vm);
+                    if !append_attributes(cx, node.cell(), &element.attributes) {
+                        return Err(Refusal::damaged("no page has an element with these attributes"));
                     }
+                    set_style_attribute_awaits_check(cx, node.cell(), element.style_attribute_awaits_check);
+                    Ok(())
+                });
+            }
+            if let Some(inline_style) = element.inline_style {
+                page.in_stage(Stage::Attributes, move |page| {
+                    inline_style.restore(on_main_thread(page.vm), node.cell())
                 });
             }
             if let Some(script) = element.script {
@@ -252,16 +263,6 @@ impl SnapshotField for ReferenceToNode {
     }
 }
 
-mod type_of_node {
-    pub(super) const ELEMENT: u8 = 1;
-    pub(super) const TEXT: u8 = 3;
-    pub(super) const CDATA_SECTION: u8 = 4;
-    pub(super) const PROCESSING_INSTRUCTION: u8 = 7;
-    pub(super) const COMMENT: u8 = 8;
-    pub(super) const DOCUMENT_TYPE: u8 = 10;
-    pub(super) const DOCUMENT_FRAGMENT: u8 = 11;
-}
-
 fn write_head(node: &NodeToMake, output: &mut ByteWriter) {
     let text = |output: &mut ByteWriter, text: &Utf16String| output.text(text.as_units());
     let name = |output: &mut ByteWriter, name: &Utf16FlyString| output.text(name.as_units());
@@ -277,25 +278,12 @@ fn write_head(node: &NodeToMake, output: &mut ByteWriter) {
             prefix,
             local_name,
         } => {
-            output.byte(type_of_node::ELEMENT);
             name_or_none(output, namespace);
             name_or_none(output, prefix);
             name(output, local_name);
         }
-        NodeToMake::Text(data) => {
-            output.byte(type_of_node::TEXT);
-            text(output, data);
-        }
-        NodeToMake::CDATASection(data) => {
-            output.byte(type_of_node::CDATA_SECTION);
-            text(output, data);
-        }
-        NodeToMake::Comment(data) => {
-            output.byte(type_of_node::COMMENT);
-            text(output, data);
-        }
+        NodeToMake::Text(data) | NodeToMake::CDATASection(data) | NodeToMake::Comment(data) => text(output, data),
         NodeToMake::ProcessingInstruction { target, data } => {
-            output.byte(type_of_node::PROCESSING_INSTRUCTION);
             name(output, target);
             text(output, data);
         }
@@ -304,37 +292,36 @@ fn write_head(node: &NodeToMake, output: &mut ByteWriter) {
             public_id,
             system_id,
         } => {
-            output.byte(type_of_node::DOCUMENT_TYPE);
             name(output, name_of_type);
             text(output, public_id);
             text(output, system_id);
         }
-        NodeToMake::DocumentFragment => output.byte(type_of_node::DOCUMENT_FRAGMENT),
+        NodeToMake::DocumentFragment => {}
     }
 }
 
 fn read_head(input: &mut ByteReader<'_>) -> Result<NodeToMake, Refusal> {
     let name = |input: &mut ByteReader<'_>| input.text().map(|name| Utf16FlyString::from_utf16_string(&name));
     let name_or_none = |input: &mut ByteReader<'_>| input.boolean()?.then(|| name(input)).transpose();
-    Ok(match input.byte()? {
-        type_of_node::ELEMENT => NodeToMake::Element {
+    Ok(match NodeType::from_value(input.byte()?.into()) {
+        NodeType::ELEMENT_NODE => NodeToMake::Element {
             namespace: name_or_none(input)?,
             prefix: name_or_none(input)?,
             local_name: name(input)?,
         },
-        type_of_node::TEXT => NodeToMake::Text(input.text()?),
-        type_of_node::CDATA_SECTION => NodeToMake::CDATASection(input.text()?),
-        type_of_node::COMMENT => NodeToMake::Comment(input.text()?),
-        type_of_node::PROCESSING_INSTRUCTION => NodeToMake::ProcessingInstruction {
+        NodeType::TEXT_NODE => NodeToMake::Text(input.text()?),
+        NodeType::CDATA_SECTION_NODE => NodeToMake::CDATASection(input.text()?),
+        NodeType::COMMENT_NODE => NodeToMake::Comment(input.text()?),
+        NodeType::PROCESSING_INSTRUCTION_NODE => NodeToMake::ProcessingInstruction {
             target: name(input)?,
             data: input.text()?,
         },
-        type_of_node::DOCUMENT_TYPE => NodeToMake::DocumentType {
+        NodeType::DOCUMENT_TYPE_NODE => NodeToMake::DocumentType {
             name: name(input)?,
             public_id: input.text()?,
             system_id: input.text()?,
         },
-        type_of_node::DOCUMENT_FRAGMENT => NodeToMake::DocumentFragment,
+        NodeType::DOCUMENT_FRAGMENT_NODE => NodeToMake::DocumentFragment,
         _ => return Err(Refusal::damaged("a node has no type")),
     })
 }

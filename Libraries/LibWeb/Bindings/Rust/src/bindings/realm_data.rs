@@ -117,7 +117,7 @@ pub(crate) struct RealmData {
     pub(crate) about_to_be_notified_rejected_promises: GcRefCell<Vec<PendingRejection>>,
     /// https://html.spec.whatwg.org/multipage/webappapis.html#outstanding-rejected-promises-weak-set
     #[gc(untraced)]
-    #[snapshot(refused = "a rejected promise that nothing handles")]
+    #[snapshot(made_again = "as script rejects promises, and refuse_unfinished_work() refuses one that is alive")]
     pub(crate) outstanding_rejected_promises_weak_set: RefCell<Vec<GcWeak<Promise>>>,
     /// Whether the settings object of the realm is known to have no responsible document that is a decoded SVG
     /// document, which only the realm of a window of a decoded SVG image has.

@@ -16,15 +16,19 @@ use crate::css::style::document_style::{
     script_has_matched_dark_color_scheme, set_script_has_matched_dark_color_scheme,
 };
 use crate::css::style::scope_sheets::{preferred_css_style_sheet_set_name, set_preferred_css_style_sheet_set_name};
+use crate::css::style::sheet_input::{host_if_made, host_of};
 use crate::dom::bindings::{may_run_script_and_node, node};
-use crate::dom::cssom_view::viewport_scroll_offset;
+use crate::dom::cssom_view::{forced_read, viewport_rect, viewport_scroll_offset};
+use crate::dom::document::{UpdateLayoutReason, update_layout};
 use crate::dom::loaded_page::set_frozen_base_url;
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::*;
+use crate::dom::node_directory::node_from_unique_id;
 use crate::dom::strings::StringField;
+use crate::dom::visual_viewport::{DocumentVisualViewport, ViewportSizes};
 use crate::html::document_lifecycle::set_visibility_state_silently;
 use crate::html::parser::set_document_mode;
-use crate::stage::OnMainThread;
+use crate::stage::{MainThread, OnMainThread};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Snapshot)]
 pub enum DocumentMode {
@@ -64,6 +68,12 @@ pub struct DocumentHead {
     pub frozen_base_url: Option<String>,
     #[snapshot("is hidden")]
     pub is_hidden: bool,
+    /// If the window has another size once the page is back, the page hears of it.
+    #[snapshot("viewport sizes that the page knows")]
+    pub viewport_sizes_that_page_knows: Option<ViewportSizes>,
+    /// The size that the styles are for, as raw CSS pixels. A hidden page may not have been told of it yet.
+    #[snapshot("viewport size")]
+    pub viewport_size: (i32, i32),
     #[snapshot("script has matched a dark color scheme")]
     pub script_has_matched_dark_color_scheme: bool,
     /// https://drafts.csswg.org/cssom/#preferred-css-style-sheet-set-name
@@ -75,6 +85,7 @@ impl DocumentHead {
     pub fn of(cx: impl OnMainThread, document: &NodeCell) -> Self {
         let document = node(cx, document);
         let core = document.document_core();
+        let viewport = viewport_rect(document);
         Self {
             url: core.url.get().as_str().to_owned(),
             content_type: core.content_type().to_fly_string(),
@@ -91,6 +102,8 @@ impl DocumentHead {
             pragma_set_default_language: core.pragma_set_default_language.get().map(StringField::to_utf16_string),
             frozen_base_url: core.frozen_base_url.get().map(|url| url.as_str().to_owned()),
             is_hidden: core.is_hidden(),
+            viewport_sizes_that_page_knows: DocumentVisualViewport::of(cx, document.cell()).last_sizes(),
+            viewport_size: (viewport.width.raw_value(), viewport.height.raw_value()),
             script_has_matched_dark_color_scheme: script_has_matched_dark_color_scheme(document),
             preferred_css_style_sheet_set_name: preferred_css_style_sheet_set_name(document),
         }
@@ -138,6 +151,9 @@ impl DocumentHead {
             false => DOCUMENT_VISIBILITY_STATE_VISIBLE,
         };
         set_visibility_state_silently(main_thread, document, visibility_state);
+        if let Some(sizes) = &self.viewport_sizes_that_page_knows {
+            DocumentVisualViewport::of(cx, document.cell()).set_last_sizes(sizes);
+        }
         set_script_has_matched_dark_color_scheme(document, self.script_has_matched_dark_color_scheme);
         Ok(())
     }
@@ -211,9 +227,42 @@ fn start_time_on_clock(start_time: f64, saved_at: MonotonicClock, now: Monotonic
     by_the_wall.min(as_if_no_time_had_passed)
 }
 
+/// Gives the elements of a loaded page the styles and the boxes that they had, before anything happens to the page.
+pub fn lay_out_loaded_page(cx: impl OnMainThread, document: &NodeCell) {
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
+    let style_computer = &host_of(document).engine_memo().style_computer;
+    style_computer.while_styles_come_back(|| {
+        update_layout(&mut main_thread, document, UpdateLayoutReason::PageSnapshot);
+    });
+}
+
 /// Whether the page is not where it starts out. No file has how far it is scrolled.
 pub fn is_scrolled(cx: impl OnMainThread, document: &NodeCell) -> bool {
     !viewport_scroll_offset(node(cx, document)).is_zero()
+}
+
+/// Whether an element remembers the size that it had, which it has while it skips its contents. One that left the
+/// document has it again once it comes back, unless it is garbage.
+pub fn has_last_remembered_size(cx: impl OnMainThread, document: &NodeCell) -> bool {
+    host_if_made(node(cx, document)).is_some_and(|host| {
+        let (is_in_document, departed) = host.ask(forced_read(), |state| {
+            state.arena_mut().elements_with_last_remembered_size()
+        });
+        let main_thread = &mut MainThread::of(cx);
+        is_in_document
+            || departed
+                .into_iter()
+                .any(|id| node_from_unique_id(main_thread, id).is_some())
+    })
+}
+
+/// Whether a box is at a fallback position, where it stays even if its base styles would fit again.
+pub fn has_box_at_fallback_position(cx: impl OnMainThread, document: &NodeCell) -> bool {
+    host_if_made(node(cx, document)).is_some_and(|host| {
+        host.ask(forced_read(), |state| {
+            state.arena_mut().has_box_at_fallback_position_option()
+        })
+    })
 }
 
 /// Whether style has values of random(), which it would draw anew.
@@ -228,11 +277,11 @@ pub fn has_random_style(cx: impl OnMainThread, document: &NodeCell) -> bool {
 pub(in crate::dom) enum DocumentFlags {
     #[snapshot(made_again = "as the listeners are added")]
     MayHaveBlockingWheelEventListener = DOCUMENT_MAY_HAVE_BLOCKING_WHEEL_EVENT_LISTENER,
-    #[snapshot(refused = "a MutationObserver")]
+    #[snapshot(made_again = "as script observes a node, and a node that is observed refuses the page")]
     ObservesChildList = DOCUMENT_OBSERVES_CHILD_LIST,
-    #[snapshot(refused = "a MutationObserver")]
+    #[snapshot(made_again = "as script observes a node, and a node that is observed refuses the page")]
     ObservesAttributes = DOCUMENT_OBSERVES_ATTRIBUTES,
-    #[snapshot(refused = "a MutationObserver")]
+    #[snapshot(made_again = "as script observes a node, and a node that is observed refuses the page")]
     ObservesCharacterData = DOCUMENT_OBSERVES_CHARACTER_DATA,
     #[snapshot(made_again = "by the developer tools")]
     HasMutationListener = DOCUMENT_HAS_MUTATION_LISTENER,

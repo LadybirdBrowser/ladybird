@@ -1,2 +1,2 @@
-afterLoad: ["resume","blur"]
-later: ["resume","blur","message","timer"]
+afterLoad: "Before it went on, the page was visible."
+later: ["resume","blur","visibilitychange","message","timer"]

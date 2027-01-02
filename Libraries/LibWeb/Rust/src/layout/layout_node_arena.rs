@@ -6566,6 +6566,19 @@ impl LayoutNodeArena {
         !self.position_options_in_use.is_empty() || !self.style_node_tables.last_successful_position_options.is_empty()
     }
 
+    /// Whether a box is at another position option than its base styles, which a new layout would try first.
+    pub(crate) fn has_box_at_fallback_position_option(&self) -> bool {
+        let last_successful = self.style_node_tables.last_successful_position_options.iter();
+        let in_use = self
+            .position_options_in_use
+            .iter()
+            .filter(|(slot, _)| self.slot_is_live(**slot));
+        last_successful
+            .map(|(_, recorded)| &recorded.choice)
+            .chain(in_use.map(|(_, choice)| choice))
+            .any(|choice| choice.option != 0)
+    }
+
     /// https://drafts.csswg.org/css-anchor-position-1/#record-the-last-successful-position-option
     /// Set the last successful position option of each box with position options to the one it is now using.
     pub(crate) fn record_last_successful_position_options(&mut self) {
@@ -7683,6 +7696,14 @@ impl LayoutNodeArena {
     /// Whether an element may record or hold a last remembered size.
     pub(crate) fn may_have_last_remembered_sizes(&self) -> bool {
         !self.rows_remembering_their_size.is_empty() || !self.style_node_tables.last_remembered_sizes.is_empty()
+    }
+
+    /// Whether an element of the document has a last remembered size, and the unique IDs of those that left it with one
+    /// since sizes were last recorded.
+    pub(crate) fn elements_with_last_remembered_size(&self) -> (bool, Vec<i64>) {
+        let tables = &self.style_node_tables;
+        let departed = tables.last_remembered_sizes_of_departed_elements.keys().copied();
+        (!tables.last_remembered_sizes.is_empty(), departed.collect())
     }
 
     /// https://drafts.csswg.org/css-sizing-4/#last-remembered

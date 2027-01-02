@@ -210,7 +210,7 @@ pub(crate) struct RarerExtras {
     #[snapshot(made_again = "style and layout run again")]
     pub(super) list_item_renumbers: ListItemRenumbersField,
     /// The list of pending fullscreen events of a document.
-    #[snapshot(in_parts)]
+    #[snapshot(waits_for = "an event about an element that fills the screen")]
     pub(crate) pending_fullscreen_events: PendingFullscreenEventsField,
     /// The custom validity error message of a submittable element, and the validity flags, the validation message and
     /// the validation anchor of a form-associated custom element.

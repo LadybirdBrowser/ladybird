@@ -22,6 +22,7 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libgc_api::{ForeignCellRoot, Trace, Visitor};
+use libsnapshot_rust::{SnapshotInParts, Writer};
 
 use super::highlight_states::{paint_custom_highlights, paint_search_text, paint_selection, paint_spelling_errors};
 use super::hooks;
@@ -102,10 +103,12 @@ impl Match {
     }
 }
 
-#[derive(Default, Trace)]
+#[derive(Default, Trace, SnapshotInParts)]
 struct FindInPage {
     // https://html.spec.whatwg.org/multipage/interaction.html#fip-active-match
+    #[snapshot(refused = "text that find in page found")]
     active_match: Option<Match>,
+    #[snapshot(refused = "text that find in page found")]
     highlighted_matches: Vec<Match>,
 }
 
@@ -119,21 +122,28 @@ struct CustomHighlightVersions {
 }
 
 /// What a document highlights beside its selection and its spelling errors.
-#[derive(Default)]
+#[derive(Default, SnapshotInParts)]
 pub(crate) struct DocumentHighlights {
     /// The document's HighlightRegistry, which the Rust bindings make once script asks for it.
     /// https://drafts.csswg.org/css-highlight-api-1/#highlight-registry
+    #[snapshot(refused = "the custom highlights of CSS.highlights")]
     registry: InterfaceObjectMember,
+    #[snapshot(in_parts)]
     find_in_page: RefCell<FindInPage>,
     /// The versions of the document's tree and of its character data that the highlighted matches were last held against
     /// their texts at.
+    #[snapshot(made_again = "a version")]
     highlighted_matches_versions: Cell<(u64, u64)>,
     /// Whether the page dims the document around its find-in-page matches.
+    #[snapshot(refused = "text that find in page found")]
     is_dimmed_for_find_in_page: Cell<bool>,
+    #[snapshot(made_again = "a version")]
     custom_highlight_states_versions: Cell<CustomHighlightVersions>,
     /// The generation of the `user-select` of the document's rows that the boxes of its selection were found at.
+    #[snapshot(made_again = "a version")]
     selection_user_select_generation: Cell<u64>,
     /// The version of the character data of the document that the elements custom highlights affect were found at.
+    #[snapshot(made_again = "a version")]
     pub(super) custom_highlight_observers_character_data_version: Cell<u64>,
 }
 
@@ -143,9 +153,11 @@ pub struct DocumentHighlightsField {
     highlights: Cell<*mut c_void>,
 }
 
-impl libsnapshot_rust::field::AtRest for DocumentHighlightsField {
-    fn is_at_rest(&self) -> bool {
-        self.get().is_none()
+impl SnapshotInParts for DocumentHighlightsField {
+    fn refuse_what_files_lack(&self, writer: &mut Writer<'_>) {
+        if let Some(highlights) = self.get() {
+            highlights.refuse_what_files_lack(writer);
+        }
     }
 }
 

@@ -1488,7 +1488,7 @@ pub struct ElementCore {
     html_element_state: Cell<u8>,
     /// The CSSOM object of the declarations of the element's style attribute, from the first time it is asked for.
     /// https://drafts.csswg.org/cssom/#dom-elementcssinlinestyle-style
-    #[snapshot(made_again = "by its attribute, see objects_of_attributes()")]
+    #[snapshot(made_again = "by its attribute, see objects_of_attributes(), and the file has its declarations")]
     inline_style: InterfaceCellMember,
     /// The cached language of the element, see language.rs.
     #[snapshot(made_again = "a cache")]

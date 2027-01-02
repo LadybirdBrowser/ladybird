@@ -361,10 +361,11 @@ impl CharacterDataCore {
 /// The state of a ProcessingInstruction node beyond that of every CharacterData node, which Rust lays out at the end of
 /// the node and C++ embeds in DOM::ProcessingInstruction.
 /// https://dom.spec.whatwg.org/#interface-processinginstruction
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 #[repr(C)]
 pub struct ProcessingInstructionCore {
     /// https://dom.spec.whatwg.org/#concept-pi-target
+    #[snapshot(made_again = "as the node is made from its head")]
     target: FlyStringField,
 }
 
@@ -397,14 +398,17 @@ impl ProcessingInstructionCore {
 /// The state of a DocumentType node beyond that of every node, which Rust lays out at the end of the node and C++ embeds
 /// in DOM::DocumentType.
 /// https://dom.spec.whatwg.org/#interface-documenttype
-#[derive(Trace)]
+#[derive(Trace, SnapshotInParts)]
 #[repr(C)]
 pub struct DocumentTypeCore {
     /// https://dom.spec.whatwg.org/#concept-doctype-name
+    #[snapshot(made_again = "as the node is made from its head")]
     name: FlyStringField,
     /// https://dom.spec.whatwg.org/#concept-doctype-publicid
+    #[snapshot(made_again = "as the node is made from its head")]
     public_id: StringField,
     /// https://dom.spec.whatwg.org/#concept-doctype-systemid
+    #[snapshot(made_again = "as the node is made from its head")]
     system_id: StringField,
 }
 
@@ -558,26 +562,14 @@ impl StyleEngineHostField {
 ///
 /// OPTIMIZATION: Only a Text node assigned to a slot, or the text node of a text control, has any of this state, so it
 ///               lives in the extras of the node, see rare_extras.rs, and every Text node is a smaller cell.
-#[derive(Trace, SnapshotInParts)]
+#[derive(Default, Trace, SnapshotInParts)]
 pub(super) struct TextCore {
     #[snapshot(refused = "a node in a shadow host")]
     assigned_slot: ElementMember,
-    /// The maximum length of the text of the form control whose value the node holds, or TEXT_NO_MAX_LENGTH for none.
+    /// The maximum length of the text of the form control whose value the node holds, if it has one.
     #[snapshot(refused = "the text of a text control")]
-    max_length: Cell<u32>,
+    max_length: Cell<Option<u32>>,
     // NB: Whether the node holds the value of a password input is NODE_IS_PASSWORD_INPUT_TEXT.
-}
-
-/// What a Text node's max_length holds where it has no maximum length.
-const TEXT_NO_MAX_LENGTH: u32 = u32::MAX;
-
-impl Default for TextCore {
-    fn default() -> Self {
-        Self {
-            assigned_slot: ElementMember::new(None),
-            max_length: Cell::new(TEXT_NO_MAX_LENGTH),
-        }
-    }
 }
 
 impl TextCore {
@@ -594,13 +586,12 @@ impl TextCore {
     /// The maximum length of the text of the form control whose value the node holds, if it has one.
     #[inline(always)]
     pub(crate) fn max_length(&self) -> Option<u32> {
-        let max_length = self.max_length.get();
-        (max_length != TEXT_NO_MAX_LENGTH).then_some(max_length)
+        self.max_length.get()
     }
 
     #[inline(always)]
     pub(crate) fn set_max_length(&self, max_length: Option<u32>) {
-        self.max_length.set(max_length.unwrap_or(TEXT_NO_MAX_LENGTH));
+        self.max_length.set(max_length);
     }
 }
 
@@ -1279,7 +1270,7 @@ pub struct DocumentCore {
     #[snapshot(made_again = "a cache")]
     selector_queries: SelectorQueryCacheField,
     /// The find-in-page matches and the custom highlights of the document, see document_highlights.rs.
-    #[snapshot(refused = "a custom highlight, or text that find in page found")]
+    #[snapshot(in_parts)]
     highlights: DocumentHighlightsField,
     /// What the document remembers for its accessibility tree, see html/document_accessibility.rs.
     #[gc(untraced = "it holds no cells")]
@@ -1316,7 +1307,7 @@ pub struct DocumentCore {
     has_last_modified: Cell<bool>,
     /// The cell of the MediaQueryLists of the document, or none where script made none, see
     /// Bindings/Rust/src/css/document_media_query_lists.rs.
-    #[snapshot(refused = "a MediaQueryList")]
+    #[snapshot(made_again = "by matchMedia(), and the bindings refuse one with a list that is alive")]
     media_query_lists: WrappableMember,
     /// The observable array of the adopted style sheets of the document, or none where script did not ask for it, see
     /// Bindings/Rust/src/dom/adopted_style_sheets.rs.
@@ -2903,6 +2894,10 @@ impl NodeType {
     pub const DOCUMENT_TYPE_NODE: Self = Self(10);
     pub const DOCUMENT_FRAGMENT_NODE: Self = Self(11);
     pub const NOTATION_NODE: Self = Self(12);
+
+    pub const fn from_value(value: u16) -> Self {
+        Self(value)
+    }
 
     /// The nodeType attribute value.
     #[inline(always)]

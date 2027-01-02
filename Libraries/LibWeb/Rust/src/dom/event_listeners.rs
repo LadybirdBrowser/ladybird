@@ -385,6 +385,16 @@ pub(super) fn event_listeners(target: &EventTargetRef) -> Vec<EventListenerRef> 
     listener_list(target).map_or_else(Vec::new, |list| (0..list.len()).map(|index| list.get(index)).collect())
 }
 
+pub(super) fn index_of_event_listener(target: &EventTargetRef, listener: EventListenerRef) -> Option<usize> {
+    listener_list(target)?.position(listener)
+}
+
+pub(super) fn event_listener_if_any_at(target: &EventTargetRef, index: usize) -> Option<EventListenerRef> {
+    listener_list(target)
+        .filter(|list| index < list.len())
+        .map(|list| list.get(index))
+}
+
 /// Works the listener type summaries of `target`'s core out again from its listeners.
 fn update_listener_type_summaries(target: EventTargetRef, list: &EventListenerList) {
     let mut capture_listener_types = 0;

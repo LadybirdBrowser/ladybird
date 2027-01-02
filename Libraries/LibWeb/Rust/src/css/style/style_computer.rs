@@ -206,6 +206,8 @@ pub(crate) struct StyleComputer {
     viewport_rect: Cell<FfiCssPixelRect>,
     style_change_generation: Cell<u64>,
     style_record_view_epoch_depth: Cell<u32>,
+    /// Whether the styles that elements get are those that they had before, in another process.
+    styles_come_back: Cell<bool>,
 }
 
 // NB: Generations come from one counter for all documents, so equal generations imply the same document.
@@ -243,6 +245,14 @@ impl StyleComputer {
         if depth == 1 {
             self.style_update_media_features.take();
         }
+    }
+
+    /// Runs `update`, in which the elements of a saved page get back the styles that they had. So these start no
+    /// transitions, and neither do the starting styles of the elements.
+    pub(crate) fn while_styles_come_back(&self, update: impl FnOnce()) {
+        self.styles_come_back.set(true);
+        update();
+        self.styles_come_back.set(false);
     }
 
     fn note_style_change(&self) {
@@ -1211,6 +1221,9 @@ pub(super) fn sample_transition_step_for_installed_record(
     target: AbstractElement,
     before_change_style: Option<Arc<Record>>,
 ) -> Option<AnimationWorkingSet> {
+    if host.engine_memo().style_computer.styles_come_back.get() {
+        return None;
+    }
     let installed_style = target.held_style(main_thread)?;
     let node = target.element.style_node_id()?;
 

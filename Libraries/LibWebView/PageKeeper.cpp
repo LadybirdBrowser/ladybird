@@ -160,6 +160,8 @@ void PageKeeper::save(Function<void(Optional<String> why_not_saved)> on_done)
         NonnullRefPtr page = m_view.page();
         auto on_answer = [this, page, file = move(file.value().reader), key, document_ids = m_view.traversable().active_document_ids(), on_done = move(on_done)](IPC::ReplyOr<Optional<String>> why_not_saved) mutable {
             if (why_not_saved.is_error()) {
+                if (why_not_saved.error() == IPC::ReplyError::Abandoned)
+                    return on_done("the process does not have the page any more"_string);
                 if (why_not_saved.error() != IPC::ReplyError::TimedOut) {
                     m_is_saving = false;
                     return;

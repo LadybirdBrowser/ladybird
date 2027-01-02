@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<body>
+<script src="../include.js"></script>
+<script src="why-page-cannot-be-saved.js"></script>
+<script>
+    const elementWithStyle = style => {
+        const element = document.createElement("div");
+        element.style = style;
+        document.body.append(element);
+        return element;
+    };
+
+    // NB: A page that has asked for an animation frame can't be saved.
+    const afterNextFrame = async () => {
+        const element = elementWithStyle("opacity: 1; transition: opacity 1ms");
+        getComputedStyle(element).opacity;
+        element.style.opacity = 0;
+        await new Promise(resolve => element.addEventListener("transitionend", resolve, { once: true }));
+        element.remove();
+    };
+
+    const anchorWithBoxAbove = top => {
+        const anchor = elementWithStyle(`position: fixed; top: ${top}; height: 20px; anchor-name: --anchor`);
+        const box = elementWithStyle(
+            "position: fixed; height: 60px; position-anchor: --anchor; position-area: top; position-try-fallbacks: flip-block"
+        );
+        return { anchor, box };
+    };
+
+    // Each makes elements that are in the document for a while and returns what happens to them as the page is frozen.
+    const pages = {
+        "a transition that no frame has shown": () => {
+            const element = elementWithStyle("opacity: 1; transition: opacity 100s");
+            return () => (element.style.opacity = 0);
+        },
+        "a new style without a transition": () => {
+            const element = elementWithStyle("opacity: 1");
+            return () => (element.style.opacity = 0);
+        },
+        "an element that remembers its size": () => {
+            elementWithStyle("contain-intrinsic-size: auto 50px; height: 100px");
+        },
+        "an element that leaves with its size": () => {
+            const element = elementWithStyle("contain-intrinsic-size: auto 50px; height: 100px");
+            return () => element.remove();
+        },
+        "an element that leaves with its size and is garbage": () => {
+            elementWithStyle("contain-intrinsic-size: auto 50px; height: 100px");
+            return () => document.querySelector("div").remove();
+        },
+        "an element with an intrinsic size that it does not remember": () => {
+            elementWithStyle("contain-intrinsic-size: 50px; height: 100px");
+        },
+        "a box that stays at its fallback position": () => {
+            const { anchor } = anchorWithBoxAbove("0px");
+            return () => (anchor.style.top = "100px");
+        },
+        "a box that leaves from its fallback position": () => {
+            const { box } = anchorWithBoxAbove("0px");
+            return () => box.remove();
+        },
+        "a box with a fallback position that it does not need": () => {
+            anchorWithBoxAbove("100px");
+        },
+    };
+
+    promiseTest(async () => {
+        for (const [name, make] of Object.entries(pages)) {
+            const change = make();
+            await afterNextFrame();
+            document.addEventListener("freeze", () => change?.(), { once: true });
+            println(`${name}: ${(await whyPageCannotBeSaved()).join(", ") || "can be saved"}`);
+            for (const element of document.querySelectorAll("div")) element.remove();
+            await afterNextFrame();
+        }
+    });
+</script>
+</body>

@@ -1,0 +1,12 @@
+afterLoad, width of a third: 400
+afterLoad, left edge of the last third: 800
+afterLoad, what is left of a shorthand: [["margin-top","margin-right","margin-bottom","margin-left"],"1px","7px"]
+afterLoad, what is left of a shorthand of the markup: ["rgb(1, 2, 3)","10px auto"]
+afterLoad, custom properties: ["a  b",""]
+afterLoad, color: ["rgba(87, 171, 87, 0.3)"]
+afterLoad, order: ["width","border-right-width","border-right-style","border-right-color","outline-width","outline-style","outline-color"]
+afterLoad, text of a sum: "height: calc(50% + 2em + 1px);"
+afterLoad, values of many forms: "opacity: 0.5; scale: 1.1; color: rebeccapurple; border-color: rgba(18, 52, 86, 0.47); animation-timing-function: steps(1); background-image: conic-gradient(color-mix(red, blue), lime 33.3333%);"
+afterLoad, same object: true
+afterLoad, digits: ["1.23457px","width: 1.23457px;"]
+afterLoad, after a change: ["1px","9px","2px","rgba(0, 0, 0, 0)","<div style=\"\"></div>"]

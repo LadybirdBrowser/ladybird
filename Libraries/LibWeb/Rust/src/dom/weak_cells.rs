@@ -76,6 +76,11 @@ impl WeakCoreListField {
         self.list().is_none_or(|list| list.entries.is_empty())
     }
 
+    pub(super) fn has_live_object(&self) -> bool {
+        self.list()
+            .is_some_and(|list| list.entries.iter().any(|entry| entry.cell.cell().is_some()))
+    }
+
     /// Adds the object whose cell starts at `cell`, and whose core starts at `core`, in that cell.
     ///
     /// # Safety

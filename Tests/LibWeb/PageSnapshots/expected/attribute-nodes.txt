@@ -1,0 +1,3 @@
+afterLoad, attributes: ["id=paragraph","title=another title again","lang=en"]
+afterLoad, title: "another title again"
+afterLoad, owner of the attribute: true
