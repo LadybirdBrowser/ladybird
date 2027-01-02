@@ -643,14 +643,18 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         self.graph.materialized_frame_bytes = self.graph.materialized_frame_bytes.max(frame_bytes);
     }
 
-    /// Decides what a generic call of the `Call` or `CallConstruct`
-    /// instruction may assume of its callee (see `GenericCall`), which its
+    /// Decides what a generic call may assume of its callee (see `GenericCall`), which its
     /// `Generic` and `CallSlowPath` nodes carry: embeds the native function it
     /// calls (or constructs) directly and reserves the frame it calls it in
     /// (see `CallFeedbackSnapshot::native_call_of_generic_call()`), and embeds
     /// the builtin a call makes the call of itself.
     pub(super) fn prepare_generic_call(&mut self, instruction: &Instruction) {
         let (Instruction::Call {
+            call_feedback,
+            argument_count,
+            ..
+        }
+        | Instruction::CallWithRestArguments {
             call_feedback,
             argument_count,
             ..
@@ -667,8 +671,11 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         // NB: A construct constructs nothing through `call`, and makes no call
         //     of the builtins that forward calls.
         let is_construct = matches!(instruction, Instruction::CallConstruct { .. });
+        // A call spreading a rest parameter has no fixed argument count for a native frame.
+        let spreads_rest = matches!(instruction, Instruction::CallWithRestArguments { .. });
         let call = GenericCall {
             native: feedback
+                .filter(|_| !spreads_rest)
                 .and_then(|feedback| feedback.native_call_of_generic_call(self.snapshot))
                 .filter(|(_, call_function)| !is_construct || call_function.is_none()),
             intrinsic: feedback
@@ -684,6 +691,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                     )
                 }),
         };
+        if spreads_rest && !matches!(call.intrinsic, Some((_, Intrinsic::FunctionPrototypeCall))) {
+            return;
+        }
         let index = u32::try_from(self.graph.generic_calls.len()).expect("call count fits in u32");
         self.graph.generic_calls.push(call);
         self.function.generic_call = Some(index);
@@ -711,12 +721,14 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     }
 
     /// For a generic node of an instruction with `opcode`: what it may
-    /// assume of its callee, if it is the `Call` or `CallConstruct` being
-    /// built (see `prepare_generic_call()`).
+    /// assume of its callee, if it is the call being built (see `prepare_generic_call()`).
     pub(super) fn generic_call_of(&self, opcode: OpCode) -> Option<u32> {
-        matches!(opcode, OpCode::Call | OpCode::CallConstruct)
-            .then_some(self.function.generic_call)
-            .flatten()
+        matches!(
+            opcode,
+            OpCode::Call | OpCode::CallConstruct | OpCode::CallWithRestArguments
+        )
+        .then_some(self.function.generic_call)
+        .flatten()
     }
 
     /// Whether a call can take the values of its operands `inputs` as inputs

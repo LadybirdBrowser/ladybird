@@ -3597,15 +3597,15 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         pc: u32,
         call: Option<u32>,
     ) -> Result<Option<OutputSource>, CompileFailure> {
+        let call = call.and_then(|call| self.graph.generic_calls.get(call as usize).copied());
         if opcode == crate::bytecode::OpCode::Call && self.makes_dynamic_calls() {
-            let call = call.and_then(|call| self.graph.generic_calls.get(call as usize).copied());
             self.emit_generic_js_call(executable, pc, call)?;
             return Ok(None);
         }
         if opcode == crate::bytecode::OpCode::CallWithRestArguments
             && self.makes_dynamic_calls()
             && self.snapshot.executables[executable as usize].rest_parameter_is_only_forwarded
-            && self.emit_rest_arguments_call(executable, pc)?
+            && self.emit_rest_arguments_call(executable, pc, call)?
         {
             return Ok(None);
         }
@@ -3616,7 +3616,6 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 | crate::bytecode::OpCode::SuperCallWithForwardedArguments
         ) && self.runtime.construct_stub != 0
         {
-            let call = call.and_then(|call| self.graph.generic_calls.get(call as usize).copied());
             self.emit_generic_construct(executable, pc, call)?;
             return Ok(None);
         }

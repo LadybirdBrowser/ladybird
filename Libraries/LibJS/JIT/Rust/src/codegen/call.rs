@@ -503,7 +503,14 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                     count,
                     slow,
                 );
-                return self.emit_argument_list_call(decoded, dst, target, receiver, Address::new(array, 0), slow);
+                return self.emit_argument_list_call(
+                    decoded,
+                    dst,
+                    (target, receiver),
+                    &[],
+                    Address::new(array, 0),
+                    slow,
+                );
             }
         }
         self.emit_js_call(executable, pc, None, None)
@@ -516,7 +523,12 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     /// with more arguments than `MAX_ARGUMENTS_ON_STACK`, through the runtime's call helper. Returns false, having
     /// emitted nothing, if the realm held no valid watchpoint set for that iteration when the snapshot was taken, or
     /// if the explicit arguments alone are too many.
-    pub(super) fn emit_rest_arguments_call(&mut self, executable: u32, pc: u32) -> Result<bool, CompileFailure> {
+    pub(super) fn emit_rest_arguments_call(
+        &mut self,
+        executable: u32,
+        pc: u32,
+        call: Option<GenericCall>,
+    ) -> Result<bool, CompileFailure> {
         let runtime = self.runtime;
         if !self.may_iterate_arrays_in_fast_array_mode() {
             return Ok(false);
@@ -548,6 +560,16 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
 
         let program_counter = self.frame_field(runtime.offsets.execution_context_program_counter);
         self.masm.store_imm32(&program_counter, pc);
+        // For f.call(receiver, ...rest), pass the receiver as `this` to f. A different callee
+        // needs the original arguments, including the receiver, so let the runtime make that call.
+        let (target, receiver, prefix) = match (call.and_then(|call| call.intrinsic), arguments) {
+            (Some((function, Intrinsic::FunctionPrototypeCall)), [receiver, prefix @ ..]) => {
+                self.load_call_operand(count, CallOperand::Slot(callee))?;
+                self.branch64_value(Condition::NotEqual, count, self.boxed_object(function), slow);
+                (this_value, *receiver, prefix)
+            }
+            _ => (callee, this_value, arguments),
+        };
         self.branch_unless_arrays_iterate_in_fast_array_mode(slow);
 
         // The arguments the frame got from the rest parameter on, if any.
@@ -558,7 +580,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         self.masm.branch64_imm(Condition::GreaterThanOrEqual, count, 0, counted);
         self.masm.move_imm32(count, 0);
         self.masm.bind(counted);
-        self.emit_argument_list_call(decoded, dst, callee, this_value, *first_argument, slow)?;
+        self.emit_argument_list_call(decoded, dst, (target, receiver), prefix, *first_argument, slow)?;
         Ok(true)
     }
 
@@ -607,7 +629,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         self.masm.load32(M::ARGUMENT_GPRS[2], &passed_argument_count);
         let arguments_base = self.snapshot.executables[executable as usize].layout.arguments_base();
         let first_argument = self.slot_address(arguments_base)?;
-        self.emit_argument_list_call(decoded, dst, target, this_value, *first_argument, slow)
+        self.emit_argument_list_call(decoded, dst, (target, this_value), &[], *first_argument, slow)
     }
 
     /// Whether the realm had valid watchpoint sets for iterating its arrays in fast array mode when the snapshot was
@@ -654,8 +676,8 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         &mut self,
         decoded: DecodedInstruction,
         dst: Operand,
-        callee: Operand,
-        this_value: Operand,
+        (callee, this_value): (Operand, Operand),
+        prefix: &[Operand],
         first_argument: Address,
         slow: Label,
     ) -> Result<(), CompileFailure> {
@@ -666,10 +688,6 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         let check = self.masm.new_label();
         let pc = decoded.pc;
         let next_pc = decoded.next_pc();
-        let prefix = match decoded.instruction {
-            Instruction::CallWithRestArguments { arguments, .. } => arguments,
-            _ => &[],
-        };
         let prefix_length = prefix.len() as u32;
         self.masm.branch64_imm(
             Condition::GreaterThan,
