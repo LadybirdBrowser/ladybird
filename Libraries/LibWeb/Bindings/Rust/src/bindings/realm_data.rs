@@ -92,7 +92,7 @@ pub(crate) struct RealmData {
     pub(crate) animation_frame_callbacks: RecordedCell<Option<AnimationFrameCallbacksRef>>,
     /// The timers of the Window, the WorkerGlobalScope or the WorkletGlobalScope of the realm, if this is its relevant
     /// realm and it armed one.
-    #[snapshot(refused = "a timer")]
+    #[snapshot(in_parts)]
     pub(crate) timers: RecordedCell<Option<GlobalTimersRef>>,
     /// The objects that the Window or the WorkerGlobalScope of the realm created on first use, if this is its relevant
     /// realm and it created one.

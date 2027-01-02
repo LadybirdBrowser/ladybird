@@ -192,6 +192,14 @@ bool TaskQueue::has_runnable_tasks() const
     return false;
 }
 
+void TaskQueue::for_each_task(Function<void(Task const&)> callback) const
+{
+    for (auto const& task : m_tasks)
+        callback(task);
+    for (auto const& task : m_idle_tasks)
+        callback(task);
+}
+
 bool TaskQueue::has_tasks_that_may_belong_to(Page const& page) const
 {
     auto may_belong_to_page = [&](Task const& task) {

@@ -16,7 +16,7 @@ use core::ptr::NonNull;
 use libweb_rust::dom::bindings::ScriptHook;
 
 use libjs_rust::api::{
-    AgentRecord, EmbedderClass, EmbedderValue, ForeignCellSlot, FunctionObject, Gc, JobCallback, Object,
+    AgentRecord, CellHeader, EmbedderClass, EmbedderValue, ForeignCellSlot, FunctionObject, Gc, JobCallback, Object,
     OwnedExecutionContext, PromiseJob, Realm, ScriptOrModule, ThrowCompletionOr, Trace, Value, Vm, call,
 };
 use libweb_rust::bindings_hooks::MicrotaskHooks;
@@ -337,6 +337,20 @@ fn run_promise_job(vm: &Vm, job: &PromiseJobMicrotask) {
     }
 }
 
+/// Runs the steps where LibWeb forbids script, so that the process stops if one of them runs any.
+pub(crate) fn while_script_is_forbidden<R>(steps: impl FnOnce() -> R) -> R {
+    with_checkpoint_state(|state| enter(&state.script_forbidden_depth));
+    let result = steps();
+    with_checkpoint_state(|state| leave(&state.script_forbidden_depth));
+    result
+}
+
+/// How many microtasks of any page wait to run, also those of frozen pages.
+pub(crate) fn number_of_microtasks(vm: &Vm) -> usize {
+    let data = agent_data(vm);
+    data.microtask_queue.borrow().len() + data.frozen_pages.held_microtasks.borrow().len()
+}
+
 /// Stops the process if a script or a callback starts where LibWeb forbids script, as style does.
 pub(crate) fn verify_script_is_allowed(vm: &Vm) {
     let data = agent_data(vm);
@@ -546,6 +560,11 @@ static JOB_CALLBACK_HOST_DEFINED_CLASS: EmbedderClass<JobCallbackHostDefined> =
 
 impl EmbedderValue for JobCallbackHostDefined {
     const CLASS: &'static EmbedderClass<Self> = &JOB_CALLBACK_HOST_DEFINED_CLASS;
+}
+
+pub(crate) fn is_host_defined_of_job_callback(cell: Gc<CellHeader>) -> bool {
+    // SAFETY: The cell is live.
+    unsafe { JOB_CALLBACK_HOST_DEFINED_CLASS.downcast(cell.as_non_null().cast()) }.is_some()
 }
 
 /// HostMakeJobCallback(callable), https://html.spec.whatwg.org/multipage/webappapis.html#hostmakejobcallback

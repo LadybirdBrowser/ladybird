@@ -20,6 +20,7 @@ use libweb_rust::dom::bindings::OnMainThreadByContract;
 use libjs_rust::api::{EmbedderCell, Gc, Realm, Trace, Vm, wrappable_of};
 use libweb_rust::dom::bindings::{self as dom_bindings, EventTargetCell};
 use libweb_rust::html::environments::CrossOriginIsolationMode;
+use libweb_rust::html::window_proxy::WindowProxyCore;
 
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::realm_data::realm_data;
@@ -170,6 +171,24 @@ pub(crate) unsafe fn realm_execution_context_of_world_for_window(
 pub(crate) unsafe fn realm_of_world_for_window(vm: &Vm, world: WrapperWorld, window: NonNull<c_void>) -> Gc<Realm> {
     // SAFETY: Guaranteed by the caller.
     unsafe { realm_execution_context_of_world_for_window(vm, world, window) }.realm()
+}
+
+/// Whether the Window with the principal realm has a realm in a world other than the main one.
+pub(crate) fn has_realms_of_other_worlds(vm: &Vm, principal_realm: Gc<Realm>) -> bool {
+    !realm_data(vm, principal_realm).world_realms.borrow().is_empty()
+}
+
+/// Lets go of the realm that the Window has in the world, which was only made to look at. The next Window of the
+/// browsing context gets none in it.
+pub(crate) fn forget_realm_of_world(vm: &Vm, window: &CppWindow, world: WrapperWorld) {
+    realm_data(vm, window.realm())
+        .world_realms
+        .borrow_mut(vm)
+        .retain(|world_realm| world_realm.world != world);
+    if let Some(browsing_context) = window.browsing_context() {
+        // SAFETY: The browsing context keeps its WindowProxy alive, which is of the main world.
+        unsafe { WindowProxyCore::of(browsing_context.window_proxy()) }.remove_other_world_window_proxy(world.cell());
+    }
 }
 
 /// realm_execution_context_of_world_for_window(), for C++.

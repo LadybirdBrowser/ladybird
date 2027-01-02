@@ -590,6 +590,11 @@ pub(crate) fn wrap<T: Interface>(cx: &BrandedCallContext<'_>, object: Ref<T>) ->
     )
 }
 
+/// As wrap(), in a realm that runs no script.
+pub(crate) fn wrap_in_realm<T: Interface>(vm: &Vm, realm: Gc<Realm>, object: Ref<T>) -> Gc<Object> {
+    find_or_create_wrapper(vm, realm, object.relevant_realm(), &ObjectToWrap::new(&object))
+}
+
 /// What creating the wrapper of an object of an interface reads of the object, so that all interfaces share the code
 /// that does so.
 struct ObjectToWrap<'a> {

@@ -469,6 +469,15 @@ impl CppDocument {
         }
     }
 
+    pub(crate) fn history_if_any(&self) -> Option<Ref<History>> {
+        // SAFETY: A Document is only used on the main thread, and it keeps a live History as this object.
+        unsafe {
+            let main_thread = OnMainThreadByContract::new();
+            let history = dom_bindings::kept_object_if_any(main_thread, self.cell(), KeptObject::History)?;
+            Some(Gc::from_non_null(history.cast()))
+        }
+    }
+
     /// https://html.spec.whatwg.org/multipage/webstorage.html#local-storage-holder
     /// https://html.spec.whatwg.org/multipage/webstorage.html#session-storage-holder
     pub(crate) fn storage_holder(&self, storage_type: StorageType) -> Option<Ref<Storage>> {

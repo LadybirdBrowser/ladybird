@@ -17,6 +17,7 @@ use liburl_rust::origin::Origin;
 
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::content_security_policy::security_policy_violation_event::SecurityPolicyViolationEventDisposition;
+use crate::dom::document::CppDocument;
 use crate::dom::element::CppElement;
 
 /// What takes a policy that LibWeb lends for the call. Returns whether LibWeb is to go on with the next one.
@@ -132,6 +133,18 @@ pub(crate) fn for_each_policy_of_node_document(element: &CppElement, mut steps: 
             None::<()>
         },
     );
+}
+
+/// Whether a Content Security Policy is enforced or monitored for the document.
+pub(crate) fn document_has_policies(document: &CppDocument) -> bool {
+    find_map_lent_policy(
+        // SAFETY: The document is live, and the context and the callback belong together.
+        |context, on_policy| unsafe {
+            web_content_security_policy_for_each_policy_of_node_document(document.as_ptr(), context, on_policy);
+        },
+        |_| Some(()),
+    )
+    .is_some()
 }
 
 /// find_map_policy(), given the call that lends the policies.
