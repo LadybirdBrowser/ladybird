@@ -1,0 +1,21 @@
+<!doctype html>
+<script src="../include.js"></script>
+<svg id="outer"><g id="group"><a id="link" href="#"><rect width="10" height="10" /></a></g></svg>
+<math id="math"><mi id="identifier" tabindex="0">x</mi></math>
+<span id="span"><a id="htmlLink" href="#">link</a></span>
+<script>
+    test(() => {
+        for (const [container, target] of [
+            [outer, link],
+            [group, link],
+            [document.getElementById("math"), identifier],
+            [span, htmlLink],
+        ]) {
+            container.style.content = "linear-gradient(red, red)";
+            target.focus();
+            println(`${container.localName}: ${document.activeElement === target ? "takes" : "doesn't take"} focus`);
+            document.activeElement.blur();
+            container.style.content = "";
+        }
+    });
+</script>

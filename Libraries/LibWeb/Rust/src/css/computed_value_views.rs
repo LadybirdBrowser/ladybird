@@ -1008,8 +1008,8 @@ impl<'a> ComputedValuesView<'a> {
         })
     }
 
-    /// Whether `content` is a single image, which is what makes the element a replaced element
-    /// whose box renders that image instead of its children.
+    /// Whether `content` is a single image. Such an image replaces an element that
+    /// [`crate::layout::content_image_replaces_element`] allows it to: its box renders the image instead of its children.
     pub(crate) fn content_is_single_image(self) -> bool {
         let Some(StyleValueData::Content(content_payload)) = self.content().content.optional_data() else {
             return false;

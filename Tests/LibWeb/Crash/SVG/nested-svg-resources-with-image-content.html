@@ -1,0 +1,31 @@
+<!doctype html>
+<body>
+    <script>
+        const referenceTo = {
+            mask: "mask: url(#inner)",
+            clipPath: "clip-path: url(#inner)",
+            marker: "marker: url(#inner)",
+            pattern: "fill: url(#inner); stroke: url(#inner)",
+        };
+        const image = "content: linear-gradient(red, blue)";
+        for (const outer of Object.keys(referenceTo)) {
+            for (const inner of Object.keys(referenceTo)) {
+                for (const [outerStyle, innerStyle] of [["", ""], [image, ""], ["", image], [image, image]]) {
+                    const view = document.createElement("div");
+                    view.innerHTML = `
+                        <svg>
+                            <${inner} id="inner" style="${innerStyle}"><path d="M0 0 L10 10" /></${inner}>
+                            <${outer} id="outer" style="${outerStyle}; ${referenceTo[inner]}">
+                                <path d="M0 0 L10 10" style="${referenceTo[inner]}" />
+                            </${outer}>
+                            <path d="M0 0 L10 10" style="${referenceTo[outer].replaceAll("inner", "outer")}" />
+                        </svg>
+                        <div style="${referenceTo[outer].replaceAll("inner", "outer")}">text</div>`;
+                    document.body.append(view);
+                    view.getBoundingClientRect();
+                    view.remove();
+                }
+            }
+        }
+    </script>
+</body>

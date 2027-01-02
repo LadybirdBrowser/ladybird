@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/svg/image-content-of-svg-and-mathml-elements-ref.html" />
+<title>An image as the content of an SVG or MathML element has no effect</title>
+<style>
+    svg, .box {
+        display: inline-block;
+        width: 30px;
+        height: 30px;
+        fill: green;
+    }
+    .box {
+        background: green;
+    }
+    math {
+        color: green;
+        font-size: 30px;
+    }
+    .gradient :is(svg, svg *:not(foreignObject *), math, math *) {
+        content: linear-gradient(red, red);
+    }
+    .url :is(svg, svg *:not(foreignObject *), math, math *) {
+        content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30'%3E%3Crect width='30' height='30' fill='red'/%3E%3C/svg%3E");
+    }
+</style>
+<div class="gradient">
+    <svg width="0" height="0" style="position: absolute">
+        <mask id="box-mask-0" maskUnits="userSpaceOnUse" width="30" height="30"><rect width="15" height="30" fill="white" /></mask>
+    </svg>
+    <div class="box" style="mask: url(#box-mask-0)"></div>
+    <svg><mask id="mask-0"><rect width="15" height="30" fill="white" /></mask><rect width="30" height="30" mask="url(#mask-0)" /></svg>
+    <svg><clipPath id="clip-0"><rect width="15" height="30" /></clipPath><rect width="30" height="30" clip-path="url(#clip-0)" /></svg>
+    <svg><marker id="marker-0" markerWidth="15" markerHeight="30" markerUnits="userSpaceOnUse"><rect width="15" height="30" /></marker><path d="M0 0 L30 0" marker-start="url(#marker-0)" /></svg>
+    <svg><pattern id="pattern-0" width="30" height="30" patternUnits="userSpaceOnUse"><rect width="15" height="30" /></pattern><rect width="30" height="30" style="fill: url(#pattern-0)" /></svg>
+    <svg><g><rect width="15" height="30" /></g></svg>
+    <svg><text y="28" font-size="30"><tspan>X</tspan></text></svg>
+    <svg><a><rect width="15" height="30" /></a></svg>
+    <svg><defs><rect id="used-0" width="15" height="30" style="content: linear-gradient(red, red)" /></defs><use href="#used-0" /></svg>
+    <svg><image width="15" height="30" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='15' height='30'%3E%3Crect width='15' height='30' fill='green'/%3E%3C/svg%3E" /></svg>
+    <svg><foreignObject width="15" height="30"><div style="height: 30px; background: green"></div></foreignObject></svg>
+    <svg><svg width="15" height="30"><rect width="15" height="30" /></svg></svg>
+    <svg><symbol id="symbol-0" width="15" height="30" style="content: linear-gradient(red, red)"><rect width="15" height="30" style="content: linear-gradient(red, red)" /></symbol><use href="#symbol-0" /></svg>
+    <math><mi>X</mi></math>
+    <math><mi style="display: block">X</mi></math>
+    <math style="display: inline-block"><mrow style="display: block"><mi>X</mi></mrow></math>
+</div>
+<div class="url">
+    <svg width="0" height="0" style="position: absolute">
+        <mask id="box-mask-1" maskUnits="userSpaceOnUse" width="30" height="30"><rect width="15" height="30" fill="white" /></mask>
+    </svg>
+    <div class="box" style="mask: url(#box-mask-1)"></div>
+    <svg><mask id="mask-1"><rect width="15" height="30" fill="white" /></mask><rect width="30" height="30" mask="url(#mask-1)" /></svg>
+    <svg><clipPath id="clip-1"><rect width="15" height="30" /></clipPath><rect width="30" height="30" clip-path="url(#clip-1)" /></svg>
+    <svg><marker id="marker-1" markerWidth="15" markerHeight="30" markerUnits="userSpaceOnUse"><rect width="15" height="30" /></marker><path d="M0 0 L30 0" marker-start="url(#marker-1)" /></svg>
+    <svg><pattern id="pattern-1" width="30" height="30" patternUnits="userSpaceOnUse"><rect width="15" height="30" /></pattern><rect width="30" height="30" style="fill: url(#pattern-1)" /></svg>
+    <svg><g><rect width="15" height="30" /></g></svg>
+    <svg><text y="28" font-size="30"><tspan>X</tspan></text></svg>
+    <svg><a><rect width="15" height="30" /></a></svg>
+    <svg><defs><rect id="used-1" width="15" height="30" style="content: url(&quot;data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30'%3E%3Crect width='30' height='30' fill='red'/%3E%3C/svg%3E&quot;)" /></defs><use href="#used-1" /></svg>
+    <svg><image width="15" height="30" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='15' height='30'%3E%3Crect width='15' height='30' fill='green'/%3E%3C/svg%3E" /></svg>
+    <svg><foreignObject width="15" height="30"><div style="height: 30px; background: green"></div></foreignObject></svg>
+    <svg><svg width="15" height="30"><rect width="15" height="30" /></svg></svg>
+    <svg><symbol id="symbol-1" width="15" height="30" style="content: url(&quot;data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30'%3E%3Crect width='30' height='30' fill='red'/%3E%3C/svg%3E&quot;)"><rect width="15" height="30" style="content: url(&quot;data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30'%3E%3Crect width='30' height='30' fill='red'/%3E%3C/svg%3E&quot;)" /></symbol><use href="#symbol-1" /></svg>
+    <math><mi>X</mi></math>
+    <math><mi style="display: block">X</mi></math>
+    <math style="display: inline-block"><mrow style="display: block"><mi>X</mi></mrow></math>
+</div>
+<svg><foreignObject width="30" height="30"><div style="content: url(&quot;data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30'%3E%3Crect width='30' height='30' fill='green'/%3E%3C/svg%3E&quot;)">X</div></foreignObject></svg>

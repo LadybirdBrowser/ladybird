@@ -35,6 +35,7 @@ use crate::dom::element_core::{
     ELEMENT_STATE_CAPTURED_IN_A_VIEW_TRANSITION, ELEMENT_STATE_IS_CLOSE_TO_THE_VIEWPORT,
     ELEMENT_STATE_PROXIMITY_TO_THE_VIEWPORT_IS_DETERMINED,
 };
+use crate::dom::element_kind_facts::kind_facts;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::flat_tree::FlatRange;
 use crate::dom::node::NodeCell;
@@ -49,8 +50,8 @@ use crate::html::focus::focused_area;
 use crate::html::navigable_container::container_of_node_navigable;
 use crate::html::offset_parent::flat_tree_parent_element;
 use crate::layout::node_data::NodeFlag;
-use crate::layout::node_kind_for_element_box_kind;
 use crate::layout::tree_plan::planner::kind_can_have_children;
+use crate::layout::{content_image_replaces_element, node_kind_for_element_box_kind};
 use crate::painting::client_rects;
 use crate::painting::ffi::{document_host_has_boxes_with_auto_content_visibility, render_state_has_paintable_row};
 use crate::painting::intersection_observer::intersection_rect;
@@ -127,7 +128,12 @@ fn can_generate_boxes_in_flat_tree(main_thread: &mut MayRunScript<'_>, element: 
         if display.is_contents() {
             continue;
         }
-        if display.is_none() || display.is_table_column() || values.content_is_single_image() {
+        if display.is_none() || display.is_table_column() {
+            return false;
+        }
+        if values.content_is_single_image()
+            && content_image_replaces_element(kind_facts(as_element(main_thread, parent)).adjustment)
+        {
             return false;
         }
         if box_kind == ElementBoxKind::FromDisplay {

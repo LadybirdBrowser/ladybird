@@ -139,7 +139,9 @@ use std::cell::RefCell;
 use std::cell::RefMut;
 use std::ffi::c_void;
 pub(crate) use style_values::StyleValues;
-pub(crate) use tree_builder::{code_point_category_facts, node_kind_for_element_box_kind, skips_contents};
+pub(crate) use tree_builder::{
+    code_point_category_facts, content_image_replaces_element, node_kind_for_element_box_kind, skips_contents,
+};
 pub(crate) use update_layout::{
     ClockRound, ClockRoundDeclined, FirstLayoutRoundFlight, FlownRound, SealedRound, awaits_layout_in_skipped_contents,
     committed_box_rect_holds, committed_box_size_holds, document_host_update_layout_is_running, document_of,
