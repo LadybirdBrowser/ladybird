@@ -293,8 +293,6 @@ private:
     virtual void page_did_update_cookie(HTTP::Cookie::Cookie const&) override;
     virtual void page_did_delete_all_cookies(URL::URL const&, GC::Ref<GC::Function<void(bool)>>) override;
     virtual void page_did_lose_request_server_connection(Optional<Utf16String> const& top_level_site) override;
-    virtual ByteString page_did_request_media_device_salt(Web::HTML::EnvironmentId const& environment_id) override;
-    virtual u64 page_did_request_storage_usage(Web::HTML::EnvironmentId const& environment_id) override;
     virtual NewWebViewResult page_did_request_new_web_view(Web::HTML::ActivateTab, Web::HTML::WebViewHints, Web::HTML::CrossProcessId current_navigable_id, Utf16String const& name, Web::HTML::TokenizedFeature::NoOpener no_opener, Optional<URL::URL> current_document_base_url) override;
     virtual void page_did_close() override;
     virtual void page_did_change_needs_beforeunload_check(bool needs_beforeunload_check) override;
@@ -341,7 +339,6 @@ private:
     virtual void set_browser_zoom_for_testing(double factor) override;
     virtual void set_device_pixel_ratio_for_testing(double ratio) override;
     virtual void page_did_focus_web_authentication_field(Web::HTML::CrossProcessId document_id) override;
-    virtual bool page_did_request_is_user_verifying_platform_authenticator_available() override;
     virtual void page_did_receive_reference_test_metadata(JsonValue) override;
     virtual void page_did_change_theme_color(Gfx::Color color) override;
     virtual void page_did_change_background_color(Gfx::Color color) override;

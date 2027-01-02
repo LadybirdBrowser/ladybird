@@ -21,7 +21,6 @@ use libcompositing_rust::ipc_types::Web_InputTraceStage as InputTraceStage;
 use libcompositing_rust::scrolling::{
     AsyncScrollNodeKind, AsyncScrollNodeStableID, FirstWheelStepRouteForTesting, InputRoutingDecision,
 };
-use libcore_rust::process::terminate_immediately;
 use libhttp_rust::hsts::{ParsedHstsPolicy, parse_header};
 use libipc_rust::cpp_connection::CppConnection;
 use libipc_rust::wire::{AsyncMessage, Decode, Encode, EndpointMessage, SyncMessage, Utf8String};
@@ -118,6 +117,7 @@ use crate::page::media_context_menu::{
     MediaContextMenuAction, run_media_context_menu_action, set_media_context_menu_playback_rate,
 };
 use crate::page::media_elements::document_is_playing_audio;
+use crate::page::page_client::response_to;
 use crate::page::state::{PageState, PageStateRef};
 use crate::page::text_services::{TextService, editing_services};
 use crate::permissions::permissions::PermissionName;
@@ -804,22 +804,13 @@ where
     client.post_to_browser(message(client.id()));
 }
 
-/// Waits for the response of the Browser. This process has nothing left to do once the Browser is gone.
-fn response_to<Request: SyncMessage>(connection: &CppConnection, request: Request) -> Request::Response {
-    let response = connection.send_sync(request);
-    response.unwrap_or_else(|| terminate_immediately(0))
-}
-
 fn ask_browser<Request>(cx: &BrandedCallContext<'_>, request: impl FnOnce(u64) -> Request) -> Request::Response
 where
     Request: SyncMessage<Endpoint = web_content_client::Endpoint>,
 {
     let client = &page(cx).client;
-    let connection = client.connection_to_browser();
-    response_to(
-        &connection.expect("a window is in a page of a tab"),
-        request(client.id()),
-    )
+    let response = client.ask_browser(request(client.id()));
+    response.expect("a window is in a page of a tab")
 }
 
 /// The connection to what runs the tests in the Browser.

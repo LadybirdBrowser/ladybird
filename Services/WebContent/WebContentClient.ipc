@@ -188,8 +188,8 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_release_image_decoder() =|
     request_video_presentation_channel() =|
 
-    [NotRouted] did_request_media_device_salt(Web::PageId page_id, Web::HTML::EnvironmentId environment_id) => (ByteString salt)
-    [NotRouted] did_request_storage_usage(Web::PageId page_id, Web::HTML::EnvironmentId environment_id) => (u64 usage)
+    [NotRouted, RustSender] did_request_media_device_salt(Web::PageId page_id, Web::HTML::EnvironmentId environment_id) => (ByteString salt)
+    [NotRouted, RustSender] did_request_storage_usage(Web::PageId page_id, Web::HTML::EnvironmentId environment_id) => (u64 usage)
     [NotRouted] connect_to_storage_area(Web::PageId page_id, Web::StorageAPI::StorageEndpointType storage_endpoint, Web::HTML::EnvironmentId environment_id) => (Optional<Web::StorageAPI::StorageAreaId> area_id, Vector<Utf16String> keys, Vector<Utf16String> values, u64 usage)
     disconnect_from_storage_area(Web::StorageAPI::StorageAreaId area_id) =|
     set_storage_item(Web::StorageAPI::StorageAreaId area_id, Utf16String key, Utf16String value, String url) =|
@@ -279,7 +279,7 @@ endpoint WebContentClient routed by Web::PageId page_id
     [RustSender] did_request_make_credential(Web::PageId page_id, Web::HTML::CrossProcessId document_id, Web::WebAuthentication::MakeCredentialRequest request) => async (Web::WebAuthentication::MakeCredentialResult result)
     [RustSender] did_request_get_assertion(Web::PageId page_id, Web::HTML::CrossProcessId document_id, Web::WebAuthentication::GetAssertionRequest request) => async (Web::WebAuthentication::GetAssertionResult result)
     did_focus_web_authentication_field(Web::PageId page_id, Web::HTML::CrossProcessId document_id) =|
-    [NotRouted] did_request_is_user_verifying_platform_authenticator_available(Web::PageId page_id) => (bool is_available)
+    [NotRouted, RustSender] did_request_is_user_verifying_platform_authenticator_available(Web::PageId page_id) => (bool is_available)
     [NotRouted, RustSender] did_request_virtual_authenticator_command_for_testing(Web::PageId page_id, String command, String parameters) => (String result)
     did_request_file_picker(Web::PageId page_id, Web::HTML::FileFilter accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files) => async (Vector<Web::HTML::SelectedFile> selected_files)
     did_show_validation_message(Web::PageId page_id, Web::HTML::CrossProcessId local_root_id, Gfx::IntPoint position, Utf16String message) =|

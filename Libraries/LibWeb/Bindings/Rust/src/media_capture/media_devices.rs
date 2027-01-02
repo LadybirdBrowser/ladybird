@@ -47,6 +47,7 @@ use crate::bindings::world::{BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::event::Event;
 use crate::html::visibility_state::VisibilityState;
+use crate::ipc_types::web_content_client::messages::DidRequestMediaDeviceSalt;
 use crate::permissions::permissions::PermissionName;
 use crate::permissions_api::permission_status::PermissionState;
 use crate::permissions_api::permissions::{DeviceIsNamed, permission_state, request_permission_to_use};
@@ -99,11 +100,6 @@ unsafe extern "C" {
         kind: MediaDeviceKind,
         devices: *mut c_void,
         on_device: unsafe extern "C" fn(*mut c_void, DeviceAbi),
-    );
-    fn web_media_devices_request_device_id_salt(
-        window: *mut c_void,
-        salt: *mut c_void,
-        on_salt: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>),
     );
 
     fn web_media_devices_tie_track(
@@ -1019,15 +1015,15 @@ impl MediaDevices {
     }
 
     fn device_id_salt(&self) -> Vec<u8> {
-        unsafe extern "C" fn on_salt(salt: *mut c_void, bytes: ak::Span<'_, u8>) {
-            // SAFETY: salt is the vector below, and LibWeb lends the bytes for the call.
-            unsafe { (*salt.cast::<Vec<u8>>()).extend_from_slice(bytes.as_slice()) };
-        }
-        let mut salt: Vec<u8> = Vec::new();
-        // SAFETY: The Window is live, and the vector outlives the call.
-        unsafe { web_media_devices_request_device_id_salt(self.window.as_ptr(), (&raw mut salt).cast(), on_salt) };
-        if !salt.is_empty() {
-            return salt;
+        let page_client = self.window.page_client();
+        let response = page_client.ask_browser(DidRequestMediaDeviceSalt {
+            page_id: page_client.id(),
+            environment_id: self.window.relevant_settings_object().id().into(),
+        });
+        if let Some(response) = response
+            && !response.salt.0.is_empty()
+        {
+            return response.salt.0;
         }
         self.fallback_device_id_salt
             .get_or_init(generate_salt)

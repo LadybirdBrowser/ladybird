@@ -10,10 +10,11 @@ use core::ptr::NonNull;
 
 use ak::{Span, Utf16String};
 use libaudio_rust::playback_group_id::PlaybackGroupId;
+use libcore_rust::process::terminate_immediately;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{IntRect, IntSize};
 use libipc_rust::cpp_connection::{CppConnection, FfiConnection, RawAttachment, RawMessage};
-use libipc_rust::wire::{AsyncMessage, Decode, EndpointMessage};
+use libipc_rust::wire::{AsyncMessage, Decode, EndpointMessage, SyncMessage};
 use libjs_rust::api::{Root, Trace, Value, Vm};
 use libscreencapture_rust::ipc_types::{
     ScreenCapture_DisplayCaptureDenial as DisplayCaptureDenial,
@@ -74,7 +75,6 @@ unsafe extern "C" {
     );
     fn web_page_client_create_request_scope() -> NonNull<c_void>;
     fn web_page_client_delete_request_scope(scope: NonNull<c_void>);
-    fn web_page_client_has_user_verifying_platform_authenticator(page_client: *mut c_void) -> bool;
     fn web_page_client_device_pixels_per_css_pixel(page_client: *mut c_void) -> f64;
     fn web_page_client_audio_playback_group(page_client: *mut c_void) -> u64;
     fn web_page_client_maximum_frames_per_second(page_client: *mut c_void) -> f64;
@@ -96,7 +96,6 @@ unsafe extern "C" {
         entry: &SessionHistoryEntry,
         navigation_api_state: Span<'_, u8>,
     );
-    fn web_page_client_page_did_request_storage_usage(page_client: *mut c_void, environment: *mut c_void) -> u64;
     #[expect(improper_ctypes, reason = "C++ reads the entry through its own declaration")]
     fn web_page_client_page_did_update_session_history_entry_scroll_restoration_mode(
         page_client: *mut c_void,
@@ -178,6 +177,12 @@ unsafe extern "C" fn destroy_on_reply<Response>(context: *mut c_void) {
 #[derive(Clone, Trace)]
 pub(crate) struct CppPageClient(CppCell);
 
+/// Waits for the response of the Browser. This process has nothing left to do once the Browser is gone.
+pub(crate) fn response_to<Request: SyncMessage>(connection: &CppConnection, request: Request) -> Request::Response {
+    let response = connection.send_sync(request);
+    response.unwrap_or_else(|| terminate_immediately(0))
+}
+
 impl CppPageClient {
     pub(crate) fn from_lent(page_client: &LentCppCell<cpp_class::PageClient>) -> Self {
         Self(CppCell::from_lent(page_client))
@@ -201,6 +206,15 @@ impl CppPageClient {
         if let Some(connection) = self.connection_to_browser() {
             connection.post(message);
         }
+    }
+
+    /// Waits for the response of the Browser. None if the client is not that of a page of a tab.
+    pub(crate) fn ask_browser<Request>(&self, request: Request) -> Option<Request::Response>
+    where
+        Request: SyncMessage<Endpoint = web_content_client::Endpoint>,
+    {
+        let connection = self.connection_to_browser()?;
+        Some(response_to(&connection, request))
     }
 
     /// The connection to the Browser, if this is the client of a page of a tab.
@@ -364,8 +378,11 @@ impl CppPageClient {
     }
 
     pub(crate) fn page_did_request_storage_usage(&self, environment: &CppEnvironmentSettingsObject) -> u64 {
-        // SAFETY: The page client and the environment settings object are live.
-        unsafe { web_page_client_page_did_request_storage_usage(self.0.as_ptr(), environment.as_ptr()) }
+        let request = DidRequestStorageUsage {
+            page_id: self.id(),
+            environment_id: environment.id().into(),
+        };
+        self.ask_browser(request).map_or(0, |response| response.usage)
     }
 
     pub(crate) fn page_did_update_session_history_entry_scroll_restoration_mode(
@@ -735,8 +752,8 @@ impl CppPageClient {
     }
 
     pub(crate) fn has_user_verifying_platform_authenticator(&self) -> bool {
-        // SAFETY: The page client is live.
-        unsafe { web_page_client_has_user_verifying_platform_authenticator(self.0.as_ptr()) }
+        let request = DidRequestIsUserVerifyingPlatformAuthenticatorAvailable { page_id: self.id() };
+        self.ask_browser(request).is_some_and(|response| response.is_available)
     }
 
     pub(crate) fn request_make_credential(
