@@ -87,10 +87,6 @@ pub(super) enum Field {
     CompressedCell(CompressedCell),
 }
 
-/// The most inputs a direct call can take in registers or as constants.
-/// Larger direct calls go through the caller's frame.
-pub const DIRECT_CALL_MAX_INPUTS: usize = 6;
-
 /// Maximum number of arguments to copy onto the stack for a variable-length call.
 const MAX_ARGUMENTS_ON_STACK: u32 = 16;
 
@@ -125,9 +121,8 @@ struct JsCall<'a> {
     callee: Operand,
     this_value: Operand,
     arguments: &'a [Operand],
-    /// The registers of the operands that are no constants, for a
-    /// `CallDirect` node that has its operands as inputs.
-    input_registers: Option<RegisterList<Gpr>>,
+    /// The `CallDirect` node taking its operands as inputs, if any.
+    input_node: Option<NodeId>,
     /// Whether the call is of the function of an accessor, by a property
     /// access: checks before it established that it calls the target, with
     /// an object as the `this` value, so it takes no slow path. Its operands
@@ -234,11 +229,11 @@ struct FrameHeaderConstants {
 }
 
 /// The registers among `operands`.
-fn registers_of(operands: &[CallOperand]) -> RegisterList<Gpr> {
+fn registers_of(operands: impl IntoIterator<Item = CallOperand>) -> RegisterList<Gpr> {
     let mut registers = GprSet::EMPTY;
     for operand in operands {
         if let CallOperand::Register(register) = operand {
-            registers = registers.with(*register);
+            registers = registers.with(register);
         }
     }
     registers.iter().collect()
@@ -765,19 +760,15 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 });
             }
         };
-        let mut operands = self.spare_call_operands.take();
-        operands.clear();
-        operands.extend(arguments.iter().copied().map(CallOperand::Slot));
         self.emit_call_stub_call(
             callee,
             new_target,
-            &operands,
+            arguments,
             pc,
             next_pc,
             dst.raw(),
             self.runtime.construct_stub,
         )?;
-        self.spare_call_operands = operands;
         self.emit_continuation_check(next_pc, &[]);
         if let Some(done) = done {
             self.masm.bind(done);
@@ -798,10 +789,8 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     /// read from the function at call time, and the generic path through
     /// `RuntimeInfo::jit_call` for everything else.
     ///
-    /// A `CallDirect` node with inputs has the callee, the `this` value if
-    /// the target reads it, and the arguments in them (see
-    /// `DIRECT_CALL_MAX_INPUTS`); other calls read their operands from the
-    /// frame.
+    /// A `CallDirect` node with inputs has the callee, the `this` value and the arguments in
+    /// them. Other calls read their operands from the frame.
     ///
     /// With `call_function` (`Function.prototype.call`, which the code must
     /// embed), the call is made like `Function.prototype.call` does if the
@@ -820,7 +809,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         let invalid = |reason| CompileFailure::InvalidBytecode { pc, reason };
         let decoded = self.decoded(executable, pc)?;
         let next_pc = decoded.next_pc();
-        let (dst, callee, this_value, arguments, is_accessor_call) = match decoded.instruction {
+        let (dst, callee, this_value, mut arguments, is_accessor_call) = match decoded.instruction {
             Instruction::Call {
                 dst,
                 callee,
@@ -846,47 +835,41 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
 
         // Where the call's operands are, and the registers the direct call
         // builds the callee's frame with: the node's temps if its operands
-        // are inputs, which may be in any register.
-        let inputs = target
-            .filter(|(_, node)| !self.stores_operands(*node))
-            .map(|(_, node)| self.call_operands_of_inputs(node).collect::<RegisterList<_>>())
-            .filter(|inputs| !inputs.is_empty());
-        let input_registers = inputs.as_deref().map(registers_of);
+        // are inputs, which may be in registers or on the stack.
+        let input_node = target
+            .map(|(_, node)| node)
+            .filter(|&node| !self.stores_operands(node) && !self.graph.node(node).inputs.is_empty());
         let site = match target {
             Some((_, node)) => self.inlined_call_site(node),
             None => None,
         };
         let mut argument_operands = self.spare_call_operands.take();
         argument_operands.clear();
-        let (callee_operand, this_operand, [callee_frame, temp, aux]) = match (&inputs, target) {
-            (Some(inputs), Some((_, node))) => {
-                // NB: Calls take `this` even where their target does not
-                //     read it, for their slow paths.
-                argument_operands.extend_from_slice(&inputs[2..]);
+        let (callee_operand, this_operand, [callee_frame, temp, aux]) = match input_node {
+            Some(node) => {
+                let mut inputs = self.call_operands_of_inputs(node);
+                let callee = inputs.next().ok_or(invalid("direct call without callee"))?;
+                let this = inputs.next().ok_or(invalid("direct call without this"))?;
+                argument_operands.extend(inputs);
                 if argument_operands.len() != arguments.len() && !is_accessor_call {
                     return Err(invalid("direct call with the wrong number of inputs"));
                 }
                 let temps = [self.temp(node, 0), self.temp(node, 1), self.temp(node, 2)];
-                (inputs[0], inputs[1], temps)
+                (callee, this, temps)
             }
-            _ => {
-                // What the called function gets: the `this` value and the
-                // arguments, which `Function.prototype.call` takes from its
-                // own arguments.
-                let this_operand = match call_function {
-                    Some(_) => {
-                        argument_operands.extend(arguments.iter().skip(1).map(|operand| CallOperand::Slot(*operand)));
-                        arguments
-                            .first()
-                            .map_or(CallOperand::Constant(value::UNDEFINED), |operand| {
-                                CallOperand::Slot(*operand)
-                            })
+            None => {
+                // Function.prototype.call takes the receiver from its first argument.
+                let this_operand = if call_function.is_some() {
+                    if let Some((this, rest)) = arguments.split_first() {
+                        arguments = rest;
+                        CallOperand::Slot(*this)
+                    } else {
+                        CallOperand::Constant(value::UNDEFINED)
                     }
-                    None => {
-                        argument_operands.extend(arguments.iter().map(|operand| CallOperand::Slot(*operand)));
-                        CallOperand::Slot(this_value)
-                    }
+                } else {
+                    CallOperand::Slot(this_value)
                 };
+                argument_operands.extend(arguments.iter().copied().map(CallOperand::Slot));
                 // NB: The callee is loaded into the second register.
                 (
                     CallOperand::Register(registers[2]),
@@ -897,17 +880,18 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         };
         let argument_count = u32::try_from(argument_operands.len()).map_err(|_| invalid("too many arguments"))?;
         let mut slow = None;
-        let dynamic_call = target
-            .is_none_or(|(target, node)| {
+        // A call without inlined frames already checked its callee in the graph.
+        let dynamic_call = (site.is_none()
+            && target.is_none_or(|(target, node)| {
                 target.closures || !self.callee_is_target_constant(Some(node), target.function.function)
-            })
-            .then(|| {
-                if runtime.dynamic_calls.call_stub == 0 {
-                    *slow.get_or_insert_with(|| self.masm.new_label())
-                } else {
-                    self.masm.new_label()
-                }
-            });
+            }))
+        .then(|| {
+            if runtime.dynamic_calls.call_stub == 0 {
+                *slow.get_or_insert_with(|| self.masm.new_label())
+            } else {
+                self.masm.new_label()
+            }
+        });
         let mut call = JsCall {
             executable,
             pc,
@@ -916,7 +900,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             callee,
             this_value,
             arguments,
-            input_registers,
+            input_node,
             is_accessor_call,
             site,
             callee_operand,
@@ -937,7 +921,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         self.masm
             .store_imm32(&program_counter, call.site.as_ref().map_or(pc, |site| site.outer_pc));
 
-        if call.input_registers.is_none() {
+        if call.input_node.is_none() {
             let callee_address = self.slot_address(callee.raw())?;
             self.masm.load64(temp, &callee_address);
             if let Some(call_function) = call_function {
@@ -968,7 +952,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             self.store_call_operand(&kept_target, target)?;
         }
         self.emit_direct_call_frame(&mut call, target)?;
-        if is_accessor_call && (call.input_registers.is_none() || call.dynamic_call.is_some() || call.slow.is_some()) {
+        if is_accessor_call && (call.input_node.is_none() || call.dynamic_call.is_some() || call.slow.is_some()) {
             return Err(invalid("accessor call with a slow path"));
         }
         let [callee_returned, not_returned] = self.emit_direct_call_entry(&call, target, target_node)?;
@@ -1311,7 +1295,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
 
         // A closure's frame has the closure and its environments.
         if target.closures {
-            let callee_operand = match call.input_registers {
+            let callee_operand = match call.input_node {
                 Some(_) => call.callee_operand,
                 None => CallOperand::Slot(call.callee),
             };
@@ -1417,7 +1401,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         let (callee_operand, this_operand) = (call.callee_operand, call.this_operand);
         let (callee, this_value, arguments) = (call.callee, call.this_value, &call.arguments);
         let argument_operands = &call.argument_operands;
-        let input_registers = &call.input_registers;
+
         let check = self.masm.new_label();
         if let Some((_, [callee_returned, not_returned])) = direct {
             self.masm.bind(not_returned);
@@ -1448,7 +1432,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             [(callee, callee_operand), (this_value, this_operand)]
                 .into_iter()
                 .chain(arguments.iter().copied().zip(argument_operands.iter().copied()))
-                .filter(|_| input_registers.is_some())
+                .filter(|_| call.input_node.is_some())
         };
         let store_operands = |codegen: &mut Self| -> Result<(), CompileFailure> {
             for (operand, source) in operand_slots() {
@@ -1457,10 +1441,14 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             }
             Ok(())
         };
-        let inputs = input_registers.unwrap_or_default();
+
         let prepare_call = |codegen: &mut Self, label| {
             codegen.masm.bind(label);
             if let Some(site) = site {
+                let node = call
+                    .input_node
+                    .expect("calls without inlined frames take their operands as inputs");
+                let inputs = registers_of(codegen.call_operands_of_inputs(node));
                 codegen.emit_push_inlined_call_frames(site, &inputs);
             }
             store_operands(codegen)
@@ -1469,15 +1457,14 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             && call_stub != 0
         {
             prepare_call(self, dynamic_call)?;
-            self.emit_call_stub_call(
-                callee_operand,
-                this_operand,
-                argument_operands,
-                pc,
-                next_pc,
-                dst.raw(),
-                call_stub,
-            )?;
+            // The stub moves the stack pointer before reading its operands. Use the frame slots prepare_call
+            // just filled, since spill slots and the saved root frame are relative to the old stack pointer.
+            let (callee, this) = if call.input_node.is_some() {
+                (CallOperand::Slot(callee), CallOperand::Slot(this_value))
+            } else {
+                (callee_operand, this_operand)
+            };
+            self.emit_call_stub_call(callee, this, arguments, pc, next_pc, dst.raw(), call_stub)?;
             if call.slow.is_some() {
                 self.masm.jump(check);
             }
@@ -1715,7 +1702,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         &mut self,
         callee: CallOperand,
         this: CallOperand,
-        arguments: &[CallOperand],
+        arguments: &[Operand],
         pc: u32,
         next_pc: u32,
         dst: u32,
@@ -1736,7 +1723,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 M::STACK_POINTER,
                 super::checked_i32(8 * u64::from(index))?,
             ));
-            self.store_call_operand(&address, *argument)?;
+            self.store_call_operand(&address, CallOperand::Slot(*argument))?;
         }
         // NB: Operands may be in the argument registers, so the callee
         //     moves after `this` is safe in the scratch register.
@@ -1973,7 +1960,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         // The generic call reads its operands from the frame.
         self.masm.bind(slow);
         if let Some(site) = &site {
-            self.emit_push_inlined_call_frames(site, &registers_of(&inputs));
+            self.emit_push_inlined_call_frames(site, &registers_of(inputs.iter().copied()));
         }
         if !from_slots {
             for (operand, source) in operands.zip(inputs.iter().copied()) {

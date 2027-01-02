@@ -2776,14 +2776,8 @@ pub(crate) mod inlining {
             assert!(graph.embedded_cells.contains(&CellId::from_address(cell)), "{cell:#x}");
         }
 
-        // Calls with more operands than a direct call takes as inputs in
-        // registers take them anywhere, and store them to the frame.
-        let many_arguments = assemble_returning_r5(call(
-            r(5),
-            a(0),
-            c(0),
-            vec![c(1); crate::codegen::DIRECT_CALL_MAX_INPUTS],
-        ));
+        // A call takes all its inputs directly even with more arguments than fit in registers.
+        let many_arguments = assemble_returning_r5(call(r(5), a(0), c(0), vec![c(1); 40]));
         let mut many = snapshot_with_callee(&many_arguments, &identity, function(true, false));
         let calls = many.executables[0].feedback.call;
         many[calls][0].inline_executable = None;
@@ -2792,8 +2786,9 @@ pub(crate) mod inlining {
         many[calls][0].direct_call = row;
         let text = dump(&optimized_graph(&many), &test_layout());
         let expected = format!(
-            "CallDirect @{} storing operands of target 0 (v6, #0, #10, #10, #10, #10, #10, #10) [fs",
-            many_arguments.offsets[1]
+            "CallDirect @{} of target 0 (v6, #0{}) [fs",
+            many_arguments.offsets[1],
+            ", #10".repeat(40)
         );
         assert!(text.contains(&expected), "{text}");
 

@@ -1017,20 +1017,15 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         if target.function.realm != self.runtime.realm {
             return Ok(None);
         }
-        // NB: Direct calls take the callee, the `this` value if the callee
-        //     reads it, and the arguments as inputs (see
-        //     `codegen::DIRECT_CALL_MAX_INPUTS`), and store them straight
-        //     into the callee's frame, except in inlined callees whose frames
-        //     are written whole, and for the virtual arguments object.
-        // NB: Calls without the frames of the inlined calls they are in
-        //     always take `this`, for their slow paths.
+        // A direct call copies its inputs straight into the callee's frame, except in inlined callees whose
+        // frames are written whole, and for the virtual arguments object. Even calls whose target does not
+        // read `this` take it for their slow paths.
         let mut inputs = ZoneVec::with_capacity_in(arguments.len() + 2, self.work);
         inputs.extend([*callee, *this_value]);
         inputs.extend(arguments.iter().copied());
         // NB: Calls without those frames check their callee, unless it is constant (see
         //     `check_call_without_frames_target()`), and are generic where those checks exited before.
-        let fits_in_registers = inputs.len() <= crate::codegen::DIRECT_CALL_MAX_INPUTS;
-        let without_frames = self.inlined_frame_bytes_of_call(&inputs).filter(|_| fits_in_registers);
+        let without_frames = self.inlined_frame_bytes_of_call(&inputs);
         let function_bits = self.boxed_object(target.function.function);
         let constant_callee = !target.closures
             && self
@@ -1065,7 +1060,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 .build_call_without_inlined_frames(instruction, op, &inputs)
                 .map(Some);
         }
-        let stores_operands = self.function.is_virtual() || !fits_in_registers;
+        let stores_operands = self.function.is_virtual();
         if !self.call_operands_are_values(&inputs) {
             inputs.clear();
         }
