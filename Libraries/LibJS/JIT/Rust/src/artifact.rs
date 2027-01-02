@@ -342,6 +342,30 @@ impl<'a, const INDEX_SIZE: usize> Shared<'a, INDEX_SIZE> {
         }
     }
 
+    #[inline]
+    fn place(run: &[u32]) -> usize {
+        let hash = run.iter().fold(0u64, |hash, word| {
+            (hash.rotate_left(5) ^ u64::from(*word)).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        });
+        (hash >> (u64::BITS - INDEX_SIZE.trailing_zeros())) as usize
+    }
+
+    /// Look up complete records before appending them. Most wide values
+    /// that the writer sees are already in the table.
+    #[inline]
+    fn share_record<const N: usize>(&mut self, words: &[u32; N]) -> Result<u32, CompileFailure> {
+        let place = Self::place(words);
+        if let Some(known) = self.index[place].checked_sub(1)
+            && self.words[known as usize..].first_chunk::<N>() == Some(words)
+        {
+            return Ok(known);
+        }
+        let start = count_of(self.words.len());
+        self.words.try_extend_from_slice(words)?;
+        self.index[place] = start + 1;
+        Ok(start)
+    }
+
     /// Where the run that starts at `start` and ends where the words end now is from now on: at an equal run from
     /// before if one is known, in place of which this run goes away.
     #[inline]
@@ -350,10 +374,7 @@ impl<'a, const INDEX_SIZE: usize> Shared<'a, INDEX_SIZE> {
         if run.is_empty() {
             return count_of(start);
         }
-        let hash = run.iter().fold(0u64, |hash, word| {
-            (hash.rotate_left(5) ^ u64::from(*word)).wrapping_mul(0x9E37_79B9_7F4A_7C15)
-        });
-        let place = (hash >> (u64::BITS - INDEX_SIZE.trailing_zeros())) as usize;
+        let place = Self::place(run);
         if let Some(known) = self.index[place].checked_sub(1)
             && self.words[known as usize..start].starts_with(run)
         {
@@ -439,9 +460,7 @@ impl<'a> ArtifactWriter<'a> {
             words[CALL_PASSED_ARGUMENT_COUNT] = frame.passed_argument_count.unwrap_or(NONE);
             words[CALL_LEGACY_ARGUMENTS_START] = frame.legacy_arguments.start;
             words[CALL_LEGACY_ARGUMENTS_END] = frame.legacy_arguments.end;
-            let start = self.calls.words.len();
-            self.calls.words.try_extend_from_slice(&words)?;
-            self.calls.share(start)
+            self.calls.share_record(&words)?
         };
         let record = self.frames.len() / FRAME_WORDS;
         let mut words = [0; FRAME_WORDS];
@@ -557,9 +576,7 @@ impl<'a> ArtifactWriter<'a> {
 
     /// The index of `value` in the table of 64-bit values.
     fn wide_value(&mut self, value: u64) -> Result<u32, CompileFailure> {
-        let start = self.wide.words.len();
-        self.wide.words.try_extend_from_slice(&halves(value))?;
-        Ok(self.wide.share(start) / count_of(WIDE_WORDS))
+        Ok(self.wide.share_record(&halves(value))? / count_of(WIDE_WORDS))
     }
 
     /// How many locations there are: where the run of the next site starts.
