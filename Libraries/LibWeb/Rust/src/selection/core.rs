@@ -516,13 +516,15 @@ impl SelectionCore {
         // NB: Setting the range lets go of the old one, which the anchor is in. The conservative scan finds the
         //     anchor's node on the stack, which keeps it alive until the direction is set, as in C++.
 
+        // NB: Setting the range can run script, which can remove either node.
+        let new_focus_is_before_old_anchor = old_anchor_and_new_focus_have_the_same_shadow_including_root
+            && position(main_thread, new_focus, old_anchor) == RelativeBoundaryPointPosition::Before;
+
         // 8. Set this's range to newRange.
         self.set_new_range(main_thread, points);
 
         // 9. If newFocus is before oldAnchor, set this's direction to backwards. Otherwise, set it to forwards.
-        if old_anchor_and_new_focus_have_the_same_shadow_including_root
-            && position(main_thread, new_focus, old_anchor) == RelativeBoundaryPointPosition::Before
-        {
+        if new_focus_is_before_old_anchor {
             self.direction.set(SelectionDirection::Backwards);
         } else {
             self.direction.set(SelectionDirection::Forwards);
