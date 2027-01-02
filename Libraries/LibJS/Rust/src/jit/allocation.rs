@@ -16,8 +16,8 @@ use core::ptr::NonNull;
 use libgc_api::layout::CELL_IDENTITY_HASH_STATE_OFFSET;
 use libjs_jit::snapshot::{
     ArrayAllocationInfo, CellId, CellSlot, CellSlotHolds, ClosureTemplateSnapshot, EnvironmentTemplateSnapshot,
-    FunctionAllocationInfo, LexicalEnvironmentTemplateSnapshot, List, ObjectAllocationInfo, ObjectSizeClass,
-    RopeAllocationInfo, SampleSlot, SnapshotWriter, StorageSizeClass, SubstringAllocationInfo,
+    FunctionAllocationInfo, FunctionEnvironmentFields, LexicalEnvironmentTemplateSnapshot, List, ObjectAllocationInfo,
+    ObjectSizeClass, RopeAllocationInfo, SampleSlot, SnapshotWriter, StorageSizeClass, SubstringAllocationInfo,
 };
 use libjs_runtime_macros::{jit_abi, jit_function_address};
 
@@ -40,6 +40,7 @@ use crate::runtime::abstract_operations::MAX_JS_STRING_LENGTH;
 use crate::runtime::array::Array;
 use crate::runtime::completion::Must;
 use crate::runtime::declarative_environment::{DECLARATIVE_ENVIRONMENT_CELL_SIZES, inline_binding_size_class};
+use crate::runtime::environment::ThisBindingStatus;
 use crate::runtime::function_environment::{
     FUNCTION_ENVIRONMENT_CELL_SIZES, FUNCTION_ENVIRONMENT_FUNCTION_OBJECT_OFFSET,
     FUNCTION_ENVIRONMENT_THIS_VALUE_OFFSET, FunctionEnvironment,
@@ -516,11 +517,16 @@ pub fn lexical_environment_templates(
 ) -> List<Option<LexicalEnvironmentTemplateSnapshot>> {
     let heap = vm.heap();
     let templates = snapshot.begin();
+    let layout_with_this_value = executable
+        .lazy_environment()
+        .and_then(|environment| environment.layout_with_this_value);
     for index in 0..executable.environment_shape_count() {
+        let has_function_fields = layout_with_this_value == Some(index);
         let template = (|| {
             let shape = executable.environment_shape(index);
             let binding_count = shape.map_or(0, |shape| shape.size());
             let (allocator, cell_size) = match inline_binding_size_class(binding_count) {
+                _ if has_function_fields => function_environment_allocator(vm, true, binding_count)?,
                 Some(size_class) => {
                     let size_class =
                         heap.size_classes::<DeclarativeEnvironment>(&DECLARATIVE_ENVIRONMENT_CELL_SIZES)[size_class];
@@ -532,29 +538,33 @@ pub fn lexical_environment_templates(
                 ),
                 None => return None,
             };
-            let sample =
-                DeclarativeEnvironment::create_with_shape(vm, Some(realm.global_environment().upcast()), shape);
+            let outer = Some(realm.global_environment().upcast());
+            let (sample, header_size) = if has_function_fields {
+                let sample = FunctionEnvironment::create(vm, outer, shape);
+                sample.set_this_binding_status(ThisBindingStatus::Uninitialized);
+                sample.bind_this_value(vm, Value::UNDEFINED).must();
+                (sample.upcast(), size_of::<FunctionEnvironment>())
+            } else {
+                let sample = DeclarativeEnvironment::create_with_shape(vm, outer, shape);
+                (sample, size_of::<DeclarativeEnvironment>())
+            };
             if !sample.rare_data.is_null() || sample.binding_values_are_inline() != (binding_count != 0) {
                 return None;
             }
-            let image = cell_image(
-                snapshot,
-                sample,
-                size_of::<DeclarativeEnvironment>() + binding_count * size_of::<Value>(),
-            )?;
+            let image = cell_image(snapshot, sample, header_size + binding_count * size_of::<Value>())?;
             Some(LexicalEnvironmentTemplateSnapshot {
                 allocator: allocator.as_ptr() as u64,
                 cell_size,
                 words: image.words,
                 slots: image.slots,
-                inline_values_offset: if binding_count != 0 {
-                    offset(size_of::<DeclarativeEnvironment>())
-                } else {
-                    0
-                },
+                inline_values_offset: if binding_count != 0 { offset(header_size) } else { 0 },
                 binding_values_offset: offset(core::mem::offset_of!(DeclarativeEnvironment, binding_values)),
                 outer_offset: offset(core::mem::offset_of!(Environment, outer)),
                 shape: shape.map(|shape| cell(header_of(shape))),
+                function_fields: has_function_fields.then(|| FunctionEnvironmentFields {
+                    this_value_offset: offset(FUNCTION_ENVIRONMENT_THIS_VALUE_OFFSET),
+                    function_object_offset: offset(FUNCTION_ENVIRONMENT_FUNCTION_OBJECT_OFFSET),
+                }),
             })
         })();
         snapshot.push(template);
@@ -573,6 +583,20 @@ pub extern "C" fn libjs_jit_create_lexical_environment(
     layout: u32,
 ) -> *mut DeclarativeEnvironment {
     DeclarativeEnvironment::create_with_shape(vm, Some(parent), executable.environment_shape(layout)).as_ptr()
+}
+
+/// `Environment* libjs_jit_create_function_environment(VM*, Environment* parent, u64 this_value, u32 layout)`: allocates
+/// the function environment of the running frame for JIT code.
+///
+/// JIT code calls this with its VM, a live parent environment and the `this` value of its frame.
+#[jit_abi]
+pub extern "C" fn libjs_jit_create_function_environment(
+    vm: &Vm,
+    parent: Gc<Environment>,
+    this_value: Value,
+    layout: u32,
+) -> *mut FunctionEnvironment {
+    FunctionEnvironment::create_for_running_frame(vm, parent, this_value, layout).as_ptr()
 }
 
 /// The sample of each closure template with its words, by shared function data index.

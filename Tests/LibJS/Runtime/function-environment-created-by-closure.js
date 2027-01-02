@@ -345,3 +345,64 @@ test("closures right after a loop or a switch that ends in a break", () => {
     expect(afterSwitch(false, 1)()).toBe(2);
     expect(afterSwitch(false, 2)()).toBe(1);
 });
+
+test("environments with a this value in compiled code", () => {
+    class Base {
+        inherited(value) {
+            return value + 1;
+        }
+    }
+    class Derived extends Base {
+        constructor() {
+            super();
+            this.own = 10;
+        }
+        usesThis(value, early) {
+            let doubled = value * 2;
+            if (early) return doubled;
+            return () => [this.own, doubled++, new.target, super.inherited(value)];
+        }
+        withoutBindings(early) {
+            if (early) return this;
+            return () => this;
+        }
+    }
+    function Constructor(early) {
+        this.own = 5;
+        if (early) return;
+        this.closure = () => [this.own, new.target];
+    }
+    function sloppy(early) {
+        if (early) return typeof this;
+        return () => typeof this;
+    }
+    function strict(early) {
+        "use strict";
+        if (early) return this;
+        return () => this;
+    }
+    const object = new Derived();
+    const closures = [];
+    repeat(i => {
+        expect(object.usesThis(i, true)).toBe(2 * i);
+        const closure = object.usesThis(i, false);
+        expect(closure()).toEqual([10, 2 * i, undefined, i + 1]);
+        expect(closure()).toEqual([10, 2 * i + 1, undefined, i + 1]);
+        closures.push(closure);
+
+        expect(object.withoutBindings(false)()).toBe(object);
+        expect(new Constructor(true).closure).toBeUndefined();
+        const constructed = new Constructor(false);
+        expect(constructed.closure()).toEqual([5, Constructor]);
+        expect(Reflect.construct(Constructor, [false], Derived).closure()).toEqual([5, Derived]);
+        Constructor.call(constructed, false);
+        expect(constructed.closure()).toEqual([5, undefined]);
+
+        expect(sloppy.call(i, false)()).toBe("object");
+        expect(strict.call(i, false)()).toBe(i);
+        expect(strict.call("text", false)()).toBe("text");
+        expect(strict(false)()).toBeUndefined();
+    });
+    gc();
+    closures.forEach((closure, i) => expect(closure()).toEqual([10, 2 * i + 2, undefined, i + 1]));
+});

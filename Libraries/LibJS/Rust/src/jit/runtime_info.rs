@@ -519,6 +519,7 @@ pub fn runtime_info(
         substring_allocation: allocation.substring,
         function_allocation: allocation.function,
         create_lexical_environment: jit_function_address!(super::allocation::libjs_jit_create_lexical_environment),
+        create_function_environment: jit_function_address!(super::allocation::libjs_jit_create_function_environment),
         realm: CellId::from_address(realm.as_ptr() as u64),
         array_prototype: CellId::from_address(realm.array_prototype().as_ptr() as u64),
         object_prototype: CellId::from_address(realm.object_prototype().as_ptr() as u64),

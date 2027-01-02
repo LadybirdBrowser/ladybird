@@ -538,6 +538,12 @@ impl Op<'_> {
                     ..P::PURE
                 })
                 .never_empty(),
+            Op::AllocateFunctionEnvironment { .. } => OpInfo::pure(I::TAGGED_2)
+                .with_properties(P {
+                    allocates: true,
+                    ..P::PURE
+                })
+                .never_empty(),
             Op::SliceArguments => OpInfo::pure(I::TAGGED)
                 .with_properties(P {
                     is_call: true,

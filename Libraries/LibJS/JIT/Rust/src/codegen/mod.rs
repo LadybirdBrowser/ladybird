@@ -2336,7 +2336,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 shared_function_data_index,
                 ..
             } => self.emit_allocate_function(node_id, *executable, *shared_function_data_index)?,
-            Op::AllocateEnvironment { layout } => {
+            Op::AllocateEnvironment { layout } | Op::AllocateFunctionEnvironment { layout } => {
                 self.emit_allocate_environment(node_id, *layout)?;
             }
             Op::InitializeElement { index } => self.emit_initialize_element(node_id, *index)?,

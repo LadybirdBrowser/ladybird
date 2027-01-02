@@ -367,6 +367,9 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
             ..
         } => inputs.after(f, format_args!("VirtualObject closure {:#x}", sample_slot.0)),
         Op::AllocateEnvironment { layout } => inputs.after(f, format_args!("AllocateEnvironment {layout}")),
+        Op::AllocateFunctionEnvironment { layout } => {
+            inputs.after(f, format_args!("AllocateFunctionEnvironment {layout}"))
+        }
         Op::AllocateFunction {
             executable,
             shared_function_data_index,

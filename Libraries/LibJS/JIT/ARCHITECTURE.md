@@ -272,7 +272,7 @@ names every op.
 | StoreGlobalBinding | Stores a mutable global binding; exits while uninitialized. |
 | **Allocation** | |
 | AllocateObject, AllocateArray | A new plain object or packed array. An array with a shared storage cell requires a private copy before writing. Nothing can see the result before it is stored. |
-| AllocateFunction, AllocateEnvironment | A new closure or lexical environment from its template. |
+| AllocateFunction, AllocateEnvironment, AllocateFunctionEnvironment | A new closure, lexical environment or function environment with a `this` value from its template. |
 | InitializeNamed, InitializeElement | Initializing stores into an object or array nothing else has seen. Those that directly follow the allocation need no write barrier, as their values were live while it ran. |
 | VirtualObject | An object escape analysis removed, as frame states need it; in no block, no code. Names the `AllocateObject` it stands for, which is the same object at every site of the code. |
 | **Frames and environments** | |

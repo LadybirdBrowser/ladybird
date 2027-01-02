@@ -12,6 +12,7 @@
 use ak::ZoneVec;
 
 use super::Codegen;
+use super::InputValue;
 use super::call::ConstantField;
 use super::call::Field;
 use super::call::NewMemory;
@@ -49,6 +50,9 @@ pub(super) enum AllocationCall {
     /// `RuntimeInfo::create_lexical_environment` with the parent in the
     /// node's input and the environment layout index.
     Environment(u32),
+    /// `RuntimeInfo::create_function_environment` with the parent and the
+    /// `this` value in the node's inputs, and the environment layout index.
+    FunctionEnvironment(u32),
     /// `RopeAllocationInfo::slow_path` with the strings in the node's
     /// inputs.
     Rope,
@@ -278,6 +282,19 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                     self.masm.move_imm32(arguments[3], layout);
                     self.masm.call_absolute(self.runtime.create_lexical_environment);
                 }
+                AllocationCall::FunctionEnvironment(layout) => {
+                    // NB: The parent is read before the argument registers are written, as it may be in one of them.
+                    let scratch = self.pinned.scratch;
+                    self.emit_unbox_cell(scratch, self.input(allocation.node, 0));
+                    match self.input_value(allocation.node, 1) {
+                        InputValue::Register(this_value) => self.masm.move64(arguments[2], this_value),
+                        InputValue::Constant(this_value) => self.move_value(arguments[2], this_value),
+                    }
+                    self.masm.move64(arguments[1], scratch);
+                    self.masm.move64(arguments[0], self.pinned.vm);
+                    self.masm.move_imm32(arguments[3], layout);
+                    self.masm.call_absolute(self.runtime.create_function_environment);
+                }
                 AllocationCall::Rope => {
                     // NB: Each input is read before the argument register
                     //     that may hold it is written.
@@ -303,7 +320,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             }
             self.masm.move64(output, M::RETURN_GPRS[0]);
             match allocation.call {
-                AllocationCall::Environment(..) => self.box_cell(output, output),
+                AllocationCall::Environment(..) | AllocationCall::FunctionEnvironment(..) => {
+                    self.box_cell(output, output);
+                }
                 AllocationCall::Rope => self.box_cell_with_tag(output, output, value::STRING_TAG),
                 _ => self.box_object(output),
             }
@@ -662,14 +681,27 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .copied()
             .flatten()
             .ok_or(CompileFailure::CodeGeneration)?;
-        let (entry, resume) = self.defer_allocation(node, AllocationCall::Environment(layout));
+        let call = match template.function_fields {
+            Some(_) => AllocationCall::FunctionEnvironment(layout),
+            None => AllocationCall::Environment(layout),
+        };
+        let (entry, resume) = self.defer_allocation(node, call);
         // NB: The fallback to the runtime call takes no temps, but the lowering declares them for the fast path.
         let (environment, temp) = (self.temp(node, 0), self.temp(node, 1));
         let template_bytes = 8 * template.words.len() as u64;
-        let stored = [(template.binding_values_offset, 8), (template.outer_offset, 4)];
+        let environment_fields = [(template.binding_values_offset, 8), (template.outer_offset, 4)];
+        let mut stored = [(0, 0); 4];
+        stored[..2].copy_from_slice(&environment_fields);
+        let stored = match template.function_fields {
+            Some(fields) => {
+                stored[2..].copy_from_slice(&[(fields.this_value_offset, 8), (fields.function_object_offset, 4)]);
+                &stored[..]
+            }
+            None => &stored[..2],
+        };
         let fits = template.allocator != 0
             && template_bytes <= u64::from(template.cell_size)
-            && stored_fields_fit(&stored, template_bytes);
+            && stored_fields_fit(stored, template_bytes);
         if !fits {
             self.masm.jump(entry);
             self.masm.bind(resume);
@@ -679,10 +711,24 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         // NB: The output may be in the register of the input.
         let output = self.output(node);
         let parent = self.input(node, 0);
+        let offsets = self.runtime.offsets;
 
+        if template.function_fields.is_some() {
+            // NB: The runtime makes the environments of constructs, which have a new target.
+            self.masm
+                .load64(temp, &self.frame_field(offsets.execution_context_new_target));
+            self.masm
+                .branch64_imm(Condition::NotEqual, temp, value::UNDEFINED as i64, entry);
+        }
         let new_environment =
             self.emit_allocate_cell(template.allocator, template.cell_size, [environment, temp], entry);
-        self.emit_template_fields(new_environment, temp, template.words, template.slots, &stored)?;
+        self.emit_template_fields(new_environment, temp, template.words, template.slots, stored)?;
+        if let Some(fields) = template.function_fields {
+            self.store_input_in_new_cell(environment, fields.this_value_offset as i32, node, 1);
+            self.masm
+                .load64(temp, &self.frame_field(offsets.execution_context_function));
+            self.emit_store_compressed_cell(&new_environment.at(fields.function_object_offset as i32), temp, temp);
+        }
         if template.inline_values_offset != 0 {
             self.masm
                 .load_effective_address(temp, &Address::new(environment, template.inline_values_offset as i32));
