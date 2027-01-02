@@ -44,6 +44,9 @@ struct SavedDocument {
     head: DocumentHead,
     #[snapshot("times")]
     times: DocumentTimes,
+    /// The page hears if this has changed while it was in its file.
+    #[snapshot("had system focus")]
+    had_system_focus: bool,
     #[snapshot("tree")]
     tree: SavedTree,
     #[snapshot("listeners")]
@@ -104,6 +107,7 @@ impl SavedCell for SavedDocument {
         Self {
             head: DocumentHead::of(on_main_thread(page.vm), document.cell()),
             times: DocumentTimes::of(on_main_thread(page.vm), document.cell(), clock()),
+            had_system_focus: page.document.page().had_system_focus_when_frozen(),
             tree: SavedTree::of(document),
             listeners: SavedListeners::of(NonNull::from(document.cell()).cast()),
         }
@@ -116,6 +120,9 @@ impl SavedCell for SavedDocument {
 
     fn restore(self, document: NodeRef, page: &PageLoader<'_>) -> Result<(), Refusal> {
         let Self { head, times, .. } = self;
+        page.document
+            .page()
+            .set_had_system_focus_when_frozen(self.had_system_focus);
         page.in_stage(Stage::BeforeInsertion, move |page| {
             let (cx, document) = (on_main_thread(page.vm), page.document.cell());
             head.restore(cx, document)?;

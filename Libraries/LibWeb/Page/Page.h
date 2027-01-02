@@ -231,6 +231,11 @@ public:
     // is under way elsewhere, such as a request or the work of a worker, does not show here, and can bring new tasks.
     bool has_settled() const;
 
+    // Whether the documents know that the system focus is on the window of the page, which they don't hear about while the
+    // page is frozen. A page that comes from a file goes on with what it knew when it was saved.
+    bool had_system_focus_when_frozen() const { return m_had_system_focus_when_frozen; }
+    void set_had_system_focus_when_frozen(bool had_system_focus) { m_had_system_focus_when_frozen = had_system_focus; }
+
     void discard();
     bool has_been_discarded() const { return m_has_been_discarded; }
 
@@ -747,6 +752,8 @@ public:
     virtual void page_did_change_title(Utf16String const&) { }
     virtual void page_did_update_editing_history_state(bool, bool) { }
     virtual void page_did_set_text_fragment_indication_visibility(bool) { }
+    // Ends the process, as cells of the page may be incomplete. The browser process loads the page anew.
+    [[noreturn]] virtual void page_could_not_load_saved_page(String) { VERIFY_NOT_REACHED(); }
     virtual void page_did_request_certificate_warning(HTML::CrossProcessId) { }
     virtual void page_did_request_resize_window(Gfx::IntSize, Function<void()>) { }
     virtual void page_did_request_reposition_window(Gfx::IntPoint, Function<void()>) { }

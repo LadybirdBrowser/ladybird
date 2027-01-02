@@ -72,6 +72,7 @@
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/Page/PageSnapshot.h>
 #include <LibWeb/Page/PageState.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/PaintableTypes.h>
@@ -1319,6 +1320,9 @@ ErrorOr<GC::Ptr<PendingDocument>> LocalNavigable::prepare_navigation_population(
                 return create_error_page(pdf_url.value_or(URL::about_blank()), "The PDF viewer couldn\u2019t be loaded"_utf16);
             }
             return pdf_viewer.release_value();
+        },
+        [&](NavigationSavedPage& saved_page) -> ErrorOr<GC::Ptr<PendingDocument>> {
+            return load_document_of_saved_page(*params, move(saved_page));
         });
 }
 

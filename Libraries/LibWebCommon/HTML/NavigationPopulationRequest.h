@@ -11,6 +11,7 @@
 #include <AK/Utf16String.h>
 #include <AK/Variant.h>
 #include <LibGC/Forward.h>
+#include <LibIPC/File.h>
 #include <LibIPC/Forward.h>
 #include <LibWebCommon/Bindings/Navigation.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/NavigationType.h>
@@ -22,6 +23,7 @@
 #include <LibWebCommon/HTML/SessionHistoryEntryDescriptor.h>
 #include <LibWebCommon/HTML/TargetSnapshotParams.h>
 #include <LibWebCommon/HTML/UserNavigationInvolvement.h>
+#include <LibWebCommon/Page/SavedPage.h>
 
 namespace Web::HTML {
 
@@ -85,7 +87,15 @@ struct NavigationPDFViewer {
     Optional<NavigationFetchTimingInfoDescriptor> fetch_timing_info;
 };
 
-using NavigationDocumentContent = Variant<NavigationResponseLoadsADocument, NavigationErrorPage, NavigationPDFViewer>;
+// A page that was saved goes on in the document, which loads nothing of its response.
+struct NavigationSavedPage {
+    // What the document is at. Script may have changed it since the document was created.
+    URL::URL url;
+    IPC::File file;
+    SavedPageKey key;
+};
+
+using NavigationDocumentContent = Variant<NavigationResponseLoadsADocument, NavigationErrorPage, NavigationPDFViewer, NavigationSavedPage>;
 
 struct NavigationDocument {
     Optional<Utf16String> navigation_id;
@@ -137,5 +147,6 @@ WEBCOMMON_API ErrorOr<Web::HTML::NavigationStartRequest> decode(Decoder&);
 
 GC_UNTRACED_CAPTURE(Web::HTML::NavigationErrorPage);
 GC_UNTRACED_CAPTURE(Web::HTML::NavigationResponseLoadsADocument);
+GC_UNTRACED_CAPTURE(Web::HTML::NavigationSavedPage);
 
 #include <LibWebCommon/HTML/NavigationPopulationRequestCodecs.h>

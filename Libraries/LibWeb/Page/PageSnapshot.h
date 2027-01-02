@@ -10,9 +10,11 @@
 #include <AK/Optional.h>
 #include <AK/String.h>
 #include <AK/Time.h>
+#include <LibGC/Ptr.h>
 #include <LibIPC/File.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/HTML/NavigationPopulationRequest.h>
 #include <LibWebCommon/Page/SavedPage.h>
 
 namespace Web {
@@ -24,5 +26,8 @@ WEB_API void let_saved_page_go_on(Page&);
 
 // Does all that save_page() does but write a file, and lets the page go on.
 WEB_API void try_to_save_page(Page&, AK::Duration limit, Function<void(Optional<String> why_not)> on_done);
+
+// The browser process hears of it if the page can't be loaded.
+GC::Ref<HTML::PendingDocument> load_document_of_saved_page(GC::Ref<HTML::NavigationParams>, HTML::NavigationSavedPage);
 
 }

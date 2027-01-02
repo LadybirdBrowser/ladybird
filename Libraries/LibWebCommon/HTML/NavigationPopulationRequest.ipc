@@ -21,6 +21,13 @@ struct Web::HTML::NavigationPDFViewer {
 }
 
 [ExistingCpp]
+struct Web::HTML::NavigationSavedPage {
+    URL::URL url;
+    IPC::File file;
+    Web::SavedPageKey key;
+}
+
+[ExistingCpp]
 struct Web::HTML::NavigationDocument {
     Optional<Utf16String> navigation_id;
     Web::HTML::DocumentInitialization initialization;

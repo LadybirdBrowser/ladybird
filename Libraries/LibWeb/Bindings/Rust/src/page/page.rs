@@ -28,6 +28,8 @@ unsafe extern "C" {
     fn web_page_is_background_page_of_extension(page: *mut c_void) -> bool;
     fn web_page_is_frozen(page: *mut c_void) -> bool;
     fn web_page_stands_still(page: *mut c_void) -> bool;
+    fn web_page_had_system_focus_when_frozen(page: *mut c_void) -> bool;
+    fn web_page_set_had_system_focus_when_frozen(page: *mut c_void, had_system_focus: bool);
     fn web_page_preferred_color_scheme(page: *mut c_void) -> u8;
     fn web_page_window_position(page: *mut c_void, position: &mut IntPoint);
     fn web_page_window_size(page: *mut c_void, size: &mut IntSize);
@@ -95,6 +97,17 @@ impl CppPage {
     pub(crate) fn stands_still(&self) -> bool {
         // SAFETY: The page is live.
         unsafe { web_page_stands_still(self.as_ptr()) }
+    }
+
+    /// Whether the documents of a frozen page know that its window has the system focus.
+    pub(crate) fn had_system_focus_when_frozen(&self) -> bool {
+        // SAFETY: The page is live.
+        unsafe { web_page_had_system_focus_when_frozen(self.as_ptr()) }
+    }
+
+    pub(crate) fn set_had_system_focus_when_frozen(&self, had_system_focus: bool) {
+        // SAFETY: The page is live.
+        unsafe { web_page_set_had_system_focus_when_frozen(self.as_ptr(), had_system_focus) };
     }
 
     /// CSS::PreferredColorScheme.
